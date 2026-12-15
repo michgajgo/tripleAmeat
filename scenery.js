@@ -274,13 +274,15 @@ export async function landscape(scene,software,invalidate){
   }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
-  function update(s,far){
+  function update(s,far,sideView=false){
     const base=Math.min(34,Math.floor(wrap(s)/200)),key=base*10+far
     const distance=far===2?226:far===3?395:736
     mat.uniforms.haze.value=2.25/(distance*distance)
+    // Looking across the straight from the garage exposes track behind the car too.
+    const behind=sideView?155:18
     for(const [n,obj] of chunks){
       const delta=wrap(n*200-s+3502)-3502, offsets=obj.userData.offsets
-      const start=Math.max(0,Math.floor((-delta-18)/2)),end=Math.min(offsets.length-1,Math.ceil((distance-delta)/2))
+      const start=Math.max(0,Math.floor((-delta-behind)/2)),end=Math.min(offsets.length-1,Math.ceil((distance-delta)/2))
       obj.visible=end>start
       if(obj.visible){obj.geometry.setDrawRange(offsets[start],offsets[end]-offsets[start]);obj.renderOrder=Math.round(delta)}
     }
