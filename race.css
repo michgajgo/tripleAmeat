@@ -3,7 +3,7 @@
 @import './driving.css';
 @font-face{font-family:Pretendard;src:url(pretendard/dist/web/variable/woff2/PretendardVariable.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{font-family:Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',system-ui,sans-serif;color:#fff;background:#07090e;--red:#ff2337;color-scheme:dark;word-break:keep-all}
-*{box-sizing:border-box}body,h1,p,h2{margin:0}body{overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}html,body{touch-action:manipulation}body,h1,p,h2{margin:0}body{overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:transform .16s,opacity .16s;touch-action:manipulation}button:active{transform:scale(.97)}button:focus-visible,select:focus-visible{outline:3px solid white;outline-offset:3px}svg{flex-shrink:0}
 #menu,#race{position:fixed;inset:0;isolation:isolate;overflow:hidden}
 #menu{--width:min(85vw,132dvh,1540px);--panel:clamp(110px,calc(var(--width)*.159),24dvh);--space:min(2.45dvh,1.7vw);--pad:4.2dvh;background:#07090e;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;height:100%;height:100dvh}
