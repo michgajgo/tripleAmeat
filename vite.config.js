@@ -1,4 +1,4 @@
 export default {
   server: { allowedHosts: true },
-  optimizeDeps: { include: ['three', 'three/addons/utils/BufferGeometryUtils.js'] }
+  optimizeDeps: { include: ['three', 'three/addons/utils/BufferGeometryUtils.js','three/addons/loaders/HDRLoader.js'] }
 }

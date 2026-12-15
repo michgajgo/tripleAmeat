@@ -14,32 +14,26 @@
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" as="image" href="/spa.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="/pit.webp" fetchpriority="high">
   <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2" crossorigin>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/race.css">
 </head>
 <body>
-  <main id="menu">
+  <main id="menu" aria-label="피트박스">
+    <div id="garage" aria-hidden="true"><div id="carFinish"></div></div>
     <header>
-      <div class="brand" translate="no"><img src="/icon.svg" alt="" width="80" height="60"><span>TRIPLE A</span></div>
+      <div class="venue"><div class="brand" translate="no"><img src="/icon.svg" alt="" width="80" height="60"><span>TRIPLE A</span></div><div class="circuit"><span class="flag" aria-label="벨기에"></span>Spa-Francorchamps</div></div>
       <nav aria-label="게임 설정">
+        <button class="circle" id="help" aria-label="조작법" title="조작법"><i data-lucide="gamepad-2"></i></button>
         <button class="circle" id="sound" aria-label="소리 끄기"><i data-lucide="volume-2"></i></button>
-        <button class="circle" id="settings" aria-label="설정"><i data-lucide="settings"></i></button>
-        <button class="circle" id="expand" aria-label="전체 화면"><i data-lucide="maximize"></i></button>
+        <button class="circle" id="settings" aria-label="설정" title="설정"><i data-lucide="settings"></i></button>
+        <button class="circle" id="expand" aria-label="전체 화면" title="전체 화면"><i data-lucide="maximize"></i></button>
       </nav>
     </header>
-    <section class="track">
-      <div class="country"><span class="flag"></span>BELGIUM</div>
-      <h1>SPA<span>FRANCORCHAMPS</span></h1>
-      <div class="info"><span><i data-lucide="timer"></i>타임 트라이얼</span><span><i data-lucide="flag-triangle-right"></i>7.004 km</span><span><i data-lucide="sun"></i>맑음</span></div>
+    <section class="selectTyre" aria-labelledby="choice">
+      <div class="sectionTitle"><h1 id="choice">타이어 선택</h1><div class="rule"></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong id="best">--:--.---</strong></div></div>
+      <div id="compoundList"></div>
     </section>
-    <footer>
-      <div class="actions">
-        <button class="start" id="drive"><span>주행 시작 <i data-lucide="chevrons-right"></i></span></button>
-        <button class="controls" id="help"><span><i data-lucide="gamepad-2"></i>조작법</span></button>
-      </div>
-      <div class="stats"><div class="best"><span><i data-lucide="trophy"></i>개인 최고 기록</span><strong id="best">--:--.---</strong></div><div class="map"></div></div>
-    </footer>
   </main>
   <section id="race" hidden aria-label="서킷 주행">
     <canvas id="world"></canvas>
@@ -50,14 +44,19 @@
     </div>
     <div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
-      <div id="chrono"><b id="lap">LAP 01</b><span id="time">00:00.000</span></div>
       <span id="fps" hidden></span>
+      <button class="circle" id="raceSound" aria-label="주행음 켜기"><i data-lucide="volume-2"></i></button>
       <button class="circle" id="camera" aria-label="시점 변경"><i data-lucide="camera"></i></button>
     </div>
-    <div class="map" id="mini"></div>
-    <div id="hint"><span class="keyboard">↑ 또는 W 키로 출발</span><span class="touch">가속 페달을 눌러 출발</span></div>
+    <div class="map" id="mini" hidden></div>
+    <div id="hint"><span class="keyboard">↑ 또는 W 키로 피트 출발</span><span class="touch">가속 페달을 눌러 피트 출발</span></div>
     <div id="notice" role="status" hidden></div>
-    <div id="chase" hidden><b class="gear">N</b><b class="speed">0</b> km/h</div>
+    <div id="chase">
+      <div id="chrono"><div><em>lap</em> <b id="lap">1</b></div><span id="time">00:00.000</span></div>
+      <div id="velocity"><div><b class="gear">N</b> <em>기어</em></div><b class="speed">0</b> <i>km/h</i></div>
+    </div>
+    <div id="pitLimit">PIT &nbsp; 80 km/h</div>
+    <button id="drs" hidden aria-label="DRS 전환">DRS <span class="keyboard">E</span></button>
     <div class="touch pads">
       <div><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
       <div><button data-input="brake">제동</button><button data-input="gas">가속</button></div>

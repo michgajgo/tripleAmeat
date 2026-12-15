@@ -1,4 +1,5 @@
 import points from './spa.json'
+import profile from './profile.json'
 import {CatmullRomCurve3,Vector3} from 'three'
 
 export const length = 7004
@@ -14,20 +15,23 @@ for(let i=0;i<points.length;i++){
 const curve=new CatmullRomCurve3(spine,true)
 curve.arcLengthDivisions=14008
 const path=curve.getSpacedPoints(length)
-// Authored elevation profile in metres relative to the grid, interpolated with smooth grades.
-const heights=[[0,0],[230,7],[320,5],[620,-21],[880,-39],[953,-37],[1120,-10],[1240,1],[1700,19],[2200,42],[2500,43],[2720,35],[2950,15],[3190,3],[3540,-30],[3700,-36],[4020,-35],[4420,-43],[4700,-46],[5010,-54],[5320,-49],[5650,-29],[6000,-18],[6400,-13],[6640,-10],[6800,-6],[7004,0]]
-function grade(i){
-  if(i===0||i===heights.length-1)return .03
-  const [a,b]=heights[i-1],[c,d]=heights[i+1]
-  return (d-b)/(c-a)
+// OpenF1 9935, lap 16: smoothed elevation and speed projected onto this centreline every 10 m.
+const speed=new Float32Array(length)
+for(let s=0;s<length;s++){
+  const a=Math.floor(s/10),b=(a+1)%profile.length,t=(s-a*10)/Math.min(10,length-a*10)
+  path[s].y=profile[a][0]*(1-t)+profile[b][0]*t
+  speed[s]=(profile[a][1]*(1-t)+profile[b][1]*t)/3.6
 }
-for(let i=0;i<heights.length-1;i++){
-  const [a,b]=heights[i], [c,d]=heights[i+1]
-  for(let s=a;s<c;s++){
-    const t=(s-a)/(c-a)
-    path[s].y=b+(d-b)*t*t*(3-2*t)+(c-a)*t*(1-t)*((1-t)*grade(i)-t*grade(i+1))
-  }
+function smooth(values,radius){
+  return Float32Array.from({length},(_,i)=>{
+    let sum=0
+    for(let d=-radius;d<=radius;d++)sum+=(radius+1-Math.abs(d))*values[wrap(i+d)]
+    return sum/(radius+1)**2
+  })
 }
+const altitude=smooth(path.map(p=>p.y),9)
+const east=smooth(path.map(p=>p.x),5),south=smooth(path.map(p=>p.z),5)
+for(let i=0;i<length;i++)path[i].set(east[i],altitude[i],south[i])
 const sample=s=>path[wrap(s)]
 export function at(s,lateral=0,up=0){
   const i=Math.floor(s), f=s-i, p=sample(i), q=sample(i+1)
@@ -40,10 +44,24 @@ export const bend=Float32Array.from(path,(_,i)=>{
   const a=sample(i-8),b=sample(i),c=sample(i+8)
   return Math.atan2((b.x-a.x)*(c.z-b.z)-(c.x-b.x)*(b.z-a.z),(b.x-a.x)*(c.x-b.x)+(b.z-a.z)*(c.z-b.z))/8
 })
-export const limit=Float32Array.from(bend,k=>Math.min(94,Math.sqrt(22/(Math.abs(k)+.0001))))
-for(let i=length*2-1;i>=0;i--){
-  const j=i%length
-  limit[j]=Math.min(limit[j],Math.sqrt(limit[(j+1)%length]**2+55))
+export const steeringCurve=smooth(bend,17)
+// Work backwards from corner speeds, extending the braking zone before asking for stronger braking.
+export function brakingProfile(grip){
+  const targets=Float32Array.from(speed,v=>v*Math.sqrt(grip)+.7+Math.max(0,v-78)*.52)
+  for(let i=length*2-1;i>=0;i--){
+    const j=i%length,next=targets[(j+1)%length]
+    targets[j]=Math.min(targets[j],Math.sqrt(next*next+2*(19+next*.075)*grip))
+  }
+  return smooth(targets,32)
+}
+export const timingLine=6880
+export const pitStart=6858
+export const drsZones=[{start:1131+305,end:2171},{start:6657+30,end:124}]
+export const inZone=s=>s>=drsZones[0].start&&s<drsZones[0].end||s>=drsZones[1].start||s<drsZones[1].end
+export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
+export function pitX(s){
+  const u=s>6700?s-length:s
+  return 12+3.5*(1-ease((s-pitStart)/40))*(s>6700?1:0)-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
 export const hill=Float32Array.from(path,(_,i)=>(sample(i+2).y-sample(i-2).y)/4)
 export function nearRoad(p,r){
