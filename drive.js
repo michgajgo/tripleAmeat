@@ -1,10 +1,10 @@
 import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,pitStart,pitX,pitOuter,pitEntry,inboundX,grid,heading,angleDelta} from './track.js'
 import {tyres} from './tyres.js'
-import {steeringGuide,speedPlan,lateralGrip} from './trajectory.js'
+import {speedPlan,lateralGrip} from './trajectory.js'
 
 export const step=.002
 const pitSpeed=100/3.6,reverseSpeed=11.2
-const ratios=[0,31.5,43,54,65.5,75,84,91,99]
+const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
 function refreshTyres(c){
   const wear=Math.min(.18,Math.max(0,c.lap-c.fitted)*c.tyre.wear)
@@ -28,16 +28,13 @@ export function fitTyres(c,tyre,seconds){
 }
 
 function steering(c,input,options,v,pulse){
-  // Progressive digital input, fast release. Corrections are steering torque,
-  // never a direct change to position or heading. A held input overrides them.
+  // Progressive digital input and fast release; the reference line is visual only.
   const direction=clamp(input.steer,-1,1)
   const rise=options.precision?.102+.00123*v:.067+.0006*v
   c.axis=approach(c.axis,direction,Math.abs(direction)<.02?.042:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
   const range=clamp(.4/(1+v*v*.00095),.045,.4)
-  const strength=options.steerAssist==='full'?1:options.steerAssist==='light'?.54:0
-  const assist=strength&&!c.pit&&c.speed>2?clamp(steeringGuide(c,v,range),-strength,strength)*(1-Math.abs(manual)):0
-  c.steer=approach(c.steer,clamp(manual+assist,-1,1),.027)
+  c.steer=approach(c.steer,manual,.027)
   c.wheelAngle=c.steer*range
   if(c.pit){
     c.slip=approach(c.slip,c.steer*Math.min(3,v*.15),.12)
@@ -97,14 +94,14 @@ function assistedBrake(c,i,v){
   return clamp((decel*.76+(v-target-1.1)*3.3)/(32*c.dryGrip),0,.96)
 }
 
-function powertrain(c,input,options,i,v,off,pulse){
+function powertrain(c,input,i,v,off,pulse){
   const reverse=c.gear<0,direction=reverse?-1:1
   const throttle=reverse?input.brake:input.gas,brake=reverse?input.gas:input.brake
   let auto=0
   if(c.inbound){
     const stopping=Math.min(pitSpeed,Math.sqrt(16*Math.max(0,pitStart-c.s)))
     auto=clamp((v-stopping+1)*.18,0,1)
-  }else if(!reverse&&!c.pit&&!c.merging&&(options.autoBrake||c.requested&&i>6300&&i<pitEntry))auto=assistedBrake(c,i,v)
+  }else if(!reverse&&!c.pit&&!c.merging&&c.requested&&i>6300&&i<pitEntry)auto=assistedBrake(c,i,v)
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
@@ -112,12 +109,12 @@ function powertrain(c,input,options,i,v,off,pulse){
   if(!c.eligible)c.drs=false
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
-  const drag=(c.drs?.000765:.00096)*v*v*c.tyre.drag+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
-  const force=reverse?5.7:Math.min(11.75*c.grip+.072*v,735/Math.max(25,v))
+  const drag=(c.drs?.000875:.001025)*v*v*c.tyre.drag+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
+  const force=reverse?5.7:Math.min(11.75*c.grip+.072*v,950/Math.max(25,v))
   const thrust=force*c.gas*(c.shift>.043?.32:1)
   const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   c.accel=approach(c.accel,direction*(thrust-braking-drag)-hill[i]*9.81,.042)
-  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:97.2
+  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?355:345)/3.6
   c.speed=direction*clamp(Math.abs(c.speed)+direction*c.accel*step,0,cap)
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
@@ -159,7 +156,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.grip=c.dryGrip*(off?(runoff(i)?.48:.64):1)
   if(!c.inbound)steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
-  powertrain(c,input,options,i,v,off,pulse)
+  powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
   c.kerb=!c.pit&&!c.merging&&Math.abs(c.x)>6.13&&!off&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb

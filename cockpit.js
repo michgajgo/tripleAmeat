@@ -74,33 +74,33 @@ function finishes(){
   const lining=material(0x101116,.81,.08,{envMapIntensity:.18}),rubber=material(0x21222a,.63,.13,{envMapIntensity:.35})
   const rim=material(0x343840,.31,.65),metal=material(0x9fa4ab,.29,.72),white=material(0xfdf5e9,.34,.16)
   const red=new T.MeshPhysicalMaterial({color:0xe00512,metalness:.45,roughness:.24,clearcoat:.45,clearcoatRoughness:.21,envMapIntensity:.34})
+  const pearl=material(0xe5ebf4,.31,.24),teal=material(0x008996,.34,.35)
+  const halo=material(0x15171c,.73,.18,{envMapIntensity:.16})
   const gold=material(0xffb21b,.32,.53)
   const visor=material(0x7a90a4,.12,.89,{envMapIntensity:.74})
-  return {carbon,lining,rubber,rim,metal,white,red,gold,visor}
+  return {carbon,lining,rubber,rim,metal,white,red,gold,visor,pearl,teal,halo}
 }
 
 function tub(group,m){
   const {add,skin,block,dome,tube,finish}=assembly(group)
-  const {carbon,lining,rubber,rim,metal,white,red,gold,visor}=m
-  skin(red,[[0,.21,-2.72,.055,.048],[0,.256,-2.55,.136,.117],[0,.437,-1.56,.209,.153],[0,.49,-1.06,.262,.179],[0,.49,-.815,.32,.214],[0,.472,-.68,.385,.232],[0,.454,-.59,.38,.208]])
+  const {carbon,lining,rubber,rim,metal,white,teal,pearl,halo}=m
+  skin(pearl,[[0,.21,-2.72,.055,.048],[0,.256,-2.55,.136,.117],[0,.437,-1.56,.209,.153],[0,.49,-1.06,.262,.179],[0,.54,-.815,.32,.214],[0,.533,-.7,.385,.249],[0,.504,-.606,.38,.245]])
   block(lining,[0,.34,-.606],.672,.613,.087,.043)
   block(rubber,[0,.131,-.16],.72,.17,1.1,.08)
-  tube(carbon,[[-.315,.49,-.564],[-.207,.61,-.602],[0,.661,-.609],[.207,.61,-.602],[.315,.49,-.564]],.026,38,14)
+  tube(pearl,[[-.35,.513,-.54],[-.24,.663,-.61],[-.12,.747,-.658],[0,.764,-.67],[.12,.747,-.658],[.24,.663,-.61],[.35,.513,-.54]],.029,42,16)
   for(const side of [-1,1]){
     const path=points=>points.map(([x,y,z])=>[side*x,y,z])
     // Cockpit coaming, inner pads and the painted shoulder above each sidepod.
-    skin(red,[[.282*side,.595,-.785,.056,.066],[.302*side,.59,-.639,.084,.081],[.328*side,.553,-.516,.114,.098],[.374*side,.507,-.369,.158,.114],[.46*side,.452,-.17,.209,.154],[.495*side,.412,.15,.249,.181],[.493*side,.406,.58,.245,.174]])
+    skin(pearl,[[.282*side,.6,-.785,.061,.09],[.302*side,.597,-.639,.094,.105],[.35*side,.574,-.516,.132,.113],[.403*side,.529,-.369,.177,.119],[.46*side,.452,-.17,.224,.154],[.495*side,.412,.15,.249,.181],[.493*side,.406,.58,.245,.174]])
     skin(lining,[[.26*side,.36,-.641,.067,.237],[.291*side,.357,-.48,.102,.244],[.37*side,.3,-.16,.125,.264],[.363*side,.289,.3,.122,.261]])
     tube(carbon,path([[.161,.626,-.613],[.231,.589,-.514],[.26,.553,-.319],[.298,.53,-.038],[.313,.52,.27]]),.021,26,12)
     tube(white,path([[.21,.652,-.677],[.28,.644,-.52],[.344,.614,-.36],[.46,.599,-.19],[.49,.57,.14]]),.008)
-    tube(gold,path([[.211,.65,-.677],[.288,.641,-.52],[.357,.61,-.36],[.473,.594,-.19],[.503,.567,.14]]),.003)
+    tube(teal,path([[.354,.646,-.675],[.428,.641,-.52],[.514,.611,-.36],[.584,.552,-.19],[.683,.529,.04],[.705,.49,.3]]),.014,24,12)
     // Mirror blades, aero supports and the visible steering/suspension links.
-    tube(red,path([[.32,.576,-.62],[.378,.664,-.636],[.5,.685,-.643],[.732,.687,-.655]]),.016,20,12)
+    tube(halo,path([[.32,.576,-.62],[.393,.665,-.652],[.51,.685,-.694],[.814,.689,-.726]]),.016,20,12)
     tube(carbon,path([[.394,.566,-.55],[.501,.64,-.607],[.685,.66,-.635]]),.011)
-    block(red,[.723*side,.703,-.648],.215,.092,.108,.036)
-    block(rim,[.723*side,.704,-.594],.198,.074,.022,.011)
-    block(visor,[.723*side,.704,-.58],.179,.057,.014,.007)
-    tube(white,path([[.425,.695,-.629],[.525,.699,-.64],[.626,.7,-.647]]),.003)
+    block(halo,[.814*side,.7,-.725],.241,.072,.104,.022)
+    block(rim,[.814*side,.7,-.671],.227,.061,.02,.008)
     for(const y of [.237,.492])for(const z of [-1.965,-1.01]){
       tube(carbon,path([[.163,y,z],[.708,y*.68+.109,-1.53]]),.022,2,12)
     }
@@ -108,7 +108,7 @@ function tub(group,m){
     tube(metal,path([[.236,.383,-1.21],[.748,.376,-1.54]]),.008)
     tube(carbon,path([[.631,.34,-1.54],[.626,.638,-1.54],[.666,.739,-1.539],[.793,.748,-1.537]]),.016,16)
     block(carbon,[.968*side,.206,-2.364],.035,.312,.658,.014)
-    block(red,[.98*side,.33,-2.39],.016,.044,.627,.006)
+    block(teal,[.98*side,.33,-2.39],.016,.044,.627,.006)
     for(let j=0;j<3;j++){
       const x=side*(.253+j*.02)
       dome(metal,[x,.64-j*.026,-.606+j*.093],.005,.004,.006)
@@ -116,24 +116,23 @@ function tub(group,m){
   }
   for(let i=0;i<4;i++)block(carbon,[0,.108+.043*i,-2.596+.11*i],1.92,.04,.19,.012)
   tube(rim,[[0,.58,-.633],[0,.716,-.53]],.038,1,18)
-  // A continuous carbon halo, with a flared foot and a narrow central sight line.
-  const hoop=[[-.391,.53,.242],[-.407,.949,-.076],[-.372,1.069,-.286],[-.282,1.138,-.475],[-.15,1.166,-.59],[0,1.171,-.631]]
-  hoop.push(...hoop.slice(0,-1).reverse().map(([x,y,z])=>[-x,y,z]))
-  tube(carbon,hoop,.044,64,20)
-  tube(red,hoop.map(([x,y,z])=>[x,y-.035,z-.008]),.014,56,10)
-  skin(carbon,[[0,.666,-.755,.048,.061],[0,.714,-.747,.034,.043],[0,.763,-.737,.018,.029],[0,.921,-.709,.012,.021],[0,1.047,-.679,.016,.024],[0,1.087,-.662,.037,.038],[0,1.115,-.65,.086,.044],[0,1.133,-.642,.144,.045],[0,1.157,-.637,.174,.041]],32,true)
-  dome(red,[0,.702,-.746],.056,.023,.07)
-  dome(lining,[0,1.121,-.597],.017,.018,.006);dome(metal,[0,1.121,-.592],.009,.009,.003)
-  for(const side of [-1,1]){
-    tube(rim,[[side*.024,.711,-.714],[side*.012,.79,-.716],[side*.009,.948,-.688],[side*.018,1.063,-.654],[side*.041,1.096,-.625]],.0024)
+  // Sweep one continuous crossbeam up from its flared centre into both shoulders.
+  const visorShell=new T.PlaneGeometry(2.8,1,128,5)
+  const shell=visorShell.attributes.position
+  for(let i=0;i<shell.count;i++){
+    const x=shell.getX(i),t=shell.getY(i)+.5
+    const span=Math.abs(x)
+    const crown=1.062+.106*(1-Math.exp(-span*16))+.143*span**1.12
+    shell.setXYZ(i,x,crown+t*.7,-.636+Math.min(.58,span)**2*.12+t*.045)
   }
-  const badge=surface(512,128,g=>{
-    g.fillStyle='#efeff4';g.font='italic 900 94px Arial';g.textAlign='center';g.fillText('TRIPLE A',256,101,475)
-  })
-  const badgePlate=new T.PlaneGeometry(.149,.032,16,2)
-  const face=badgePlate.attributes.position
-  for(let i=0;i<face.count;i++)face.setZ(i,face.getX(i)**2*1.88)
-  add(new T.MeshBasicMaterial({map:badge,transparent:true,depthWrite:false}),badgePlate.rotateX(-.13),0,1.172,-.58)
+  visorShell.computeVertexNormals()
+  add(halo,visorShell)
+  skin(halo,[[0,.761,-.753,.025,.045],[0,.793,-.744,.021,.038],[0,.846,-.728,.013,.029],[0,.925,-.708,.012,.026],[0,1.003,-.69,.019,.029],[0,1.046,-.675,.028,.035],[0,1.085,-.659,.046,.045],[0,1.123,-.64,.087,.047],[0,1.161,-.625,.155,.044]],32,true)
+  dome(halo,[0,.769,-.746],.03,.023,.052)
+  dome(lining,[0,1.048,-.638],.018,.021,.008);dome(metal,[0,1.048,-.632],.005,.005,.003)
+  for(const side of [-1,1]){
+    tube(rim,[[side*.018,.785,-.714],[side*.012,.833,-.716],[side*.009,.948,-.688],[side*.018,1.063,-.654],[side*.041,1.096,-.625]],.0024)
+  }
   finish()
 }
 

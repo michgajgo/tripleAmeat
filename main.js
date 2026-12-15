@@ -1,20 +1,18 @@
-import {createIcons, Volume2, VolumeX, Gamepad2, Maximize, Minimize, Settings, Trophy, ChevronsRight, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight} from 'lucide'
-import {unlock,audible,quiet} from './engine.js'
+import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight} from 'lucide'
+import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
 
 const $ = s=>document.querySelector(s)
-const icons = ()=>createIcons({attrs:{'aria-hidden':'true'},icons:{Volume2,VolumeX,Gamepad2,Maximize,Minimize,Settings,Trophy,ChevronsRight,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight}})
+const icons = ()=>createIcons({attrs:{'aria-hidden':'true'},icons:{Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight}})
 icons()
 
-const options={sound:true,precision:true,steerAssist:'light',autoBrake:true,line:true,haptic:true,meter:false,mini:true,camera:'chase',quality:'auto',version:4}
+const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',version:5}
 let best=0,game,loading=true,timer,servicing=false
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  Object.assign(options,prefs)
-  if(!prefs.version)options.camera='chase'
-  if(prefs.version!==4){
-    delete options.assist
-    Object.assign(options,{version:4,steerAssist:'light',autoBrake:true,line:true})
+  for(const key of ['precision','line','haptic','meter','mini','quality'])if(key in prefs)options[key]=prefs[key]
+  if(prefs.version===5&&prefs.camera==='chase')options.camera='chase'
+  if(prefs.version!==5){
     localStorage.setItem('triple-settings',JSON.stringify(options))
   }
   best=Number(localStorage.getItem('spa-best'))
@@ -36,16 +34,6 @@ function lap(time){
 }
 function updateIcon(el,icon,label){
   el.setAttribute('aria-label',label);el.title=label;el.innerHTML=`<i data-lucide="${icon}"></i>`;icons()
-}
-function soundIcon(){
-  const on=options.sound
-  for(const el of [$('#sound'),$('#raceSound')])updateIcon(el,on?'volume-2':'volume-x',on?'소리 끄기':'소리 켜기')
-}
-soundIcon()
-$('#sound').onclick=$('#raceSound').onclick=()=>{
-  options.sound=!options.sound;save()
-  if(options.sound)unlock().then(soundIcon);else quiet()
-  soundIcon()
 }
 const fullscreen=()=>{
   const full=document.fullscreenElement||document.webkitFullscreenElement
@@ -86,7 +74,7 @@ function help(){
    <div><b>후진</b><span>정차 후 ↓ 또는 S 길게</span></div>
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
    <p>미디엄 타이어를 장착한 상태에서 가속하면 출발해요. 타이어를 바꾸려면 피트스톱을 요청하세요.</p>
-   <p>노면의 화살표를 따라 달려 보세요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요. 급한 코너에서는 미리 속도를 줄이고 핸들을 돌리세요.</p>
+   <p>노면의 화살표는 참고용이에요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요. 방향과 속도는 직접 조절하세요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요. 피트레인과 합류 구간에서는 후진할 수 없어요.</p>
    <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 인터미디어트와 웨트는 마른 노면에서 더 느려요.</p>
    <p>피트 요청 버튼이나 B 키, 게임패드 LB를 누르세요. 마지막 시케인부터 가속을 유지하면 차가 피트로 들어가 자동으로 정차해요. 화면이나 숫자 1~5로 새 타이어를 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
@@ -100,14 +88,13 @@ function settings(){
   show('설정',`<div class="prefs">
     <div><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
     <div><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="chase">후방 추적</option></select></div>
-    <div><label for="assist">코너 조향 보조</label><select name="assist" id="assist"><option value="off">끄기</option><option value="light">약하게</option><option value="full">강하게</option></select></div>
-    ${toggle('autoBrake','코너 감속 보조')}${toggle('line','추천 주행선')}${toggle('precision','미세 조향')}${toggle('sound','주행음')}${toggle('haptic','햅틱 진동')}${toggle('mini','미니맵')}${toggle('meter','프레임 수 표시')}
-    </div><p>조향 보조를 강하게 켜면 코너에서 주행선을 더 가깝게 따라가요. 직접 핸들을 돌리면 내 조작이 우선해요. 미세 조향은 짧게 눌렀을 때 감도를 낮춰 줘요.</p><p>진동을 지원하는 기기에서는 변속, 급제동, 연석과 노면에 따라 진동이 달라져요.</p>`)
-  for(const [key,id] of [['quality','#quality'],['camera','#perspective'],['steerAssist','#assist']]){
+    ${toggle('line','추천 주행선')}${toggle('precision','미세 조향')}${toggle('haptic','햅틱 진동')}${toggle('mini','미니맵')}${toggle('meter','프레임 수 표시')}
+    </div><p>추천 주행선은 안내만 해요. 미세 조향을 켜면 짧게 눌렀을 때 조향 감도가 낮아져요.</p><p>진동을 지원하는 기기에서는 변속, 급제동, 연석과 노면에 따라 진동이 달라져요.</p>`)
+  for(const [key,id] of [['quality','#quality'],['camera','#perspective']]){
     $(id).value=options[key];$(id).onchange=e=>{options[key]=e.target.value;save()}
   }
   for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{
-    const key=b.dataset.toggle;options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save();if(key==='sound'&&options.sound)unlock();soundIcon()
+    const key=b.dataset.toggle;options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
   }
 }
 $('#help').onclick=help;$('#settings').onclick=settings
@@ -119,13 +106,12 @@ function pause(){
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#restart').onclick=()=>{panel.close();start()}
 }
-function resume(){panel.close();if(options.sound)unlock().then(soundIcon);game.start(false)}
-function recover(){if(game?.running&&options.sound&&!audible())unlock().then(soundIcon)}
+function resume(){panel.close();unlock();game.start(false)}
+function recover(){if(game?.running&&!audible())unlock()}
 for(const e of ['pointerdown','keydown','touchend'])document.addEventListener(e,recover,{passive:true})
 window.addEventListener('gamepadconnected',recover)
-document.addEventListener('motorstate',soundIcon)
 $('#camera').onclick=camera;$('#pause').onclick=pause
-const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),hint:$('#hint'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
+const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
 function moveChoice(direction){
   const buttons=Array.from($('#compoundList').children),current=buttons.indexOf(document.activeElement)
   buttons[current<0?1:(current+direction+buttons.length)%buttons.length]?.focus()
@@ -158,7 +144,7 @@ function openGarage(){
   for(const el of list.children)el.onclick=()=>{if(servicing)start(tyres[el.dataset.wheel])}
   $('#garage').append(view.canvas)
   view.canvas.setAttribute('aria-label','타이어 교체 구역에 정차한 차량')
-  game.garage();soundIcon();pitControls()
+  game.garage();pitControls()
 }
 async function prepare(){
   $('#retry').hidden=true;$('#prepare').textContent='서킷 준비 중…'
@@ -178,7 +164,7 @@ function start(tyre){
   $('#notice').hidden=true
   race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
   menu.hidden=true;race.hidden=false
-  game.start(!servicing,tyre);servicing=false;soundIcon()
+  game.start(!servicing,tyre);servicing=false
   $('#compoundList').replaceChildren()
 }
 document.addEventListener('keydown',e=>{
