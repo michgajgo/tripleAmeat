@@ -18,7 +18,23 @@ function wheels(){
       g.fillStyle=i%2?'#ffffff0c':'#0000002a';g.fillRect(Math.random()*512,Math.random()*256,Math.random()*9,1)
     }
     for(let i=1;i<256;i+=19){g.fillStyle='#06090f20';g.fillRect(0,i,512,1)}
+    for(const y of [33,220]){
+      g.fillStyle='#ffffff45';g.fillRect(16,y,23,1.5);g.fillRect(69,y,15,1.5)
+      g.fillStyle='#e8b76a80';g.fillRect(246,y,4,3);g.fillRect(254,y,6,3)
+    }
   })
+  const patterns=[tread,...[false,true].map(wet=>paintedTexture(512,256,g=>{
+    g.drawImage(tread.image,0,0)
+    for(const y of wet?[57,99,157,199]:[85,171]){
+      g.fillStyle='#090a0d';g.fillRect(0,y-3,512,7);g.fillStyle='#434751';g.fillRect(0,y+4,512,1)
+    }
+    const pitch=wet?32:64
+    for(let x=-pitch*2;x<512;x+=pitch)for(const side of [-1,1]){
+      g.beginPath();g.moveTo(x,128+side*103);g.lineTo(x+18,128+side*69)
+      g.quadraticCurveTo(x+28,128+side*31,x+pitch*1.18,128+side*5)
+      g.lineWidth=wet?8:5;g.strokeStyle='#121315';g.stroke();g.lineWidth=2;g.strokeStyle='#050506';g.stroke()
+    }
+  }))]
   const tyre=new T.MeshStandardMaterial({map:tread,roughness:.71,metalness:.08,bumpMap:tread,bumpScale:.0024,envMapIntensity:.65})
   const hub=new T.MeshStandardMaterial({color:0x454954,metalness:.77,roughness:.34})
   const alloy=paintedTexture(512,512,g=>{
@@ -54,16 +70,23 @@ function wheels(){
     const tire=new T.Mesh(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),76),tyre)
     tire.rotation.z=Math.PI/2;wheel.add(tire)
     const rim=new T.Mesh(new T.CylinderGeometry(.229,.229,2*w+.012,40),hub);rim.rotation.z=Math.PI/2;wheel.add(rim)
-    for(const [radius,material,offset] of [[.229,face,.008],[.345,band,.009]]){
-      const disk=new T.Mesh(new T.CircleGeometry(radius,72),material);disk.rotation.y=side*Math.PI/2;disk.position.x=side*(w+offset);wheel.add(disk)
+    for(const sign of z<0?[side,-side]:[side]){
+      for(const [radius,material,offset] of [[.229,face,.008],[.345,band,.009]]){
+        const disk=new T.Mesh(new T.CircleGeometry(radius,72),material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
+      }
     }
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
-  function animate(c,dt){
+  function animate(c){
     band.color.set(c.tyre.color)
+    const pattern=patterns[c.tyre.code==='W'?2:c.tyre.code==='I'?1:0]
+    if(tyre.map!==pattern){tyre.map=tyre.bumpMap=pattern;tyre.bumpScale=pattern===tread?.0024:.012}
     for(const wheel of wheels){
-      wheel.rotation.order='YXZ';wheel.rotation.y=wheel.position.z<0?-c.steer*.24:0
-      wheel.rotation.x=(wheel.rotation.x-c.speed*dt/.364)%(2*Math.PI)
+      // The inside wheel turns a little farther. Spin is integrated by the
+      // physics loop, so it is continuous across camera changes and in reverse.
+      wheel.rotation.order='YXZ'
+      wheel.rotation.y=wheel.position.z<0?-Math.atan2(Math.tan(c.wheelAngle),1-wheel.position.x*Math.tan(c.wheelAngle)/3.58):0
+      wheel.rotation.x=c.spin
     }
   }
   return {mesh:assembly,animate}
@@ -71,15 +94,15 @@ function wheels(){
 
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
 export function makeCar(){
-  const car=new T.Group(),parts=new Map()
-  const paint=new T.MeshPhysicalMaterial({color:0xeb0010,metalness:.44,roughness:.207,clearcoat:.53,clearcoatRoughness:.119,envMapIntensity:.32})
+  const root=new T.Group(),car=new T.Group(),parts=new Map()
+  const paint=new T.MeshPhysicalMaterial({color:0xdb0010,metalness:.48,roughness:.23,clearcoat:.38,clearcoatRoughness:.153,envMapIntensity:.26})
   const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.4,roughness:.47,envMapIntensity:.36})
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.71,roughness:.35,envMapIntensity:.72})
   const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.17,roughness:.26})
   const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.38,roughness:.21})
   const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.82,roughness:.13})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.38,metalness:.72})
-  const wheelGroup=wheels();car.add(wheelGroup.mesh)
+  const wheelGroup=wheels();root.add(car,wheelGroup.mesh)
   const glow=new T.MeshBasicMaterial({color:0xff1827})
   const add=(g,m,x,y,z)=>{
     g.translate(x,y,z)
@@ -230,12 +253,13 @@ export function makeCar(){
       float body=1.-smoothstep(.21,.45,max(p.x*1.31,p.y));
       gl_FragColor=vec4(.01,.01,.02,max(wheels*.97,body*.89));}` }))
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
-  function animate(c,delta){
-    wheelGroup.animate(c,delta)
+  function animate(c,delta,inside){
+    car.visible=!inside
+    wheelGroup.animate(c)
     glow.color.setHex(c.braking?0xff363f:0x97000b)
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))
     if(!delta)wing.rotation.x=angle
   }
-  return {mesh:car,animate}
+  return {mesh:root,animate}
 }
