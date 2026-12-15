@@ -91,6 +91,8 @@ export async function createGame(view,options,events){
     el.onlostpointercapture=el.onpointerup=el.onpointercancel=e=>{touches.delete(e.pointerId);el.classList.remove('held')}
   }
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
+  const chaseOffset=new T.Vector3(),desiredOffset=new T.Vector3(),viewRotation=new T.Quaternion()
+  let drivingView
   function draw(delta=0){
     const s=c.s,x=c.x,v=c.speed,follow=preview||options.camera==='chase'
     const shake=reduced?0:(Math.sin(s*3.35)+Math.sin(s*2.5))*(c.rough?.023:.002)*v/50+c.impact*.14*Math.sin(s*1.7)
@@ -140,14 +142,31 @@ export async function createGame(view,options,events){
       camera.rotateZ(clamp(steeringCurve[Math.floor(s)]*v*v*.00037,-.024,.024))
     }else{
       camera.position.copy(p);camera.position.y+=1.04+shake
-      const focus=pos(guided?5:9,1.02)
+      const focus=pos(9-4*(guided?1-ease((exitProgress-exitDistance)/12):0),1.02)
       focus.addScaledVector(side,Math.sin(c.yaw)*6)
       camera.lookAt(focus);camera.rotateX(-.047-c.brake*.015);camera.rotateZ(clamp(steeringCurve[Math.floor(s)]*v*v*.0006,-.043,.043))
     }
+    // Smooth the rig relative to the car so it does not trail behind at high speed.
+    // Keep the cockpit position attached to the seat; only its rotation eases.
+    const mode=preview?null:options.camera
+    const amount=-Math.expm1(-Math.min(delta,.08)/(follow?.17:.105))
+    desiredOffset.subVectors(camera.position,p)
+    const settle=mode!==null&&mode===drivingView&&delta>0
+    const moving=settle&&(viewRotation.angleTo(camera.quaternion)>.001||
+      follow&&chaseOffset.distanceToSquared(desiredOffset)>.0001)
+    if(settle){
+      viewRotation.slerp(camera.quaternion,amount)
+      if(follow)camera.position.copy(p).add(chaseOffset.lerp(desiredOffset,amount))
+      camera.quaternion.copy(viewRotation)
+    }else{
+      viewRotation.copy(camera.quaternion)
+      chaseOffset.copy(desiredOffset)
+    }
+    drivingView=mode
     camera.fov=(follow?47:68)+v*.052+Math.max(0,1.25-camera.aspect)*24
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
     camera.updateProjectionMatrix()
-    if(dirty||v>0||lastCamera!==options.camera||c.impact>0||Math.abs(c.yaw)>.001){
+    if(dirty||moving||v>0||lastCamera!==options.camera||c.impact>0||Math.abs(c.yaw)>.001){
       renderer.render(scene,camera);dirty=false;lastCamera=options.camera
     }
     view.frame.hidden=follow;view.root.classList.toggle('cockpit',!follow)
