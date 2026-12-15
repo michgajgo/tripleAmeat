@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {landscape} from './scenery.js'
 import {at,clamp,ease,steeringCurve,pitX,wrap,pitStart,pitEntry,inboundX,exitPath,exitDistance} from './track.js'
-import {makeCar} from './car.js'
+import {makeCar} from './race-car.js'
 import {advance,step,newCar,toggleDRS,requestPit,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
@@ -17,7 +17,7 @@ export async function createGame(view,options,events){
   let dirty=true,preview=false,serviceTime=0
   const chunks=await landscape(scene,software,()=>{dirty=true})
   const garage=makeGarage();scene.add(garage)
-  const car=makeCar();scene.add(car)
+  const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
   drs.onclick=()=>{if(running)toggleDRS(c)}
   const box=view.root.querySelector('#box')
@@ -115,7 +115,7 @@ export async function createGame(view,options,events){
     car.visible=follow
     if(follow){
       car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,new T.Vector3().crossVectors(side,front),front.clone().negate()))
-      car.update(c,delta)
+      animateCar(c,delta)
       const distance=6.95+Math.max(0,1.52-camera.aspect)*2.52+v*.005
       if(preview){
         const wide=camera.aspect>2.7
