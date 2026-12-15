@@ -5,10 +5,16 @@ import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitX, pitOu
 function signs(){
   const c=document.createElement('canvas');c.width=2048;c.height=1024
   const ctx=c.getContext('2d')
-  ctx.fillStyle='#171d26';ctx.fillRect(0,0,2048,1024)
-  ctx.fillStyle='#fdfdfd';ctx.textAlign='center';ctx.font='italic 900 114px Arial, sans-serif'
-  ctx.fillText('CIRCUIT DE SPA-FRANCORCHAMPS',1024,166,1940)
-  ctx.fillStyle='#e92031';ctx.fillRect(0,236,2048,20);ctx.fillRect(0,256,2048,256)
+  const board=ctx.createLinearGradient(0,0,0,256)
+  board.addColorStop(0,'#272f3b');board.addColorStop(1,'#0c101a');ctx.fillStyle=board;ctx.fillRect(0,0,2048,1024)
+  ctx.fillStyle='#fdfdfd';ctx.textAlign='center';ctx.font='italic 900 118px Arial, sans-serif'
+  ctx.fillText('SPA-FRANCORCHAMPS',1024,171,1430)
+  ctx.save();ctx.transform(1,0,-.38,1,0,0)
+  for(const x of [100,1835])for(let j=0;j<3;j++){
+    ctx.fillStyle=['#545967','#ffcd26','#f31c36'][j];ctx.fillRect(x+62*j,40,53,176)
+  }
+  ctx.restore()
+  ctx.fillStyle='#e92031';ctx.fillRect(0,244,2048,12);ctx.fillRect(0,256,2048,256)
   ctx.fillStyle='#fff';ctx.font='italic 900 166px Arial';ctx.fillText('TRIPLE A     ///     RACING',1024,445)
   ctx.fillRect(0,512,2048,256);ctx.fillStyle='#131820';ctx.font='bold 168px Arial'
   ;['150','100','50','DRS'].forEach((s,i)=>ctx.fillText(s,256+512*i,703))
@@ -24,68 +30,116 @@ function signs(){
 
 // All trackside surfaces in one shader. UVs for roads and grass use metres, not chunk indices.
 const vert=`
+#include <shadowmap_pars_vertex>
 attribute vec3 tint;
 attribute float layer;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
 void main(){world=position; tone=tint; coord=uv; kind=layer;
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(position+vec3(0.,.025,0.),1.);
+  #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.0);}`
 const frag=`
+#include <common>
+#include <packing>
+#include <shadowmap_pars_fragment>
 uniform sampler2D asphalt,grass,sand,trees,labels;
-uniform float haze;
+uniform float haze,gridLights,coverage;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
 void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
-  vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,normalize(vec3(.55,.29,-.8))));
-  int id=int(kind+.5);
+  vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,normalize(vec3(-.94,1.05,.08))));
+  int id=int(kind+.5);float alpha=1.;
   if(id==1){
-    float tex=texture2D(asphalt,p/10.).r;
-    float grit=texture2D(asphalt,p/1.8).r;
-    float dx=abs(abs(p.x+sin(p.y*.027)*1.25)-1.02);
-    float rubber=smoothstep(.08,1.35,dx);
-    float line=texture2D(asphalt,vec2(p.x*.53,p.y*.007)).r;
-    col*= (.65*tex+.58*grit)*mix(.71,1.,rubber)*(.78+.58*line);
-    float glint=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),normalize(vec3(.55,.29,-.8)))),8.);
-    col+=vec3(1.,.89,.75)*glint*(.04+grit*.32)+vec3(.05,.06,.075)*(1.-abs(dir.y));
-    if(abs(p.x)>5.98) col=vec3(.93,.93,.88)*tone*(.83+grit*.48);
+    float tex=texture2D(asphalt,p/13.2).r;
+    float grit=texture2D(asphalt,p/2.1).r;
+    float dx=abs(abs(p.x+sin(p.y*.017)*1.65)-1.02);
+    float rubber=smoothstep(.06,1.47,dx);
+    float streak=texture2D(asphalt,vec2(p.x*.81,p.y*.008)).r;
+    float marbles=smoothstep(3.8,6.15,abs(p.x));
+    col*=(.64*tex+.68*grit)*mix(.82,1.,rubber)*(.79+.64*streak);
+    col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
+    col-=.145*marbles*smoothstep(.36,.56,grit);
+    if(abs(p.x)>5.98) col=vec3(.99,.99,.98)*tone*(.89+grit*.48);
   } else if(id==2){
-    col*=texture2D(grass,p/5.).rgb*(1.07+.16*sin(p.x*1.4)+.15*sin(p.y*.3));
+    col*=texture2D(grass,p/6.).rgb*(1.14+.06*sin(p.x*1.4)+.09*sin(p.y*.16));
   } else if(id==3){col*=texture2D(sand,p/5.).rgb;}
   else if(id==4){
-    vec2 wire=abs(fract(vec2(p.x+p.y,p.x-p.y)*4.2)-.5);
-    if(min(wire.x,wire.y)>.025 || dist>38.) discard;
-    col=mix(col,vec3(.55,.59,.6),smoothstep(7.,70.,dist));
+    vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
+    vec2 wire=abs(fract(lattice)-.5);
+    float aa=max(.008,max(fwidth(lattice.x),fwidth(lattice.y))*.54);
+    float bar=min(wire.x,wire.y);
+    if(coverage>.5){
+      alpha=(1.-smoothstep(.02-aa,.02+aa,bar))*min(1.,.089/aa);
+      if(alpha<.09)discard;
+    }else if(bar>.026||aa>.37)discard;
+    col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist));
   } else if(id==5){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
-    col*=t.rgb*(.64+.53*p.y);
+    col*=t.rgb*(.55+.65*p.y);
   } else if(id==6){col*=texture2D(labels,p).rgb;}
   else if(id==7){float w=sin(p.y*24.);
     col*=.81+.23*w+.22*pow(abs(w),6.)+.13*sun;}
   else if(id==8){
-    col*=.58+.49*fract(p.y)+.14*sin(p.x*1.65);
-    col+=vec3(.24,.30,.35)*pow(1.-abs(dir.y),5.)*step(.3,fract(p.y));
-    if(fract(p.x*.53)<.048||fract(p.y)<.035)col=vec3(.105,.116,.121);
+    float f=fract(p.y);
+    col*=.22+.73*f+.06*sin(p.x*1.65);
+    col+=vec3(.14,.17,.21)*pow(1.-abs(dir.y),5.)*step(.44,f);
+    if(fract(p.x*.53)<.036||f<.042)col=vec3(.085,.096,.113);
+    if(f>.97)col=vec3(.42,.48,.53);
   }
   else if(id==9){col*=.86+.3*texture2D(asphalt,p*.38).r;}
   else if(id==10){col*=.55+.89*texture2D(asphalt,p/3.).r;}
+  else if(id==11){
+    vec2 cell=vec2(p.x*5.,p.y*2.);
+    float d=length(fract(cell)-.5);
+    float led=length(fract(cell*12.)-.5);
+    col=vec3(.058,.063,.07);
+    if(d<.43)col=vec3(.22,.24,.26);
+    if(d<.38)col=vec3(.17,.05,.06)+gridLights*vec3(.93,.18,.065)*(1.25-led*.67);
+  }else if(id==12){
+    float seat=fract(p.x*1.9);
+    float row=floor(p.y);
+    col*=.82+.12*cos(floor(p.x*1.9)*48.+row*19.);
+    if(seat<.08||fract(p.y)<.17)col*=.51;
+    if(mod(p.x,22.)<1.7)col=vec3(.38,.40,.44);
+  }
   if(id==1||id==2||id==3||id==9||id==10){
-    float sunspot=sin(world.x*.213+world.z*.34)+.75*sin(world.z*.182-world.x*.48)+.65*sin(world.z*.092);
-    float dapple=texture2D(grass,world.xz/21.).g;
-    float sh=smoothstep(.58,.97,sunspot*.75+dapple*.9);
-    col*=mix(vec3(1.06,1.03,1.),vec3(.76,.82,.92),sh);
     vec2 pebble=floor(world.xz*57.);
     vec3 n=fract(vec3(pebble.xyx)*.1031);
     n+=dot(n,n.yzx+33.33);
     float grain=fract((n.x+n.y)*n.z);
-    col+=(grain-.52)*.092*(1.-smoothstep(7.,21.,dist));
+    col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
   }
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    if(id!=4&&id!=5&&id!=11&&dist<58.){
+      DirectionalLightShadow sm=directionalLightShadows[0];
+      vec4 sc=vDirectionalShadowCoord[0];
+      float fade=1.-smoothstep(.39,.49,max(abs(sc.x-.5),abs(sc.y-.5)));
+      float light=getShadow(directionalShadowMap[0],sm.shadowMapSize,sm.shadowIntensity,sm.shadowBias,sm.shadowRadius,sc);
+      col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light));
+    }
+  #endif
   float fog=1.-exp(-dist*dist*haze);
   col=mix(col,vec3(.74,.813,.87)+vec3(.2,.12,.06)*pow(sun,5.),fog);
   col+=vec3(1.,.76,.5)*pow(sun,25.)*.12;
-  gl_FragColor=vec4(col,1.);
+  gl_FragColor=vec4(col,alpha);
+}`
+
+// Keep foliage cut-outs in the sun pass. Omit asphalt and fine wire, which
+// would otherwise self-shadow or project an opaque sheet over the road.
+const depthVertex=`attribute float layer; varying vec2 tc; varying float id;
+void main(){tc=uv;id=layer;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`
+const depthPixel=`
+#include <packing>
+uniform sampler2D trees; varying vec2 tc; varying float id;
+void main(){
+  if(id>=.5&&id<4.5)discard;
+  if(id>4.5&&id<5.5&&texture2D(trees,tc).a<.42)discard;
+  gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }`
 
 export function chunk(start,end){
@@ -110,15 +164,58 @@ export function chunk(start,end){
   function light(s,x){
     return 1+.045*Math.cos((s+.64*x)*.055)
   }
+  function fence(s,t,x,base,top,a){
+    const lip=x-a*.55,h=top+.77
+    wall(s,t,x,base,top,4,0x333b43)
+    quad(at(s,x,top),at(t,x,top),at(t,lip,h),at(s,lip,h),4,0x333b43,s,top,t,h)
+    for(const y of [base+.31,top-.85,top])wall(s,t,x,y,y+.032,0,0x505862)
+    wall(s,t,lip,h,h+.036,0,0x5b646b)
+    if(s%4!==0)return
+    wall(s,s+.13,x-.032,base,top,0,0x9ca5ab)
+    across(s,x-.074,x+.074,base,top,0,0x353b42)
+    quad(at(s,x,top),at(s+.13,x,top),at(s+.13,lip,h),at(s,lip,h),0,0x9da3a7)
+    quad(at(s,x-.07,top),at(s,x+.07,top),at(s,lip+.07,h),at(s,lip-.07,h),0,0x42494f)
+  }
+  function stand(s,t){
+    for(let j=0;j<11;j++){
+      const y=.94+j*.62,x=-15.4-j*.85
+      wall(s,t,x,y,y+.63,12,j%4===0?0x9b1725:0x334557,s,j,t,j+.99)
+      strip(s,t,x,x-.85,y+.62,y+.62,0,0x64686a)
+    }
+    wall(s,t,-24.75,5,10.6,8,0x384251)
+    strip(s,t,-12.6,-25,11.7,10.4,0,0x373c45)
+    wall(s,t,-12.6,11.7,12.2,0,0xe0e1e3)
+    wall(s,t,-12.58,11.68,11.81,0,0xec1d34)
+    wall(s,t,-14,10.9,11.06,0,0xa2a9b1)
+    if(s%8===0){
+      wall(s,s+.26,-17,1,11.25,0,0x95999e)
+      across(s,-17,-16.8,2,11.14,0,0x393e46)
+      quad(at(s,-24.8,9.43),at(s,-12.7,11.31),at(s,-12.7,11.7),at(s,-24.8,10.4),0,0x727982)
+      quad(at(s,-16.9,7.8),at(s,-13,11.3),at(s,-13.34,11.3),at(s,-16.9,8.21),0,0x9da6ae)
+    }
+  }
+  function floodlight(s,x){
+    wall(s,s+.21,x,0,15,0,0x77818a);across(s,x-.09,x+.09,0,15,0,0x404853)
+    across(s-.04,x-1.28,x+1.28,14.4,15.9,0,0x333940)
+    for(let i=0;i<6;i++)for(let j=0;j<3;j++){
+      const d=x-1.21+i*.41,y=14.5+j*.46
+      across(s-.08,d,d+.32,y,y+.33,0,0xc1c9cb)
+    }
+  }
   for(let s=start;s<end;s+=2){
     offsets.push(index.length)
     const t=s+2,turn=Math.abs(steeringCurve[s])>.00165, pit=s>=6730||s<152
     const L=light(s,0),R=light(t,0)
-    strip(s,t,-6.17,6.17,0,0,1,0xe1e2e6,L,R)
-    if(s===timingLine){for(let j=0;j<24;j++)strip(s,s+1,j*.5-6,j*.5-5.5,.016,.016,0,j%2?0xffffff:0x232328)}
-    if((s>6760||s<20)&&s%8===0){const x=s%16===0?-2.85:2.85
-      strip(s,s+.14,x-1.4,x+1.4,.018,.018,0,0xeeeeee)
-      for(const p of [x-1.4,x+1.4])strip(s-.8,s,p,p+.08,.015,.015,0,0xeeeeee)
+    strip(s,t,-6.17,6.17,0,0,1,0xd4d4d7,L,R)
+    if(s===timingLine){
+      for(let i=0;i<2;i++)for(let j=0;j<32;j++)strip(s+i*.375,s+(i+1)*.375,j*.375-6,j*.375-5.625,.016,.016,9,(i+j)%2?0xffffff:0x262629)
+      for(const d of [-.12,.76])strip(s+d,s+d+.1,-6,6,.017,.017,9,0xffffff)
+    }
+    if(s>6712&&s<timingLine&&s%8===0){const x=s%16===0?-2.85:2.85
+      strip(s,s+.12,x-1.4,x+1.4,.018,.018,9,0xffffff)
+      for(const p of [x-1.4,x+1.31])strip(s-1.17,s,p,p+.09,.015,.015,9,0xffffff)
+      strip(s-1.56,s-1.49,x-1.4,x+1.4,.014,.014,9,0xffd944)
+      for(const p of [x-.79,x+.79])strip(s-6.8,s-4.1,p-.18,p+.18,.01,.01,10,0x59585a)
     }
     for(const side of [-1,1]){
       const a=side, sand=runoff(s)&&!pit
@@ -132,8 +229,10 @@ export function chunk(start,end){
           strip(s,t,6.4,8.2,.012,.012,9,0x326952)
           for(const x of [divider,divider+.28])wall(s,t,x,0,1.03,10,0xb8b9b8)
           strip(s,t,divider,divider+.28,1.03,1.03,0,0xeeeeea)
-          if(s%4===0)wall(s,s+.095,divider,1,2.93,0,0x73777a)
-          wall(s,t,divider,1,2.9,4,0x525962);wall(s,t,divider,2.9,2.95,0,0x34363f)
+          fence(s,t,divider,1,2.94,1)
+          if(s%48<30){
+            wall(s,t,divider-.01,.08,.97,6,0xfdfdff,-(s%48)/10,.501,-(s%48+2)/10,.748)
+          }
           if(s>=6712||s<84){
             strip(s,t,14.48,14.65,.018,.018,0,0xe9cd55)
             strip(s,t,15,19.7,.021,.021,10,0x6b6a70)
@@ -149,10 +248,19 @@ export function chunk(start,end){
         }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
         if(s<108||s>=6712){
           const opening=s>=pitStart-6&&s<pitStart+6
-          if(!opening)wall(s,t,19.7,0,4.2,6,0xffffff,s/48,0,t/48,.249)
-          wall(s,t,19.7,4.2,12,8,0x627d93,s,.1,t,2.1)
+          if(!opening)wall(s,t,19.7,0,4.2,6,0xffffff,-s/48,0,-t/48,.249)
+          wall(s,t,19.7,4.2,12,8,0x536676,s,.1,t,2.1)
           for(const y of [4.2,8.1,12]){strip(s,t,16.8,24,y,y,0,0x343a40);wall(s,t,16.8,y,y+.52,0,0xd2d5db)}
           wall(s,t,16.75,4.34,4.49,0,0xe12429)
+          for(const y of [8.63,12.55]){
+            wall(s,t,16.85,y,y+.069,0,0x404953)
+            wall(s,t,16.85,y+.59,y+.644,0,0x525d68)
+            if(s%4===0)wall(s,s+.07,16.85,y,y+.61,0,0x555c65)
+          }
+          if(s%28===0){
+            across(s,17.27,17.34,12.5,16.3,0,0xa6b2c0)
+            for(let j=0;j<3;j++)wall(s+.64*j,s+.64*(j+1),17.32,15.01,16.2,0,[0x111623,0xffd629,0xf12339][j])
+          }
           if(!opening&&s%6===0){
             wall(s,s+.35,18.8,0,12,10,0x919597)
             across(s,18.8,19.7,0,4.2,10,0x4b5056)
@@ -167,8 +275,9 @@ export function chunk(start,end){
         }
         continue
       }
-      strip(s,t,a*6.17,a*7.18,0,turn?.065:0,9,turn?(s%4?0xffcd26:0xe2212f):0x397c60,L,R)
-      strip(s,t,a*7.18,a*8.1,turn?.065:0,0,9,turn?0x318768:0x397c60,L,R)
+      strip(s,t,a*6.17,a*7.18,0,turn?.065:0,9,turn?(s%4?0xffd12e:0xe32138):0x247f65,L,R)
+      strip(s,t,a*7.18,a*8.1,turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
+      if(turn)strip(s,t,a*7.18,a*7.24,.069,.061,9,0xe1e7da)
       strip(s,t,a*8.1,a*14,0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*14,a*25,.03,1.2,2,0xb9d580)
       const hill=s>=760&&s<1300&&a===-1?18:8.5
@@ -178,36 +287,44 @@ export function chunk(start,end){
         wall(s,t,x,0,1.12,9,pit?0xd1d1cb:(s%12<6?0xe12431:0xfed12a))
         strip(s,t,x,x+a*.46,1.12,1.12,0,pit?0xffffff:0xc5b79d)
       }else wall(s,t,x,.05,.93,7,0xa8b1bf)
-      wall(s,t,x+a*.13,.91,4.15,4,0x373f46)
-      wall(s,t,x+a*.13,4.12,4.18,0,0x606775)
-      if(s%4===0){wall(s,s+.135,x+a*.08,0,4.25,0,0x727a7b);across(s,x,x+.13,.1,4.27,0,0x3e4348)}
-      if(a<0&&(pit||s>742&&s<890)){
-          for(let j=0;j<8;j++){
-            wall(s,t,-15-j,1+j*.62,1.62+j*.62,0,j%3?0x696f75:0xa41c2e)
-            strip(s,t,-15-j,-16-j,1.62+j*.62,1.62+j*.62,0,0xb9bec5)
-          }
-          wall(s,t,-23,5,10,8,0x394251);strip(s,t,-12,-24,10.7,9.6,0,0x3e4148);wall(s,t,-12,10.7,11.2,0,0xd8dbdd)
-          if(s%8===0)wall(s,s+.3,-16,1,10.4,0,0x939599)
+      fence(s,t,x+a*.13,.95,4.15,a)
+      if(a<0&&(pit||s>742&&s<890))stand(s,t)
+      if(pit&&a<0){
+        const board=s%48<24?.751:.501
+        wall(s,t,x+.02,.08,1.02,6,0xffffff,(s%24)/12,board,(s%24+2)/12,board+.248)
       }
+      if(!pit&&s%88===0&&(!turn||sand))floodlight(s,a*14.7)
       if(s%4===0){
         for(let j=0;j<3;j++){
           const dist=(pit?31:21)+j*10+rand()*8, p=at(s+rand()*4,a*dist,(dist-20)*.21-2.3)
           if(nearRoad(p,20))continue
-          const h=13+rand()*14+j*3,w=h*(.19+rand()*.105),r=rand()*Math.PI, u=Math.floor(rand()*4)/4
-          const shade=.68+rand()*.59
+          const type=Math.floor(rand()*8),u=type/8
+          const h=9+rand()*13+j*4,w=h*((type>=6?.39:.18)+rand()*.145),r=rand()*Math.PI
+          const shade=.72+rand()*.52
           for(const angle of [r,r+Math.PI/2]){
             const dx=w*Math.cos(angle),dz=w*Math.sin(angle)
             const vertex=(n,l)=>new T.Vector3(p.x+n*dx,p.y+l,p.z+n*dz)
-            quad(vertex(-1,0),vertex(1,0),vertex(1,h),vertex(-1,h),5,0xd8faff,u+.001,0,u+.249,1,shade)
+            quad(vertex(-1,0),vertex(1,0),vertex(1,h),vertex(-1,h),5,j===2?0xb5d4fe:0xe7fbf8,u+.001,0,u+.124,1,shade)
           }
         }
       }
     }
     if([76,824,2010,3380,4690,6220,6896].includes(s)){
       const finish=s===76||s===6896
-      across(s,-13,finish?17:13,5.8,9.3,6,0xffffff,0,finish?.75:.50,1,finish?1:.749)
-      for(const x of [-12,finish?8.36:12])across(s,x-.35,x+.35,0,6,0,0x535963)
-      strip(s+3,s+6,-6,6,.019,.019,1,0x91949b)
+      const right=finish?17:13
+      across(s,-13,right,6.4,9.45,6,0xffffff,0,finish?.75:.50,1,finish?1:.749)
+      strip(s,s+1.62,-13,right,6.38,6.38,0,0x262831)
+      for(const y of [6.32,9.46])across(s,-13,right,y,y+.08,0,0xa2a5ad)
+      for(const x of [-12,finish?8.56:12]){
+        across(s,x-.29,x+.29,0,6.34,0,0x545863)
+        wall(s,s+1.55,x,0,6.4,0,0x373c42)
+        across(s-.02,x-.25,x-.18,0,6.35,0,0xa8b3c2)
+      }
+      if(s===6896){
+        for(const x of [1,4.7])across(s,x-.07,x+.07,5.3,6.4,0,0x20232c)
+        across(s-.02,.4,5.3,4.44,6.28,0,0x181a1e)
+        across(s-.05,.65,5.05,4.49,6.25,11,0xffffff)
+      }
     }
     if(drsZones.some(zone=>Math.floor(zone.start/2)*2===s)){
       across(s,-10,-7,.4,1.9,6,0xffffff,.75,.251,1,.499)
@@ -232,16 +349,19 @@ async function asset(loader,url,fallback){
     }
   }
 }
-export async function landscape(scene,software,invalidate){
+export async function landscape(scene,software,invalidate,coverage){
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0],[155,193,232,255]]
   const base=import.meta.env.BASE_URL
   const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),asset(new HDRLoader(),base+'road-light.hdr')])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:4}
-  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;scene.background=sky
+  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;scene.background=sky;scene.backgroundIntensity=1.28
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,uniforms:{asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},haze:{value:.0000041}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},haze:{value:.0000041},gridLights:{value:0}}})
+  const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
+  mat.alphaToCoverage=coverage
+  mat.uniforms.coverage={value:Number(coverage)}
   const chunks=new Map(),pending=new Set()
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
@@ -252,6 +372,7 @@ export async function landscape(scene,software,invalidate){
     for(const name of ['position','uv','tint','layer'])geo.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     geo.setIndex(new T.BufferAttribute(attributes.index,1));geo.computeBoundingSphere()
     const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;chunks.set(n,obj);scene.add(obj)
+    obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=depth
     invalidate()
     if(chunks.has(0)&&chunks.has(1)&&chunks.has(34))ready()
   }
@@ -275,10 +396,11 @@ export async function landscape(scene,software,invalidate){
   }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
-  function update(s,far,sideView=false){
+  function update(s,far,sideView=false,lights=false){
     const base=Math.min(34,Math.floor(wrap(s)/200)),key=base*10+far
-    const distance=far===2?226:far===3?395:736
-    mat.uniforms.haze.value=2.25/(distance*distance)
+    const distance=far===3?395:736
+    mat.uniforms.haze.value=1.62/(distance*distance)
+    mat.uniforms.gridLights.value=Number(lights)
     // Looking across the straight from the garage exposes track behind the car too.
     const behind=sideView?155:18
     for(const [n,obj] of chunks){

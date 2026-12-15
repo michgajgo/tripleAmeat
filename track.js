@@ -45,6 +45,17 @@ export const bend=Float32Array.from(path,(_,i)=>{
   return Math.atan2((b.x-a.x)*(c.z-b.z)-(c.x-b.x)*(b.z-a.z),(b.x-a.x)*(c.x-b.x)+(b.z-a.z)*(c.z-b.z))/8
 })
 export const steeringCurve=smooth(bend,17)
+// Exact tangent of the same basis used in at(). Keep world heading invariant
+// when changing track coordinates, including the wrap at +/- pi.
+const headings=Float64Array.from({length},(_,i)=>{
+  const a=sample(i-2),b=sample(i+2)
+  return Math.atan2(b.z-a.z,b.x-a.x)
+})
+export const angleDelta=a=>a>Math.PI?a-2*Math.PI:a< -Math.PI?a+2*Math.PI:a
+export function heading(s){
+  const i=Math.floor(s),a=headings[wrap(i)]
+  return a+angleDelta(headings[wrap(i+1)]-a)*(s-i)
+}
 // Work backwards from corner speeds, extending the braking zone before asking for stronger braking.
 export function brakingProfile(grip){
   const targets=Float32Array.from(speed,v=>v*Math.sqrt(grip)+.7+Math.max(0,v-78)*.52)
@@ -55,6 +66,7 @@ export function brakingProfile(grip){
   return smooth(targets,32)
 }
 export const timingLine=6880
+export const grid={s:timingLine-10.8,x:2.85}
 export const pitStart=6858
 export const drsZones=[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>s>=drsZones[0].start&&s<drsZones[0].end||s>=drsZones[1].start||s<drsZones[1].end
@@ -67,11 +79,6 @@ export const pitEntry=6669
 // Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
 export function pitOuter(s){return s>=pitEntry-1?19.7:Math.max(10.6,pitX(s)+2.9,19.7-9.1*ease((s-108)/85))}
 export function inboundX(s,origin){return origin+(pitX(s)-origin)*ease((s-pitEntry)/57)}
-export const exitDistance=6.7+Math.PI*3
-export function exitPath(d){
-  const theta=clamp((d-6.7)/6,0,Math.PI/2)
-  return {s:pitStart+6*(1-Math.cos(theta))+Math.max(0,d-exitDistance),x:18+Math.max(0,6.7-d)-6*Math.sin(theta)}
-}
 export const hill=Float32Array.from(path,(_,i)=>(sample(i+2).y-sample(i-2).y)/4)
 export function nearRoad(p,r){
   for(let i=0;i<length;i+=10){
