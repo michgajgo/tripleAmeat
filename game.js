@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {landscape} from './scenery.js'
-import {at,clamp,steeringCurve,pitX,wrap,pitStart,pitEntry,inboundX,exitPath,exitDistance} from './track.js'
+import {at,clamp,ease,steeringCurve,pitX,wrap,pitStart,pitEntry,inboundX,exitPath,exitDistance} from './track.js'
 import {makeCar} from './car.js'
 import {advance,step,newCar,toggleDRS,requestPit,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
@@ -94,12 +94,15 @@ export async function createGame(view,options,events){
   function draw(delta=0){
     const s=c.s,x=c.x,v=c.speed,follow=preview||options.camera==='chase'
     const shake=reduced?0:(Math.sin(s*3.35)+Math.sin(s*2.5))*(c.rough?.023:.002)*v/50+c.impact*.14*Math.sin(s*1.7)
-    chunks(s,software&&options.quality!=='high'?2:options.quality==='low'?3:5)
+    const exiting=c.launch&&c.exit<exitDistance
+    // Keep the rear view on the same guide until it has cleared the garage turn.
+    const exitProgress=c.exit+Math.max(0,s-pitStart-6)
+    const guided=c.launch&&exitProgress<exitDistance+12
+    chunks(s,software&&options.quality!=='high'?2:options.quality==='low'?3:5,preview||guided)
     garage.visible=s>6750&&s<6900
     const shade=clamp((x-17)/4,0,1)
     sun.intensity=2.02-1.26*shade
     scene.environmentIntensity=1-.53*shade
-    const exiting=c.launch&&c.exit<exitDistance
     function pos(d,h=0){
       if(exiting){const a=exitPath(c.exit+d);return at(a.s,a.x,h)}
       if(c.inbound)return at(s+d,inboundX(s+d,c.origin),h)
@@ -119,9 +122,16 @@ export async function createGame(view,options,events){
         camera.position.y=p.y+(wide?1.12:1.54)
         const focus=p.clone().addScaledVector(front,.05);focus.y+=wide?.55:.63
         camera.lookAt(focus)
-      }else if(exiting){
-        camera.position.copy(p).addScaledVector(front,-Math.min(distance,6.8));camera.position.y+=2.16
-        camera.lookAt(p.clone().addScaledVector(front,6).addScaledVector(up,1.12))
+      }else if(guided){
+        const behind=exitPath(exitProgress-6.8)
+        const ahead=exitPath(exitProgress+5)
+        const steerBlend=ease((exitProgress-exitDistance)/12)
+        camera.position.copy(at(behind.s,behind.x,2.25+shake))
+          .lerp(pos(-distance,2.21+shake).addScaledVector(side,-c.yaw*1.35),steerBlend)
+        // Look over the car, not directly at the lane around the corner,
+        // or the car can leave the frame while the camera is still in the bay.
+        const target=p.clone().lerp(at(ahead.s,ahead.x,.045),.18).addScaledVector(up,1.17)
+        camera.lookAt(target.lerp(pos(7,1.13).addScaledVector(side,c.yaw*2.3),steerBlend))
       }else{
         camera.position.copy(pos(-distance,2.21+shake)).addScaledVector(side,-c.yaw*1.35)
         camera.lookAt(pos(7,1.13).addScaledVector(side,c.yaw*2.3))
@@ -129,7 +139,7 @@ export async function createGame(view,options,events){
       camera.rotateZ(clamp(steeringCurve[Math.floor(s)]*v*v*.00037,-.024,.024))
     }else{
       camera.position.copy(p);camera.position.y+=1.04+shake
-      const focus=pos(9,1.02)
+      const focus=pos(guided?5:9,1.02)
       focus.addScaledVector(side,Math.sin(c.yaw)*6)
       camera.lookAt(focus);camera.rotateX(-.047-c.brake*.015);camera.rotateZ(clamp(steeringCurve[Math.floor(s)]*v*v*.0006,-.043,.043))
     }
