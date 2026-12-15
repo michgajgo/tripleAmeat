@@ -1,4 +1,4 @@
-import {wrap,clamp,steeringCurve,hill,runoff,brakingProfile,inZone,timingLine,pitStart,pitX,pitEntry,inboundX,exitDistance,exitPath} from './track.js'
+import {wrap,clamp,steeringCurve,hill,runoff,brakingProfile,inZone,timingLine,pitStart,pitX,pitOuter,pitEntry,inboundX,exitDistance,exitPath} from './track.js'
 import {tyres} from './tyres.js'
 
 export const step=.002
@@ -13,6 +13,7 @@ export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
 export function requestPit(c){if(!c.pit)c.requested=!c.requested}
 export function fitTyres(c,tyre,seconds){
   c.service=false;c.inbound=false;c.tyre=tyre;c.fitted=c.lap+1
+  Object.assign(c,{release:true,shift:0,impact:0,axis:0,slip:0,yaw:0,steer:0,rpm:3800})
   c.limit=brakingProfile(tyre.grip);c.grip=tyre.grip;c.elapsed+=seconds
 }
 function approach(value,target,time){return value+(target-value)*step/time}
@@ -32,7 +33,7 @@ function steering(c,input,assist,i,v,pulse){
     c.slip=approach(c.slip,c.axis*Math.min(3,v*.15),.17)
     const lane=c.launch?12:pitX(c.s)
     const left=c.limiter?Math.max(-2.2,9.65-lane):-1.15
-    c.pitOffset=clamp(c.pitOffset+c.slip*step,left,Math.min(1.55,16.5-lane))
+    c.pitOffset=clamp(c.pitOffset+c.slip*step,left,Math.min(1.55,pitOuter(c.s)-lane-1.25))
     c.yaw=approach(c.yaw,Math.atan2(c.slip,v),.12)
     return
   }
@@ -65,6 +66,10 @@ function assistedBrake(c,i,v){
 }
 export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
+  if(c.release){
+    if(input.gas<=.05){if(c.timed)c.elapsed+=step;return}
+    c.release=false
+  }
   const i=Math.floor(c.s),v=c.speed,off=!c.pit&&Math.abs(c.x)>7.23
   const gravel=off&&runoff(i)
   c.grip=c.tyre.grip*(1-Math.min(.18,Math.max(0,c.lap-c.fitted)*c.tyre.wear))*(off?(gravel?.48:.64):1)

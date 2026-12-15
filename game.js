@@ -98,7 +98,8 @@ export async function createGame(view,options,events){
     // Keep the rear view on the same guide until it has cleared the garage turn.
     const exitProgress=c.exit+Math.max(0,s-pitStart-6)
     const guided=c.launch&&exitProgress<exitDistance+12
-    chunks(s,software&&options.quality!=='high'?2:options.quality==='low'?3:5,preview||guided)
+    const serviceApron=c.pit&&s>=pitStart&&s<pitStart+45&&!c.launch
+    chunks(s,software&&options.quality!=='high'?2:options.quality==='low'?3:5,preview||guided||serviceApron)
     garage.visible=s>6750&&s<6900
     const shade=clamp((x-17)/4,0,1)
     sun.intensity=2.02-1.26*shade

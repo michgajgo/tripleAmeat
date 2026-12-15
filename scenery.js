@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
-import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitX, timingLine, drsZones} from './track.js'
+import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitX, pitOuter, timingLine, drsZones} from './track.js'
 
 function signs(){
   const c=document.createElement('canvas');c.width=2048;c.height=1024
@@ -125,8 +125,8 @@ export function chunk(start,end){
       if(a===1&&(s>=6668||s<370)){
         const lane=pitX(s),next=pitX(t)
         const divider=s>=6730||s<108?8.25:6.12
-        const outside=s>=6668||s<142?19.7:10.6
-        strip(s,t,6.17,outside,0,0,10,0x85868b)
+        const outside=pitOuter(s),outsideNext=pitOuter(wrap(t))
+        quad(at(s,6.17),at(s,outside),at(t,outsideNext),at(t,6.17),10,0x85868b,6.17,s,outside,t)
         strip(s,t,6.19,6.39,.012,.012,0,0xf4f3e9)
         if(divider>8){
           strip(s,t,6.4,8.2,.012,.012,9,0x326952)
@@ -146,7 +146,7 @@ export function chunk(start,end){
         if(s>=6668&&s<6730){
           const guide=d=>at(d,6.3+(d-6668)*.095,.024)
           quad(guide(s),guide(s+.9),at(s+.9,6.48+(s+.9-6668)*.095,.024),at(s,6.48+(s-6668)*.095,.024),0,0xffdb39)
-        }else if(!pit)wall(s,t,10.6,.01,.89,7,0x98a4ae)
+        }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
         if(s<108||s>=6712){
           const opening=s>=pitStart-6&&s<pitStart+6
           if(!opening)wall(s,t,19.7,0,4.2,6,0xffffff,s/48,0,t/48,.249)
@@ -235,7 +235,8 @@ async function asset(loader,url,fallback){
 export async function landscape(scene,software,invalidate){
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0],[155,193,232,255]]
-  const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,'/'+n+'.webp',colors[i])),asset(new HDRLoader(),'/road-light.hdr')])
+  const base=import.meta.env.BASE_URL
+  const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),asset(new HDRLoader(),base+'road-light.hdr')])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:4}
   sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;scene.background=sky
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping

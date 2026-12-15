@@ -10,7 +10,8 @@ const path=points.map(project).map(p=>p.join(',')).join(' ')
 const map = `<svg viewBox="-4 0 242 146" aria-label="스파 서킷 경로"><polyline points="${path} 26,29.4" fill="none" stroke="white" stroke-width="4.5" stroke-linejoin="round"/><circle class="dot" cx="26" cy="29.4" r="7" fill="#ff2337" stroke="white" stroke-width="2.3"/></svg>`
 $('#mini').innerHTML=map
 let compound=0
-$('#compoundList').innerHTML=tyres.map((t,i)=>`<button class="compound" style="--paint:${t.color}" aria-label="${t.name} 타이어로 출발" data-wheel="${i}"><img src="/compound${i}.webp" alt="" width="394" height="356"><span><b>${t.code}</b>${t.name}</span></button>`).join('')
+const assetBase=import.meta.env.BASE_URL
+$('#compoundList').innerHTML=tyres.map((t,i)=>`<button class="compound" style="--paint:${t.color}" aria-label="${t.name} 타이어로 출발" data-wheel="${i}"><img src="${assetBase}compound${i}.webp" alt="" width="394" height="356"><span><b>${t.code}</b>${t.name}</span></button>`).join('')
 for(const el of document.querySelectorAll('.compound')){
   const n=Number(el.dataset.wheel)
   el.onfocus=el.onpointerenter=()=>game?.previewTyre(tyres[n])
@@ -142,7 +143,7 @@ async function prepare(){
     game=await createGame(view,options,{camera,pause,lap,format,project,service:()=>openGarage(true)})
     $('#prepare').hidden=true
     game.garage(tyres[compound])
-    for(const src of ['/frame.webp','/wheel.webp']){const img=new Image();img.src=src}
+    for(const src of ['frame.webp','wheel.webp']){const img=new Image();img.src=assetBase+src}
   }catch(error){
     $('#prepare').textContent='피트박스를 열 수 없어요. 타이어를 눌러 다시 시도해 주세요.'
     if(!panel.open)show('서킷을 열 수 없어요',`<p>${error instanceof Error&&/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'연결을 확인한 뒤 타이어를 눌러 다시 시도해 주세요.'}</p>`)
