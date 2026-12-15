@@ -64,6 +64,8 @@ export function pitX(s){
   return 12+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
 export const pitEntry=6669
+// Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
+export function pitOuter(s){return s>=pitEntry-1?19.7:Math.max(10.6,pitX(s)+2.9,19.7-9.1*ease((s-108)/85))}
 export function inboundX(s,origin){return origin+(pitX(s)-origin)*ease((s-pitEntry)/57)}
 export const exitDistance=6.7+Math.PI*3
 export function exitPath(d){

@@ -57,14 +57,14 @@ function wheels(){
     }
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
-  assembly.update=(c,dt)=>{
+  function animate(c,dt){
     band.color.set(c.tyre.color)
     for(const wheel of wheels){
       wheel.rotation.order='YXZ';wheel.rotation.y=wheel.position.z<0?-c.steer*.24:0
       wheel.rotation.x=(wheel.rotation.x-c.speed*dt/.364)%(2*Math.PI)
     }
   }
-  return assembly
+  return {mesh:assembly,animate}
 }
 
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
@@ -74,7 +74,7 @@ export function makeCar(){
   const carbon=new T.MeshStandardMaterial({color:0x101116,metalness:.38,roughness:.41,envMapIntensity:.55})
   const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.82,roughness:.13})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.38,metalness:.72})
-  const wheelGroup=wheels();car.add(wheelGroup)
+  const wheelGroup=wheels();car.add(wheelGroup.mesh)
   const glow=new T.MeshBasicMaterial({color:0xff1827})
   const add=(g,m,x,y,z)=>{
     g.translate(x,y,z)
@@ -184,12 +184,12 @@ export function makeCar(){
       float body=1.-smoothstep(.20,.43,max(p.x*1.32,p.y));
       gl_FragColor=vec4(.01,.01,.02,max(wheels*.94,body*.88));}` }))
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.046;car.add(shadow)
-  car.update=(c,delta)=>{
-    wheelGroup.update(c,delta)
+  function animate(c,delta){
+    wheelGroup.animate(c,delta)
     glow.color.setHex(c.braking?0xff363f:0x97000b)
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))
     if(!delta)wing.rotation.x=angle
   }
-  return car
+  return {mesh:car,animate}
 }
