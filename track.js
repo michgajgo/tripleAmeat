@@ -1,5 +1,5 @@
-import points from './spa.json'
-import profile from './profile.json'
+import points from './spa.json' with {type:'json'}
+import profile from './profile.json' with {type:'json'}
 import {CatmullRomCurve3,Vector3} from 'three'
 
 export const length = 7004
@@ -22,7 +22,7 @@ for(let s=0;s<length;s++){
   path[s].y=profile[a][0]*(1-t)+profile[b][0]*t
   speed[s]=(profile[a][1]*(1-t)+profile[b][1]*t)/3.6
 }
-function smooth(values,radius){
+export function smooth(values,radius){
   return Float32Array.from({length},(_,i)=>{
     let sum=0
     for(let d=-radius;d<=radius;d++)sum+=(radius+1-Math.abs(d))*values[wrap(i+d)]
@@ -78,7 +78,10 @@ export function pitX(s){
 export const pitEntry=6669
 // Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
 export function pitOuter(s){return s>=pitEntry-1?19.7:Math.max(10.6,pitX(s)+2.9,19.7-9.1*ease((s-108)/85))}
-export function inboundX(s,origin){return origin+(pitX(s)-origin)*ease((s-pitEntry)/57)}
+export function inboundX(s,origin,slope=0){
+  const t=clamp((s-pitEntry)/57,0,1)
+  return origin+(pitX(s)-origin)*ease(t)+57*slope*t*(1-t)**2
+}
 export const hill=Float32Array.from(path,(_,i)=>(sample(i+2).y-sample(i-2).y)/4)
 export function nearRoad(p,r){
   for(let i=0;i<length;i+=10){

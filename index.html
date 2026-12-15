@@ -2,10 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
   <title>TRIPLE A — 스파 프랑코르샹 타임 트라이얼</title>
-  <meta name="description" content="벨기에 스파 프랑코르샹을 포뮬러 머신으로 달리고 나만의 랩 기록에 도전하세요.">
+  <meta name="description" content="스파 프랑코르샹의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
   <meta property="og:title" content="TRIPLE A — 스파 프랑코르샹 타임 트라이얼">
   <meta property="og:description" content="벨기에의 숲을 가르는 7.004km. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
   <meta property="og:type" content="website">
@@ -14,14 +14,13 @@
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" as="image" href="/road.webp">
-  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2" crossorigin>
+  <link rel="preload" as="image" href="/road.webp" crossorigin>
   <link rel="stylesheet" href="/race.css">
   <script type="module" src="/touch.js"></script>
 </head>
 <body>
-  <main id="menu" aria-label="타이어 선택">
-    <div id="garage"><span id="prepare" role="status">서킷 준비 중…</span><canvas id="world" aria-label="스타팅 그리드에 정차한 포뮬러 차량"></canvas></div>
+  <section id="menu" aria-label="피트스톱" hidden>
+    <div id="garage"></div>
     <header>
       <div class="venue"><div class="brand" translate="no"><img src="/icon.svg" alt="" width="80" height="60"><span>TRIPLE A</span></div><div class="circuit"><span class="flag" aria-label="벨기에"></span>Spa-Francorchamps</div></div>
       <nav aria-label="게임 설정">
@@ -32,24 +31,24 @@
       </nav>
     </header>
     <section class="selectTyre" aria-labelledby="choice">
-      <div class="sectionTitle"><h1 id="choice">타이어 선택</h1><div class="rule"></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong id="best">--:--.---</strong></div></div>
+      <div class="sectionTitle"><h1 id="choice" data-service>피트스톱 · 타이어 교체</h1><div class="rule"></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong id="best">--:--.---</strong></div></div>
       <div id="compoundList"></div>
     </section>
-  </main>
-  <section id="race" hidden aria-label="서킷 주행">
-    <div id="frame" hidden>
-      <div id="wheel">
-        <div id="dash"><div id="led"></div><b class="speed">0</b><span>km/h</span><b class="gear">N</b></div>
-      </div>
-    </div>
+  </section>
+  <main id="race" aria-label="스파 프랑코르샹 타임 트라이얼">
+    <h1 class="sr">TRIPLE A 스파 프랑코르샹 타임 트라이얼</h1>
+    <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
       <span id="fps" hidden></span>
       <button id="box" hidden aria-pressed="false">피트 요청</button>
+      <span id="fitted" aria-label="미디엄 타이어" title="미디엄 타이어">M</span>
       <button class="circle" id="raceSound" aria-label="주행음 켜기"><i data-lucide="volume-2"></i></button>
-      <button class="circle" id="camera" aria-label="시점 변경"><i data-lucide="camera"></i></button>
+      <button class="circle" id="camera" aria-label="시점 변경" aria-keyshortcuts="C" title="시점 변경 (C)"><i data-lucide="camera"></i></button>
+      <button class="circle" id="raceExpand" aria-label="전체 화면"><i data-lucide="maximize"></i></button>
     </div>
-    <div id="hint"><span class="keyboard">↑ 또는 W 키로 출발</span><span class="touch">가속 페달을 눌러 출발</span></div>
+    <div id="startBrand" class="brand" translate="no"><img src="/icon.svg" alt="" width="80" height="60"><span>TRIPLE A</span></div>
+    <div id="hint"><span class="keyboard"><kbd>↑</kbd><kbd>W</kbd> 가속하여 출발</span><span class="touch">가속 페달로 출발</span><i data-lucide="chevrons-right"></i></div>
     <div id="notice" role="status" hidden></div>
     <div id="chase">
       <div id="chrono"><div><em>lap</em> <b id="lap">1</b></div><span id="time">00:00.000</span></div>
@@ -67,10 +66,10 @@
     <button id="drs" hidden aria-label="DRS 전환">DRS <span class="keyboard">E</span></button>
     <div class="touch pads">
       <div><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
-      <div><button data-input="brake"><span aria-hidden="true"></span>제동</button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
+      <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
     </div>
-  </section>
-  <div id="loading" role="status" hidden><img src="/icon.svg" width="66" height="50" alt="">서킷 준비 중…</div>
+  </main>
+  <div id="loading" role="status"><img src="/icon.svg" width="66" height="50" alt=""><span id="prepare">서킷 준비 중…</span><button id="retry" hidden>다시 시도</button></div>
   <dialog id="panel"></dialog>
   <script type="module" src="/main.js"></script>
 </body>

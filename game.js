@@ -2,6 +2,8 @@ import * as T from 'three'
 import {landscape} from './scenery.js'
 import {at,clamp,heading,pitX,wrap,pitStart,pitEntry,inboundX,timingLine} from './track.js'
 import {makeCar} from './race-car.js'
+import {makeCockpit} from './cockpit.js'
+import {makeGuidance} from './guidance.js'
 import {advance,step,newCar,toggleDRS,requestPit,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
@@ -24,12 +26,13 @@ export async function createGame(view,options,events){
   let dirty=true,preview=false,serviceTime=0
   const chunks=await landscape(scene,software,()=>{dirty=true;if(preview)requestAnimationFrame(()=>{if(preview&&dirty)draw()})},gl.getContextAttributes().antialias)
   const garage=makeGarage();scene.add(garage)
+  const guide=makeGuidance(scene)
   const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
   drs.onclick=()=>{if(running)toggleDRS(c)}
-  const box=view.root.querySelector('#box')
-  let c=newCar(),running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera
+  const box=view.root.querySelector('#box'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
+  let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
   box.onclick=()=>{if(running)requestPit(c)}
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
@@ -65,26 +68,46 @@ export async function createGame(view,options,events){
     target.steer=pressed('right')-pressed('left')||(Math.abs(axis)>.1?axis:0)
     target.gas=Math.max(pressed('gas'),gamepad?.buttons[7]?.value||0,gamepad?.buttons[0]?.value||0)
     target.brake=Math.max(pressed('brake'),gamepad?.buttons[6]?.value||0,gamepad?.buttons[1]?.value||0)
+    if(awaitPedals){
+      awaitPedals=!!gamepad&&(gamepad.buttons[7]?.pressed||gamepad.buttons[0]?.pressed)
+      target.gas=pressed('gas')
+    }
   }
   function recordInput(){
     if(!running)return
     const next={time:performance.now()};readInput(next);changes.push(next)
   }
-  let vibration=0
+  let vibration=0,priority=0
   function pulse(force,duration){
-    if(!options.haptic||performance.now()<vibration&&force<.85)return
-    vibration=performance.now()+duration+45
+    const now=performance.now()
+    if(!options.haptic||now<vibration&&force<=priority)return
+    vibration=now+duration+48;priority=force
     try{
       const rumble=gamepad?.vibrationActuator
-      if(rumble?.playEffect)rumble.playEffect('dual-rumble',{duration,strongMagnitude:force,weakMagnitude:force*.83}).catch(()=>{})
+      if(rumble?.playEffect)rumble.playEffect('dual-rumble',{duration,strongMagnitude:force*force,weakMagnitude:force}).catch(()=>{})
       else navigator.vibrate?.(duration)
     }catch{/* Some embedded browsers restrict vibration. */}
+  }
+  function surfaceFeedback(){
+    const v=Math.abs(c.speed)
+    if(v<4||!options.haptic||performance.now()<vibration)return
+    if(c.kerb)pulse(.61,Math.round(clamp(1600/v,13,42)))
+    else if(c.rough)pulse(.5,35)
+    else if(c.skid>.32||c.brake>.66)pulse(.26+.26*Math.max(c.brake,c.skid),21)
+    else if(v>47){
+      const load=Math.min(1,Math.abs(c.load))
+      pulse(.09+.15*load+v*.0007,Math.round(9+load*9))
+      vibration+=Math.max(40,245-v*1.4-load*74)
+    }
   }
   window.addEventListener('keydown',e=>{
     if(running&&e.code==='KeyE'&&!e.repeat)toggleDRS(c)
     if(running&&e.code==='KeyB'&&!e.repeat)requestPit(c)
     if(!running||!action[e.code])return
-    e.preventDefault();keys.add(action[e.code]);if(!e.repeat)recordInput()
+    if(e.code==='Space'&&e.target.closest('button'))return
+    e.preventDefault()
+    if(e.repeat)return
+    keys.add(action[e.code]);recordInput()
   })
   window.addEventListener('keyup',e=>{if(keys.delete(action[e.code]))recordInput()})
   // Don't change the drawing buffer during the browser's size notification pass.
@@ -102,7 +125,7 @@ export async function createGame(view,options,events){
   view.canvas.addEventListener('webglcontextrestored',resize)
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
-  let drivingView,roll=0,zoom=0
+  let cockpit,drivingView,roll=0,zoom=0,gridTime=0,lights=0,lastSteer=0
   let mapS=-1,mapYaw=0
   function updateMap(s,x){
     const yaw=Math.atan2(direction.z,direction.x)
@@ -121,10 +144,17 @@ export async function createGame(view,options,events){
     view.dot.setAttribute('transform',`translate(${project(at(s,x))})`)
   }
   function draw(delta=0){
-    const s=c.s,x=c.x,v=c.speed,follow=preview||options.camera==='chase'
-    const shake=reduced?0:(Math.sin(s*3.35)+Math.sin(s*2.5))*(c.rough?.008:.0009)*v/50+c.impact*.026*Math.sin(s*1.7)
+    const s=c.s,x=c.x,v=Math.abs(c.speed),follow=preview||options.camera==='chase'
+    const motion=reduced?0:Math.min(1,v/22)
+    const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
+    const shake=road*(.0005+v*.000018+c.skid*.003+(c.kerb?.008:c.rough?.005:0))+(reduced?0:c.impact*.039*Math.sin(c.impact*82))
+    const jolt=reduced?0:c.shift*Math.sin(c.shift*72)*.023
     const serviceApron=c.pit&&s>=pitStart&&s<pitStart+45
-    chunks(s,options.quality==='low'||software&&options.quality!=='high'?3:5,preview||serviceApron||Math.abs(c.yaw)>.42,!c.timed&&c.release)
+    if(c.release&&!c.pit)gridTime+=delta
+    const nextLights=c.release&&!c.pit?Math.min(5,1+Math.floor(gridTime/.28)):0
+    if(nextLights!==lights){dirty=true;lights=nextLights}
+    chunks(s,options.quality==='low'||software&&options.quality!=='high'?3:5,preview||serviceApron||Math.abs(c.yaw)>.42,lights)
+    guide(c,!preview&&options.line)
     garage.visible=s>6750&&s<6900
     const shade=clamp((x-17)/4,0,1)
     sun.intensity=2.5-1.26*shade
@@ -133,7 +163,7 @@ export async function createGame(view,options,events){
     const grade=(at(s+3).y-at(s-3).y)/6
     front.set(Math.cos(yaw),grade*Math.cos(c.yaw),Math.sin(yaw)).normalize()
     if(c.pit){
-      const lane=d=>c.inbound?inboundX(s+d,c.origin):pitX(wrap(s+d))+c.pitOffset
+      const lane=d=>c.inbound?inboundX(s+d,c.origin,c.entrySlope):pitX(wrap(s+d))+c.pitOffset
       front.subVectors(at(s+1,lane(1)),at(s-1,lane(-1))).normalize().applyAxisAngle(up,-c.yaw)
     }
     side.crossVectors(front,up).normalize()
@@ -144,16 +174,18 @@ export async function createGame(view,options,events){
     const mode=preview?null:options.camera
     const settle=mode!==null&&mode===drivingView
     const dt=Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(follow?.099:.047)):1
-    const lean=reduced?0:clamp(c.turnRate*v*.0007,-.024,.024)
+    const lean=reduced?0:clamp(c.load*.022,-.026,.026)
     aim.copy(front)
     lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
     roll+=(lean-roll)*amount;zoom+=(v*.042-zoom)*amount
     const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-v*.042)>.002
     drivingView=mode
-    car.visible=follow
+    car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
+    const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
+    animateCar(c,delta,!follow)
+    if(!follow&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
+    if(cockpit)cockpit.mesh.visible=!follow
     if(follow){
-      car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
-      animateCar(c,delta)
       const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.16
       if(preview){
         const wide=camera.aspect>2.7
@@ -162,36 +194,38 @@ export async function createGame(view,options,events){
         focus.copy(p).addScaledVector(front,.03);focus.y+=wide?.56:.63
         camera.lookAt(focus)
       }else{
-        camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake)
+        camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake*1.7+jolt)
         camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
-        camera.rotateZ(roll)
+        camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
       }
     }else{
-      camera.position.copy(p);camera.position.y+=1.04+shake
-      camera.lookAt(focus.copy(camera.position).add(direction));camera.rotateX(-.047-c.brake*.015);camera.rotateZ(roll*1.3)
+      cockpit.animate(c,gear)
+      camera.position.copy(p).addScaledVector(front,-.08+motion*c.brake*.008).addScaledVector(bank,.913+shake).addScaledVector(side,roll*.32)
+      camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.44))
+      camera.rotateX(-.086+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }
-    camera.fov=(follow?47:68)+zoom+Math.max(0,1.25-camera.aspect)*24
+    camera.fov=follow?47+zoom+Math.max(0,1.25-camera.aspect)*24:2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
     camera.updateProjectionMatrix()
-    if(dirty||moving||v>0||lastCamera!==options.camera||c.impact>0||Math.abs(c.yaw)>.001){
-      renderer.render(scene,camera);dirty=false;lastCamera=options.camera
+    if(dirty||moving||v!==0||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+      renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer
     }
-    view.frame.hidden=follow;view.root.classList.toggle('cockpit',!follow)
-    if(!follow){
-      view.wheel.style.transform=`rotate(${c.steer*36}deg)`
-      view.led.style.width=`${clamp((c.rpm-4800)/74,1,100)}%`
-      view.frame.style.translate=`0 ${shake*34}px`
-    }
-    const speed=String(Math.round(v*3.6))
-    for(const node of view.speeds)if(node.textContent!==speed)node.textContent=speed
-    const gear=v<.3?'N':String(c.gear)
-    for(const node of view.gears)if(node.textContent!==gear)node.textContent=gear
+    view.root.classList.toggle('cockpit',!follow)
+    const speed=String(Math.round(Math.abs(v)*3.6))
+    if(view.speed.textContent!==speed)view.speed.textContent=speed
+    if(view.gear.textContent!==gear)view.gear.textContent=gear
+    const pedal=c.gear<0?'후진':'제동'
+    if(brakeLabel.textContent!==pedal)brakeLabel.textContent=pedal
     if(v||c.elapsed||view.timer.textContent!=='00:00.000')view.timer.textContent=events.format(c.elapsed)
     const lap=String(c.lap)
     if(view.lap.textContent!==lap)view.lap.textContent=lap
     view.hint.hidden=!c.release
+    if(fitted.textContent!==c.tyre.code){
+      fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
+      fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
+    }
     box.hidden=c.pit
-    const requestLabel=c.requested?(s>=pitEntry?'다음 랩 피트 · 취소':'피트 취소'):'피트 요청'
+    const requestLabel=c.requested?(s>=pitEntry&&s<timingLine&&c.timed?'다음 랩 피트 · 취소':'피트 취소'):'피트 요청'
     if(box.textContent!==requestLabel)box.textContent=requestLabel
     if(box.getAttribute('aria-pressed')!==String(c.requested))box.setAttribute('aria-pressed',String(c.requested))
     pitLimit.hidden=!c.limiter;drs.hidden=!c.eligible
@@ -216,7 +250,7 @@ export async function createGame(view,options,events){
     changes.length=0;previous=t
     readInput(input);simulate((t-cursor)/1000)
     if(c.service){serviceTime=performance.now();events.service();return}
-    if(c.rough&&c.speed>5)pulse(.31,30)
+    surfaceFeedback()
     motor(c,options.sound);draw(delta)
     if(!c.speed){if(view.fps.textContent)view.fps.textContent='';frames=0;period=0}
     else {frames++;period+=delta}
@@ -230,20 +264,16 @@ export async function createGame(view,options,events){
     raf=requestAnimationFrame(tick)
   }
   return {
-    garage(tyre){
-      preview=true
-      if(tyre)c=newCar(tyre)
-      resize()
-    },
-    previewTyre(tyre){if(preview&&c.tyre!==tyre){c.tyre=tyre;dirty=true;draw()}},
+    garage(){if(c.service){preview=true;resize()}},
     start(fresh,tyre){
       if(running)return
       preview=false
-      if(tyre&&c.service&&!fresh){fitTyres(c,tyre,(performance.now()-serviceTime)/1000);acc=0}
-      if(fresh){c=newCar(tyre);drivingView=null;acc=0;res=software?.92:1;view.fps.textContent=''}
+      if(!fresh&&tyre&&c.service){fitTyres(c,tyre,(performance.now()-serviceTime)/1000);acc=0;awaitPedals=true}
+      if(fresh){c=newCar();gridTime=0;drivingView=null;acc=0;res=software?.92:1;view.fps.textContent=''}
       reset();readInput(input);resize();draw();previous=performance.now();running=true;period=0;frames=0;raf=requestAnimationFrame(tick)
     },
     stop(){running=false;cancelAnimationFrame(raf);reset();quiet()},
+    blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
     get running(){return running}
   }
 }

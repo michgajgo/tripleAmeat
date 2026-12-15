@@ -1,5 +1,6 @@
-// Engine harmonics, wind, road rumble and gear-cut envelope share a single audio context.
-let ctx,master,load,wind,road,filter,tones
+// Synthesis only. Both exhaust banks, gear mesh and intake follow crank speed;
+// road, shift and slip noise have independent envelopes.
+let ctx,master,load,wind,road,filter,tones,intake,scrub,shift,previousGear,overrun
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
   try{
@@ -20,31 +21,75 @@ function init(){
   ctx=new Audio({latencyHint:'interactive'})
   ctx.onstatechange=()=>document.dispatchEvent(new Event('motorstate'))
   master=ctx.createGain();master.gain.value=0
-  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-15;comp.ratio.value=5;comp.attack.value=.004;comp.release.value=.15
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-11;comp.knee.value=13;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.16
   comp.connect(ctx.destination);master.connect(comp)
-  filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=1.15;filter.connect(master)
+  filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=.68;filter.connect(master)
   load=ctx.createGain();load.connect(filter)
-  tones=[.5,1,1.5,3,6,9,12,15,18].map((mul,i)=>{
-    const osc=ctx.createOscillator(),g=ctx.createGain()
-    osc.type=i===3?'triangle':i===2?'sawtooth':'sine';g.gain.value=[.14,.22,.105,.38,.24,.17,.08,.048,.04][i]
-    osc.connect(g);g.connect(load);osc.start();return {osc,mul}
-  })
-  const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=noise.getChannelData(0)
-  for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
-  function hiss(freq){
-    const source=ctx.createBufferSource(),g=ctx.createGain(),f=ctx.createBiquadFilter()
-    source.buffer=noise;source.loop=true;source.connect(f);f.type='bandpass';f.frequency.value=freq;f.connect(g);g.connect(master);source.start();return g
+  const noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=noise.getChannelData(0)
+  for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
+  function noiseBand(type,freq,q,volume=0){
+    const src=ctx.createBufferSource(),gain=ctx.createGain(),band=ctx.createBiquadFilter()
+    src.buffer=noise;src.loop=true;src.connect(band);band.type=type;band.frequency.value=freq;band.Q.value=q
+    gain.gain.value=volume;band.connect(gain);src.start(0,Math.random()*2)
+    return {gain,band}
   }
-  wind=hiss(1170);road=hiss(104)
+  // Small combustion fluctuations break up otherwise perfect tones.
+  const cycle=noiseBand('lowpass',93,.65,121)
+  function voice(multiple,harmonics,pan,detune){
+    const osc=ctx.createOscillator(),a=new Float32Array(40),b=new Float32Array(40)
+    for(const [key,amplitude] of Object.entries(harmonics)){
+      const i=Number(key),phase=Math.sin(i*3.83)*2.33
+      a[i]=Math.cos(phase)*amplitude;b[i]=Math.sin(phase)*amplitude
+    }
+    osc.setPeriodicWave(ctx.createPeriodicWave(a,b,{disableNormalization:true}))
+    osc.detune.value=detune;cycle.gain.connect(osc.detune)
+    const level=ctx.createGain();osc.connect(level)
+    if(ctx.createStereoPanner){const p=ctx.createStereoPanner();p.pan.value=pan;level.connect(p);p.connect(load)}
+    else level.connect(load)
+    osc.start();return {osc,multiple,gain:level.gain}
+  }
+  tones=[
+    voice(1,{1:.201,2:.145,3:.037,4:.067,5:.093,6:.035,7:.028,8:.065,9:.024,10:.027,11:.021,12:.016,14:.009,17:.012},-.13,0),
+    voice(.5,{1:.072,2:.04,3:.027,4:.063,5:.025,6:.031,7:.021,8:.034,9:.015,10:.018,12:.042,14:.023,16:.024,19:.021},.19,5),
+    voice(1/3,{2:.04,4:.019,5:.017,10:.028,11:.015,16:.045,17:.065,20:.024,23:.021,25:.033,29:.026,31:.017,38:.013},.1,-2)
+  ]
+  function hiss(freq,q=1){
+    const {gain,band}=noiseBand('bandpass',freq,q)
+    gain.connect(master);return {level:gain.gain,pitch:band.frequency}
+  }
+  wind=hiss(2650,.48);road=hiss(122,.75);intake=hiss(1420,1.55);scrub=hiss(840,3.1)
+  shift=hiss(190,.73);overrun=hiss(410,1.67)
 }
-export function quiet(){if(ctx)master.gain.setTargetAtTime(0,ctx.currentTime,.014)}
+let playing=false
+export function quiet(){
+  if(!ctx||!playing)return
+  playing=false
+  const t=ctx.currentTime
+  master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
+  previousGear=undefined
+}
 export function motor(car,on){
+  if(!on||car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
-  const t=ctx.currentTime,rate=car.rpm/60*(1+.015*Math.sin(t*26)*(1-car.gas))
-  master.gain.setTargetAtTime(on?.71:0,t,.018)
-  for(const {osc,mul} of tones)osc.frequency.setTargetAtTime(rate*mul*(1+.0025*Math.sin(t*73)),t,.012)
-  filter.frequency.setTargetAtTime(780+rate*5+car.gas*2200,t,.033)
-  load.gain.setTargetAtTime((.58+.39*car.gas)*(car.shift>.033?.29:1),t,.015)
-  wind.gain.setTargetAtTime(.006+car.speed*.0035,t,.05)
-  road.gain.setTargetAtTime(.08+car.speed*.006+(car.rough?1.8:0)+(car.impact>0?2:0),t,.021)
+  const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
+  // Around 250–275 Hz under load, with a second peak an octave above it.
+  const rate=car.rpm/45.9*(1+.0017*Math.sin(t*45)+.004*(1-pedal)*Math.sin(t*27))
+  const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
+  if(!playing){playing=true;master.gain.cancelScheduledValues(t);set(master.gain,.78,.021)}
+  if(previousGear!==undefined&&previousGear!==car.gear){
+    shift.level.cancelScheduledValues(t);shift.level.setValueAtTime(.96,t);set(shift.level,0,.034)
+    load.gain.cancelScheduledValues(t);load.gain.setValueAtTime(.18,t)
+  }
+  previousGear=car.gear
+  for(const {osc,multiple} of tones)set(osc.frequency,rate*multiple,.011)
+  set(tones[1].gain,.83+.25*(1-pedal))
+  set(tones[2].gain,.23+pedal*.76+Number(car.gear<0)*.36)
+  set(filter.frequency,970+rate*5+pedal*3450)
+  set(load.gain,(.48+pedal*.5)*(car.shift>.041?.32:1),car.shift>.041?.006:.022)
+  set(intake.pitch,rate*5.45);set(intake.level,.077+.165*pedal)
+  set(wind.level,.013+v*.00235+(car.drs?.025:0),.071)
+  set(road.pitch,car.kerb?74+v*1.4:112+v*.3)
+  set(road.level,.094+v*.0042+(car.rough?1.27:0)+car.impact*4,.017)
+  set(scrub.pitch,513+v*6.3);set(scrub.level,car.skid*.6+car.brake*.17)
+  set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.33+.26*car.brake))
 }
