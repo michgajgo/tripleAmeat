@@ -95,7 +95,7 @@ function wheels(){
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
 export function makeCar(){
   const root=new T.Group(),car=new T.Group(),parts=new Map()
-  const paint=new T.MeshPhysicalMaterial({color:0xdb0010,metalness:.48,roughness:.23,clearcoat:.38,clearcoatRoughness:.153,envMapIntensity:.26})
+  const paint=new T.MeshPhysicalMaterial({color:0xe0e8f3,metalness:.35,roughness:.26,clearcoat:.38,clearcoatRoughness:.153,envMapIntensity:.26})
   const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.4,roughness:.47,envMapIntensity:.36})
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.71,roughness:.35,envMapIntensity:.72})
   const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.17,roughness:.26})
@@ -134,19 +134,19 @@ export function makeCar(){
     }else add(geo,m,0,0,0)
   }
   const cover=paintedTexture(1536,512,g=>{
-    g.fillStyle='#e20817';g.fillRect(0,0,1536,512)
+    g.fillStyle='#dce4ed';g.fillRect(0,0,1536,512)
     const stripe=(offset,col)=>{
       g.fillStyle=col;g.beginPath();g.moveTo(0,offset+64);g.lineTo(1536,offset-32);g.lineTo(1536,0);g.lineTo(0,0);g.fill()
     }
-    stripe(96,'#fff7eb');stripe(82,'#141720');stripe(35,'#28040c')
-    g.fillStyle='#ad0510';g.fillRect(0,398,1536,114)
+    stripe(96,'#e4edf5');stripe(82,'#007e8c');stripe(35,'#111820')
+    g.fillStyle='#106e7c';g.fillRect(0,398,1536,114)
     for(let i=0;i<3;i++){
       g.fillStyle=i===2?'#f3f4ef':'#20212a';g.beginPath();g.moveTo(698+i*118,55);g.lineTo(755+i*118,55);g.lineTo(1013+i*118,392);g.lineTo(956+i*118,392);g.fill()
     }
   })
   const panels=paintedTexture(1536,512,g=>{
-    g.fillStyle='#e60916';g.fillRect(0,0,1536,512)
-    for(const [shift,color] of [[0,'#fff4ea'],[17,'#171820'],[64,'#090a0e']]){
+    g.fillStyle='#dbe5ee';g.fillRect(0,0,1536,512)
+    for(const [shift,color] of [[0,'#00a0ae'],[20,'#171820'],[64,'#090a0e']]){
       g.fillStyle=color;g.beginPath();g.moveTo(0,337+shift);g.bezierCurveTo(690,470+shift,1064,267+shift,1536,-260+shift);g.lineTo(1536,512);g.lineTo(0,512);g.fill()
     }
     for(let i=0;i<3;i++){
@@ -190,7 +190,7 @@ export function makeCar(){
     for(let i=0;i<6;i++)box(carbon,.537*side,.571-i*.011,.32+i*.043,.19+i*.003,.012,.028,.3)
     body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]],panels)
     add(new T.SphereGeometry(.2,32,16).scale(1.1,.45,.17),carbon,x,.522,-.615)
-    tube(carbon,[x*.6,.59,-.58],[x*1.3,.687,-.62],.015);box(paint,x*1.3,.71,-.61,.19,.074,.094)
+    tube(carbon,[x*.6,.59,-.58],[x*1.3,.687,-.62],.015);box(carbon,x*1.3,.71,-.61,.19,.074,.094)
     box(visor,x*1.3,.71,-.56,.172,.054,.01)
     for(const z of [-1.55,1.57]){
       for(const y of [.23,.45])for(const dz of [-.31,.31])tube(carbon,[.15*side,y,z+dz],[.86*side,.34,z],.028)

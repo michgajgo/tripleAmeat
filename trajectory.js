@@ -1,4 +1,4 @@
-import {at,clamp,wrap,length,heading,brakingProfile,smooth,hill,grid,ease} from './track.js'
+import {at,clamp,wrap,length,brakingProfile,smooth,hill,grid,ease} from './track.js'
 
 // Approximate the minimum-curvature lap inside the white lines. The samples are
 // constrained to *normal* displacements, so a tight hairpin cannot be shortcut.
@@ -74,16 +74,3 @@ export function gridLine(s,standingStart){
 }
 
 export function exitLine(s){return 12+(line[s]-12)*ease((s-90)/96)}
-
-export function steeringGuide(car,v,range){
-  const look=clamp(6.4+.304*v,7,37),s=car.s
-  const target=Math.round(wrap(s+look))%length
-  const from=at(s,car.x)
-  const dest=car.launch?at(target,gridLine(target,true)):car.joining?at(target,exitLine(target)):path[target]
-  const dx=dest.x-from.x,dz=dest.z-from.z,yaw=heading(s)+car.yaw
-  const lateral=dz*Math.cos(yaw)-dx*Math.sin(yaw)
-  const k=2*lateral/Math.max(18,dx*dx+dz*dz)
-  const bend=Math.min(1,Math.abs(curvature[target])*265+Math.abs(curvature[Math.floor(s)])*147)
-  const weight=(.55+.35*bend)*ease((v-2)/7)
-  return clamp(Math.atan(k*3.58)/range,-1,1)*weight
-}

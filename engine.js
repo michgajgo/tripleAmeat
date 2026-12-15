@@ -19,7 +19,6 @@ function init(){
   const Audio=window.AudioContext||window.webkitAudioContext
   if(!Audio)return
   ctx=new Audio({latencyHint:'interactive'})
-  ctx.onstatechange=()=>document.dispatchEvent(new Event('motorstate'))
   master=ctx.createGain();master.gain.value=0
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-11;comp.knee.value=13;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.16
   comp.connect(ctx.destination);master.connect(comp)
@@ -68,8 +67,8 @@ export function quiet(){
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
 }
-export function motor(car,on){
-  if(!on||car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
+export function motor(car){
+  if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
   // Around 250–275 Hz under load, with a second peak an octave above it.

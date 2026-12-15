@@ -200,9 +200,10 @@ export async function createGame(view,options,events){
       }
     }else{
       cockpit.animate(c,gear)
-      camera.position.copy(p).addScaledVector(front,-.08+motion*c.brake*.008).addScaledVector(bank,.913+shake).addScaledVector(side,roll*.32)
+      camera.position.copy(p).addScaledVector(front,-.105+motion*c.brake*.008).addScaledVector(bank,.91+shake).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.44))
-      camera.rotateX(-.086+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
+      const eyePitch=clamp((camera.aspect-1)*.132,-.075,.12)
+      camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }
     camera.fov=follow?47+zoom+Math.max(0,1.25-camera.aspect)*24:2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
@@ -219,7 +220,6 @@ export async function createGame(view,options,events){
     if(v||c.elapsed||view.timer.textContent!=='00:00.000')view.timer.textContent=events.format(c.elapsed)
     const lap=String(c.lap)
     if(view.lap.textContent!==lap)view.lap.textContent=lap
-    view.hint.hidden=!c.release
     if(fitted.textContent!==c.tyre.code){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
       fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
@@ -251,7 +251,7 @@ export async function createGame(view,options,events){
     readInput(input);simulate((t-cursor)/1000)
     if(c.service){serviceTime=performance.now();events.service();return}
     surfaceFeedback()
-    motor(c,options.sound);draw(delta)
+    motor(c);draw(delta)
     if(!c.speed){if(view.fps.textContent)view.fps.textContent='';frames=0;period=0}
     else {frames++;period+=delta}
     if(period>=1.25){
