@@ -1,0 +1,34 @@
+// Continuous engine harmonics with a separate wind, road rumble and gear-cut envelope.
+let ctx,master,load,wind,road,filter,tones
+export function unlock(){
+  if(ctx){ctx.resume();return}
+  if(!window.AudioContext)return
+  ctx=new AudioContext()
+  master=ctx.createGain();master.gain.value=0
+  const comp=ctx.createDynamicsCompressor();comp.connect(ctx.destination);master.connect(comp)
+  filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=1.15;filter.connect(master)
+  load=ctx.createGain();load.connect(filter)
+  tones=[.5,1,1.5,3,6,9,12,15,18].map((mul,i)=>{
+    const osc=ctx.createOscillator(),g=ctx.createGain()
+    osc.type=i===3?'triangle':'sine';g.gain.value=[.12,.2,.085,.38,.24,.17,.08,.048,.04][i]
+    osc.connect(g);g.connect(load);osc.start();return {osc,mul}
+  })
+  const noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),data=noise.getChannelData(0)
+  for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+  function hiss(freq){
+    const source=ctx.createBufferSource(),g=ctx.createGain(),f=ctx.createBiquadFilter()
+    source.buffer=noise;source.loop=true;source.connect(f);f.type='bandpass';f.frequency.value=freq;f.connect(g);g.connect(master);source.start();return g
+  }
+  wind=hiss(1170);road=hiss(104)
+}
+export function quiet(){if(ctx)master.gain.setTargetAtTime(0,ctx.currentTime,.014)}
+export function motor(car,on){
+  if(!ctx)return
+  const t=ctx.currentTime,rate=car.rpm/60
+  master.gain.setTargetAtTime(on?.38:0,t,.018)
+  for(const {osc,mul} of tones)osc.frequency.setTargetAtTime(rate*mul*(1+.0025*Math.sin(t*73)),t,.012)
+  filter.frequency.setTargetAtTime(780+rate*5+car.gas*2200,t,.033)
+  load.gain.setTargetAtTime((.41+.54*car.gas)*(car.shift>.04?.25:1),t,.015)
+  wind.gain.setTargetAtTime(.006+car.speed*.0035,t,.05)
+  road.gain.setTargetAtTime(.08+car.speed*.006+(car.rough?1.8:0)+(car.impact>0?2:0),t,.021)
+}
