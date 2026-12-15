@@ -68,6 +68,10 @@ export function brakingProfile(grip){
 export const timingLine=6880
 export const grid={s:timingLine-10.8,x:2.85}
 export const pitStart=6858
+export const pitBox={start:pitStart-4,end:pitStart+4,left:14.65,right:19.6}
+export const pitEntry=6668,pitWallStart=6730,pitWallEnd=108
+export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
+export const inPitBox=(s,x)=>s>=pitBox.start+.4&&s<=pitBox.end-.4&&x>=pitBox.left+.6&&x<=pitBox.right-.6
 export const drsZones=[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>s>=drsZones[0].start&&s<drsZones[0].end||s>=drsZones[1].start||s<drsZones[1].end
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
@@ -75,13 +79,8 @@ export function pitX(s){
   const u=s>6700?s-length:s
   return 12+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
-export const pitEntry=6669
 // Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
-export function pitOuter(s){return s>=pitEntry-1?19.7:Math.max(10.6,pitX(s)+2.9,19.7-9.1*ease((s-108)/85))}
-export function inboundX(s,origin,slope=0){
-  const t=clamp((s-pitEntry)/57,0,1)
-  return origin+(pitX(s)-origin)*ease(t)+57*slope*t*(1-t)**2
-}
+export function pitOuter(s){return s>=pitEntry?19.7:Math.max(10.6,pitX(s)+2.9,19.7-9.1*ease((s-pitWallEnd)/85))}
 export const hill=Float32Array.from(path,(_,i)=>(sample(i+2).y-sample(i-2).y)/4)
 export function nearRoad(p,r){
   for(let i=0;i<length;i+=10){

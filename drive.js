@@ -1,4 +1,4 @@
-import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,pitStart,pitX,pitOuter,pitEntry,inboundX,grid,heading,angleDelta} from './track.js'
+import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 
@@ -13,17 +13,16 @@ function refreshTyres(c){
 }
 export function newCar(){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    requested:false,inbound:false,service:false,fitted:1,release:true,merging:false,joining:false,launch:true,
+    service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,axis:0,slip:0,
-    pit:false,pitOffset:0,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0}
+    pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0}
   refreshTyres(c);return c
 }
 export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
-export function requestPit(c){if(!c.pit)c.requested=!c.requested}
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
-  c.service=false;c.inbound=false;c.tyre=tyre;c.fitted=c.lap+1
-  Object.assign(c,{release:true,shift:0,impact:0,rebound:0,axis:0,slip:0,yaw:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800})
+  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1
+  Object.assign(c,{release:true,shift:0,impact:0,rebound:0,axis:0,slip:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800})
   refreshTyres(c);c.elapsed+=seconds
 }
 
@@ -36,13 +35,6 @@ function steering(c,input,options,v,pulse){
   const range=clamp(.4/(1+v*v*.00095),.045,.4)
   c.steer=approach(c.steer,manual,.027)
   c.wheelAngle=c.steer*range
-  if(c.pit){
-    c.slip=approach(c.slip,c.steer*Math.min(3,v*.15),.12)
-    const lane=pitX(c.s),left=Math.max(-2.2,9.65-lane)
-    c.pitOffset=clamp(c.pitOffset+c.slip*step,left,Math.min(1.55,pitOuter(c.s)-lane-1.25))
-    c.yaw=approach(c.yaw,Math.atan2(c.slip,Math.max(1,v)),.12)
-    return
-  }
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
   const lateral=lateralGrip(v,c.grip)*Math.sqrt(1-.57*c.brake*c.brake)
@@ -56,8 +48,9 @@ function steering(c,input,options,v,pulse){
   const slipAngle=clamp(c.turnRate*.055,-.09,.09)*c.skid
   c.slip=c.speed*Math.sin(c.yaw-slipAngle)
   c.x+=c.slip*step
-  const left=c.merging&&c.s<108?9.68:-12.15
-  const right=c.merging?pitOuter(c.s)-1.14:(c.s>=6730||c.s<108)?7.1:c.s<370?pitOuter(c.s)-1.14:12.15
+  const divided=pitWall(c.s)
+  const left=divided&&c.pit?9.65:-12.15
+  const right=divided&&!c.pit?7.1:c.s>=pitEntry||c.s<370?pitOuter(c.s)-1.14:12.15
   if(c.x<left||c.x>right){
     const side=c.x<left?-1:1
     if(c.impact<=0){
@@ -79,7 +72,7 @@ function selectDirection(c,input){
     if(c.gear<0){c.gear=1;c.gas=0;c.brake=0;c.accel=0;c.speed=0}
     c.release=false
   }
-  if(stopped&&input.brake>.24&&input.gas<.05&&c.gear>0&&!c.pit&&!c.merging){
+  if(stopped&&input.brake>.24&&input.gas<.05&&c.gear>0){
     c.reverseHold+=step
     if(c.reverseHold>=.45){
       Object.assign(c,{gear:-1,release:false,gas:0,brake:0,accel:0,shift:0,speed:0,reverseHold:0})
@@ -88,20 +81,17 @@ function selectDirection(c,input){
 }
 
 function assistedBrake(c,i,v){
-  const lead=Math.max(3,Math.round(v*.21)),target=c.limit[wrap(i+lead)]
+  // Anticipate a falling speed target rather than reacting after turn-in.
+  const lead=Math.max(3,Math.round(v*.27)),target=c.limit[wrap(i+lead)]
   if(v<target-6)return 0
-  const decel=clamp((c.limit[i]-target)*v/lead,0,24)
-  return clamp((decel*.76+(v-target-1.1)*3.3)/(32*c.dryGrip),0,.96)
+  const decel=clamp((c.limit[i]-target)*v/lead,0,27)
+  return clamp((decel*.88+(v-target+.6)*3.8)/(34*c.dryGrip),0,.96)
 }
 
 function powertrain(c,input,i,v,off,pulse){
   const reverse=c.gear<0,direction=reverse?-1:1
   const throttle=reverse?input.brake:input.gas,brake=reverse?input.gas:input.brake
-  let auto=0
-  if(c.inbound){
-    const stopping=Math.min(pitSpeed,Math.sqrt(16*Math.max(0,pitStart-c.s)))
-    auto=clamp((v-stopping+1)*.18,0,1)
-  }else if(!reverse&&!c.pit&&!c.merging&&c.requested&&i>6300&&i<pitEntry)auto=assistedBrake(c,i,v)
+  const auto=!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
@@ -128,47 +118,37 @@ function powertrain(c,input,i,v,off,pulse){
   c.spin=(c.spin-c.speed*step/.364)%(Math.PI*2)
 }
 
-function pitLane(c,prev){
-  if(c.requested&&prev<pitEntry&&c.s>=pitEntry&&c.speed>0){
-    c.entrySlope=clamp(Math.tan(c.yaw)*(1-steeringCurve[pitEntry]*c.x),-.29,.54)
-    Object.assign(c,{requested:false,pit:true,inbound:true,origin:c.x,pitOffset:0,yaw:0,slip:0,turnRate:0,drs:false,eligible:false,skid:0,load:0})
-  }
-  if(c.inbound){
-    c.limiter=c.s>=6730;c.x=inboundX(c.s,c.origin,c.entrySlope)
-    const next=inboundX(c.s+2,c.origin,c.entrySlope),last=inboundX(c.s-2,c.origin,c.entrySlope)
-    const curvature=steeringCurve[Math.floor(c.s)]+(next-2*c.x+last)/4
-    c.wheelAngle=approach(c.wheelAngle,Math.atan(curvature*3.58),.075)
-    c.steer=clamp(c.wheelAngle/.29,-1,1)
-    if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
-    if(c.s>=pitStart-.08){
-      Object.assign(c,{s:pitStart,x:pitX(pitStart),service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1})
-    }
-  }else if(c.pit){
-    c.x=pitX(c.s)+c.pitOffset
-    if(c.s>=82&&c.s<420){c.limiter=false;c.pit=false;c.merging=true;c.joining=true}
+function pitLane(c,input){
+  // Track coordinates are shared with the painted lane and divider. No steering,
+  // heading changes or snapping to a pit path are applied here.
+  c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65
+  c.limiter=c.pit&&pitWall(c.s)
+  if(c.pit){c.drs=false;c.eligible=false}
+  if(!c.pit||!inPitBox(c.s,c.x)){c.boxServed=false;return}
+  if(!c.boxServed&&Math.abs(c.speed)<.07&&input.gas<.05&&!(c.gear<0&&input.brake>.05)){
+    Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})
   }
 }
 
 export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
   selectDirection(c,input)
-  const i=Math.floor(c.s),v=Math.abs(c.speed),off=!c.pit&&!c.merging&&Math.abs(c.x)>7.23
+  const i=Math.floor(c.s),v=Math.abs(c.speed)
+  const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<370)&&c.x>=6.17
+  const off=!c.pit&&!apron&&Math.abs(c.x)>7.23
   c.grip=c.dryGrip*(off?(runoff(i)?.48:.64):1)
-  if(!c.inbound)steering(c,input,options,v,pulse)
+  steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!c.merging&&Math.abs(c.x)>6.13&&!off&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>6.13&&!off&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
-  const lateral=c.inbound?(inboundX(c.s+1,c.origin,c.entrySlope)-inboundX(c.s-1,c.origin,c.entrySlope))*.5:0
-  const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,Math.hypot(1-k*c.x,lateral))
+  const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,1-k*c.x)
   c.s=wrap(c.s+ds);c.progress+=ds
   if(c.launch&&c.progress>135)c.launch=false
-  if(!c.pit)c.yaw=angleDelta(c.yaw-angleDelta(heading(c.s)-heading(prev)))
-  if(c.merging&&(c.x<=6.5||c.s>=370))c.merging=false
-  if(c.joining&&c.s>=186)c.joining=false
-  if(c.requested||c.pit)pitLane(c,prev)
+  c.yaw=angleDelta(c.yaw-angleDelta(heading(c.s)-heading(prev)))
+  pitLane(c,input)
   if(c.timed)c.elapsed+=step
   // Net progress guards both the track wrap and a reverse/forward recrossing.
   if(ds>0&&prev<timingLine&&c.s>=timingLine&&(!c.timed||c.progress>length-1)){

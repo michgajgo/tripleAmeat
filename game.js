@@ -1,10 +1,10 @@
 import * as T from 'three'
 import {landscape} from './scenery.js'
-import {at,clamp,heading,pitX,wrap,pitStart,pitEntry,inboundX,timingLine} from './track.js'
+import {at,clamp,heading,wrap,pitStart,timingLine} from './track.js'
 import {makeCar} from './race-car.js'
 import {makeCockpit} from './cockpit.js'
 import {makeGuidance} from './guidance.js'
-import {advance,step,newCar,toggleDRS,requestPit,fitTyres} from './drive.js'
+import {advance,step,newCar,toggleDRS,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -31,9 +31,8 @@ export async function createGame(view,options,events){
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
   drs.onclick=()=>{if(running)toggleDRS(c)}
-  const box=view.root.querySelector('#box'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
+  const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
   let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
-  box.onclick=()=>{if(running)requestPit(c)}
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
@@ -59,7 +58,6 @@ export async function createGame(view,options,events){
     if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
     if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
     if(gamepad.buttons[5]?.pressed&&!buttons[5])toggleDRS(c)
-    if(gamepad.buttons[4]?.pressed&&!buttons[4])requestPit(c)
     buttons=gamepad.buttons.map(b=>b.pressed)
   }
   function readInput(target){
@@ -102,7 +100,6 @@ export async function createGame(view,options,events){
   }
   window.addEventListener('keydown',e=>{
     if(running&&e.code==='KeyE'&&!e.repeat)toggleDRS(c)
-    if(running&&e.code==='KeyB'&&!e.repeat)requestPit(c)
     if(!running||!action[e.code])return
     if(e.code==='Space'&&e.target.closest('button'))return
     e.preventDefault()
@@ -162,10 +159,6 @@ export async function createGame(view,options,events){
     const p=at(s,x,.028),yaw=heading(s)+c.yaw
     const grade=(at(s+3).y-at(s-3).y)/6
     front.set(Math.cos(yaw),grade*Math.cos(c.yaw),Math.sin(yaw)).normalize()
-    if(c.pit){
-      const lane=d=>c.inbound?inboundX(s+d,c.origin,c.entrySlope):pitX(wrap(s+d))+c.pitOffset
-      front.subVectors(at(s+1,lane(1)),at(s-1,lane(-1))).normalize().applyAxisAngle(up,-c.yaw)
-    }
     side.crossVectors(front,up).normalize()
     sun.target.position.copy(p).addScaledVector(front,preview?0:9)
     sun.position.copy(sun.target.position).add(lightVector)
@@ -224,10 +217,7 @@ export async function createGame(view,options,events){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
       fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
     }
-    box.hidden=c.pit
-    const requestLabel=c.requested?(s>=pitEntry&&s<timingLine&&c.timed?'다음 랩 피트 · 취소':'피트 취소'):'피트 요청'
-    if(box.textContent!==requestLabel)box.textContent=requestLabel
-    if(box.getAttribute('aria-pressed')!==String(c.requested))box.setAttribute('aria-pressed',String(c.requested))
+    pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
     pitLimit.hidden=!c.limiter;drs.hidden=!c.eligible
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
     if(!preview&&options.mini)updateMap(s,x)

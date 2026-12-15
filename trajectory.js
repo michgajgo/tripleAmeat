@@ -72,5 +72,3 @@ export function gridLine(s,standingStart){
   const d=wrap(s-grid.s+1)-1
   return grid.x+(line[s]-grid.x)*ease((d-4)/123)
 }
-
-export function exitLine(s){return 12+(line[s]-12)*ease((s-90)/96)}
