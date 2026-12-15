@@ -1,6 +1,6 @@
 import * as T from 'three'
-import {at,wrap,pitEntry,pitStart,inboundX,pitX} from './track.js'
-import {gridLine,line,exitLine} from './trajectory.js'
+import {at,wrap} from './track.js'
+import {gridLine} from './trajectory.js'
 
 // One short strip conforms to the road. Only advance the geometry at the
 // two-metre track samples; relative speed and colour stay live between them.
@@ -40,25 +40,16 @@ export function makeGuidance(scene){
   const mesh=new T.Mesh(geo,surface);mesh.frustumCulled=false;mesh.renderOrder=-1;scene.add(mesh)
   let cached='',lastPlan
   return (c,enabled)=>{
-    mesh.visible=enabled&&c.gear>0
+    mesh.visible=enabled&&c.gear>0&&!c.pit
     if(!mesh.visible)return
     const start=Math.floor(c.s/2)*2
     uniforms.start.value=start;uniforms.car.value=c.s-start;uniforms.speed.value=c.speed
-    const approaching=c.requested&&c.s<pitEntry&&c.s>pitEntry-160
-    const key=`${start}/${c.launch}/${approaching}/${c.pit}/${c.inbound}/${c.joining}`
+    const key=`${start}/${c.launch}`
     if(key===cached&&c.limit===lastPlan)return
     cached=key;lastPlan=c.limit
     for(let j=0;j<=intervals;j++){
       const distance=j*2,s=wrap(start+distance)
-      let x=gridLine(s,c.launch),speed=c.limit[s],fall=(speed-c.limit[wrap(s+10)])/3
-      if(c.inbound||approaching&&s>=pitEntry){
-        x=inboundX(s,c.inbound?c.origin:line[pitEntry],c.inbound?c.entrySlope:0)
-        speed=Math.min(100/3.6,Math.sqrt(16*Math.max(0,pitStart-s)));fall=s>pitStart-50?1:0
-        if(s>=pitStart){geo.setDrawRange(0,Math.max(0,j-1)*6);break}
-      }else if(c.pit||c.joining){
-        x=s<380&&s>=82?exitLine(s):pitX(s)
-        if(s>=pitStart||s<82){speed=100/3.6;fall=0}
-      }
+      const x=gridLine(s,c.launch),speed=c.limit[s],fall=(speed-c.limit[wrap(s+10)])/3
       for(let k=0;k<2;k++){
         const lateral=k?1.67:-1.67,p=at(s,x+lateral,.034)
         pos.setXYZ(j*2+k,p.x,p.y,p.z);guide.setXYZW(j*2+k,lateral,distance,speed,fall)

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
-import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitX, pitOuter, timingLine, drsZones} from './track.js'
+import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones} from './track.js'
 
 function signs(){
   const c=document.createElement('canvas');c.width=2048;c.height=1024
@@ -358,9 +358,9 @@ export function chunk(start,end){
     }
     for(const side of [-1,1]){
       const a=side, sand=runoff(s)&&!pit
-      if(a===1&&(s>=6668||s<370)){
+      if(a===1&&(s>=pitEntry||s<370)){
         const lane=pitX(s),next=pitX(t)
-        const divider=s>=6730||s<108?8.25:6.12
+        const divider=pitWall(s)?8.25:6.12
         const outside=pitOuter(s),outsideNext=pitOuter(wrap(t))
         quad(at(s,6.17),at(s,outside),at(t,outsideNext),at(t,6.17),10,0x85868b,6.17,s,outside,t)
         // The driver's view through the last left-hander points across the
@@ -396,17 +396,21 @@ export function chunk(start,end){
           if(s>=6712||s<84){
             strip(s,t,14.48,14.65,.018,.018,0,0xe9cd55)
             strip(s,t,15,19.7,.021,.021,10,0x6b6a70)
-            if(s===pitStart-4||s===pitStart+4)strip(s,s+.17,14.65,19.6,.032,.032,0,0xffd938)
+            if(s>=pitBox.start&&s<pitBox.end){
+              strip(s,t,pitBox.left,pitBox.right,.028,.028,0,0x655829)
+              for(const x of [pitBox.left,pitBox.right-.19])strip(s,t,x,x+.19,.033,.033,0,0xffd938)
+            }
+            if(s===pitBox.start||s===pitBox.end)strip(s,s+.21,pitBox.left,pitBox.right,.034,.034,0,0xffd938)
           }
         }
         if(s<370){
           quad(at(s,lane-1.55,.027),at(s,lane-1.38,.027),at(t,next-1.38,.027),at(t,next-1.55,.027),0,0xf5f5f3)
         }
-        if(s>=6668&&s<6730){
-          const guide=d=>at(d,6.3+(d-6668)*.095,.024)
-          quad(guide(s),guide(s+.9),at(s+.9,6.48+(s+.9-6668)*.095,.024),at(s,6.48+(s-6668)*.095,.024),0,0xffdb39)
+        if(s>=pitEntry&&s<pitWallStart){
+          const guide=(d,offset=0)=>at(d,6.3+(d-pitEntry)*.095+offset,.024)
+          quad(guide(s),guide(s+1),guide(s+1,.18),guide(s,.18),0,0xffdb39)
         }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
-        if(s<108||s>=6712){
+        if(s<pitWallEnd||s>=6712){
           const opening=s>=pitStart-6&&s<pitStart+6
           wall(s,t,31.8,0,12.05,0,0x878e93)
           strip(s,t,23.9,31.8,12,12,0,0x77808b)
