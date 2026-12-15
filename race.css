@@ -3,7 +3,8 @@
 @import './driving.css';
 @font-face{font-family:Pretendard;src:url(pretendard/dist/web/variable/woff2/PretendardVariable.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{font-family:Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',system-ui,sans-serif;color:#fff;background:#07090e;--red:#ff2337;color-scheme:dark;word-break:keep-all}
-*{box-sizing:border-box}html,body{touch-action:manipulation}body,h1,p,h2{margin:0}body{overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}html,body{touch-action:pan-y;overscroll-behavior:none;height:100%;-webkit-text-size-adjust:100%}body,h1,p,h2{margin:0}body{overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#race,#race *,#loading{touch-action:none}button svg,button span{pointer-events:none}#race button:active{transform:none}#race #drs:active{transform:translateX(-50%)}dialog .prefs select{font-size:16px}
 [hidden]{display:none!important}button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:transform .16s,opacity .16s;touch-action:manipulation}button:active{transform:scale(.97)}button:focus-visible,select:focus-visible{outline:3px solid white;outline-offset:3px}svg{flex-shrink:0}
 #menu,#race{position:fixed;inset:0;isolation:isolate;overflow:hidden}
 #menu{--width:min(85vw,132dvh,1540px);--panel:clamp(110px,calc(var(--width)*.159),24dvh);--space:min(2.45dvh,1.7vw);--pad:4.2dvh;background:#07090e;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;height:100%;height:100dvh}
@@ -46,3 +47,6 @@ dialog{overflow:auto;touch-action:pan-y}#box{font-size:14px;font-weight:700;back
 @media(max-height:310px) and (min-width:650px){.compound span{font-size:13px}.compound img{margin-top:4px;height:55%}.compound b{border-width:1px}.selectTyre{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 @media(max-width:420px){#menu:has(#choice[data-service]) .best{display:none}}
 @media(max-width:360px){.best{font-size:11px}.best svg{display:none}.sectionTitle{gap:4px}.circle{width:33px}nav{gap:3px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}.compound:is(:hover,:focus-visible),.compound:is(:hover,:focus-visible) img{transform:none}}
+@media(pointer:coarse) and (max-width:374px){.circle{width:44px}nav{gap:2px}.brand{font-size:13px}header{left:3vw;right:3vw}.circuit{font-size:11px}}
+@media(hover:hover){.pads button:not(.held):hover{border-color:white;background-color:#191d23}}

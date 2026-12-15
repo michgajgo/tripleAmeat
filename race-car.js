@@ -11,24 +11,26 @@ function paintedTexture(w,h,paint){
 function wheels(){
   const assembly=new T.Group(),wheels=[]
   const tread=paintedTexture(512,256,g=>{
-    g.fillStyle='#23252a';g.fillRect(0,0,512,256)
+    const shade=g.createLinearGradient(0,0,0,256)
+    ;['#131417','#26282c','#1c1f24','#292b30','#23252a','#292b30','#15171d','#111318'].forEach((col,i)=>shade.addColorStop(i/7,col))
+    g.fillStyle=shade;g.fillRect(0,0,512,256)
     for(let i=0;i<17000;i++){
       g.fillStyle=i%2?'#ffffff0c':'#0000002a';g.fillRect(Math.random()*512,Math.random()*256,Math.random()*9,1)
     }
     for(let i=1;i<256;i+=19){g.fillStyle='#06090f20';g.fillRect(0,i,512,1)}
   })
-  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.64,metalness:.12,bumpMap:tread,bumpScale:.0017})
+  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.71,metalness:.08,bumpMap:tread,bumpScale:.0024,envMapIntensity:.65})
   const hub=new T.MeshStandardMaterial({color:0x454954,metalness:.77,roughness:.34})
   const alloy=paintedTexture(512,512,g=>{
     g.translate(256,256)
     const disc=(r,color)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=color;g.fill()}
-    disc(256,'#30343a');disc(251,'#9b9da2');disc(248,'#14171a');disc(233,'#535960');disc(225,'#08090c')
+    disc(256,'#30343a');disc(251,'#c4c7c9');disc(248,'#14171a');disc(233,'#535960');disc(225,'#08090c')
     for(let i=0;i<20;i++){
-      g.rotate(Math.PI/10);g.fillStyle='#363942';g.fillRect(-7,39,13,189)
+      g.rotate(Math.PI/10);g.fillStyle='#636977';g.fillRect(-7,39,13,189)
       g.fillStyle='#85898d';g.fillRect(-6,61,3,164)
       g.fillStyle='#191a1e';g.fillRect(-3,55,8,166)
     }
-    disc(81,'#41434b');disc(75,'#14161c');disc(57,'#8d8e94');disc(48,'#292b32');disc(33,'#090a0d')
+    disc(81,'#41434b');disc(75,'#14161c');disc(57,'#dddfe7');disc(48,'#292b32');disc(33,'#c42a26');disc(23,'#090a0d')
     for(let i=0;i<10;i++){
       g.rotate(Math.PI/5);g.fillStyle='#979aa1';g.fillRect(-4,62,8,7)
     }
@@ -70,8 +72,11 @@ function wheels(){
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
 export function makeCar(){
   const car=new T.Group(),parts=new Map()
-  const paint=new T.MeshPhysicalMaterial({color:0xc70009,metalness:.58,roughness:.16,clearcoat:.54,clearcoatRoughness:.055,envMapIntensity:.38})
-  const carbon=new T.MeshStandardMaterial({color:0x101116,metalness:.38,roughness:.41,envMapIntensity:.55})
+  const paint=new T.MeshPhysicalMaterial({color:0xeb0010,metalness:.44,roughness:.207,clearcoat:.53,clearcoatRoughness:.119,envMapIntensity:.32})
+  const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.4,roughness:.47,envMapIntensity:.36})
+  const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.71,roughness:.35,envMapIntensity:.72})
+  const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.17,roughness:.26})
+  const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.38,roughness:.21})
   const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.82,roughness:.13})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.38,metalness:.72})
   const wheelGroup=wheels();car.add(wheelGroup.mesh)
@@ -88,31 +93,61 @@ export function makeCar(){
     geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),diff.normalize()))
     add(geo,m,...a.lerp(b,.5).toArray())
   }
-  function body(m,x,rings){
-    const v=[],idx=[],n=24
+  function body(m,x,rings,skin){
+    const v=[],idx=[],uv=[],n=36
     rings.forEach(([z,w,h,y],i)=>{
       for(let j=0;j<n;j++){
         const r=j/n*2*Math.PI
         v.push(x+w*Math.sin(r),y+h*Math.cos(r),z)
+        uv.push((z-rings[0][0])/(rings.at(-1)[0]-rings[0][0]),.5+.5*Math.cos(r))
         const a=i*n+j,b=i*n+(j+1)%n
         if(i)idx.push(a,b,a-n,b,b-n,a-n)
       }
     })
-    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals();add(geo,m,0,0,0)
+    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals()
+    if(skin){
+      const material=m.clone();material.color.setHex(0xffffff);material.map=skin
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));car.add(new T.Mesh(geo,material))
+    }else add(geo,m,0,0,0)
   }
-  box(carbon,0,.115,.39,1.76,.09,2.94)
+  const cover=paintedTexture(1536,512,g=>{
+    g.fillStyle='#e20817';g.fillRect(0,0,1536,512)
+    const stripe=(offset,col)=>{
+      g.fillStyle=col;g.beginPath();g.moveTo(0,offset+64);g.lineTo(1536,offset-32);g.lineTo(1536,0);g.lineTo(0,0);g.fill()
+    }
+    stripe(96,'#fff7eb');stripe(82,'#141720');stripe(35,'#28040c')
+    g.fillStyle='#ad0510';g.fillRect(0,398,1536,114)
+    for(let i=0;i<3;i++){
+      g.fillStyle=i===2?'#f3f4ef':'#20212a';g.beginPath();g.moveTo(698+i*118,55);g.lineTo(755+i*118,55);g.lineTo(1013+i*118,392);g.lineTo(956+i*118,392);g.fill()
+    }
+  })
+  const panels=paintedTexture(1536,512,g=>{
+    g.fillStyle='#e60916';g.fillRect(0,0,1536,512)
+    for(const [shift,color] of [[0,'#fff4ea'],[17,'#171820'],[64,'#090a0e']]){
+      g.fillStyle=color;g.beginPath();g.moveTo(0,337+shift);g.bezierCurveTo(690,470+shift,1064,267+shift,1536,-260+shift);g.lineTo(1536,512);g.lineTo(0,512);g.fill()
+    }
+    for(let i=0;i<3;i++){
+      g.fillStyle='#22171d';g.beginPath();g.moveTo(805+72*i,0);g.lineTo(850+72*i,0);g.lineTo(1010+72*i,222);g.lineTo(965+72*i,222);g.fill()
+    }
+  })
+  box(carbon,0,.104,.39,1.76,.073,2.94)
   body(paint,0,[[-2.72,.05,.04,.2],[-2.59,.12,.095,.24],[-1.47,.22,.155,.44],[-.63,.37,.275,.465],[.22,.39,.24,.48],[.8,.48,.26,.45],[1.83,.19,.19,.31],[2.1,.12,.14,.28]])
-  body(paint,0,[[.19,.05,.045,.76],[.28,.176,.265,.832],[.37,.198,.3,.859],[.56,.189,.298,.85],[.84,.15,.30,.758],[1.1,.125,.25,.69],[1.6,.12,.2,.6],[1.98,.01,.03,.5]])
-  tube(carbon,[0,1.121,.61],[0,.89,1.85],.014)
-  box(paint,0,.897,1.15,.021,.235,1.48,.18)
-  box(carbon,0,1.15,.36,.294,.047,.078);box(bright,0,1.173,.36,.115,.027,.052)
-  add(new T.SphereGeometry(.185,24,16),carbon,0,.764,-.066)
-  add(new T.SphereGeometry(.145,24,16),paint,0,.822,-.078)
-  add(new T.SphereGeometry(.15,24,16).scale(1,.46,1),visor,0,.835,-.1)
-  tube(carbon,[0,.88,-.59],[0,.57,-.65],.026)
+  body(paint,0,[[.19,.05,.045,.76],[.25,.16,.236,.889],[.32,.203,.287,.876],[.56,.189,.298,.85],[.86,.16,.292,.758],[1.1,.125,.25,.69],[1.6,.12,.2,.6],[1.98,.01,.03,.5]],cover)
+  const fin=new T.Shape();fin.moveTo(.78,1.015);fin.lineTo(1.67,.85);fin.lineTo(1.58,.676);fin.lineTo(.78,.79);fin.closePath()
+  add(new T.ExtrudeGeometry(fin,{depth:.016,bevelEnabled:false}).rotateY(-Math.PI/2),paint,.008,0,0)
+  tube(carbon,[0,1.02,.78],[0,.853,1.67],.012)
+  box(carbon,0,1.162,.36,.315,.044,.074);box(gold,0,1.19,.36,.125,.026,.056)
+  add(new T.SphereGeometry(.156,24,16).scale(1,.61,.5),carbon,0,1.007,.239)
+  add(new T.SphereGeometry(.22,32,16).scale(1.24,.6,1.82),carbon,0,.695,-.108)
+  add(new T.SphereGeometry(.146,32,22),gold,0,.815,-.07)
+  add(new T.SphereGeometry(.149,32,22).scale(1,.48,1),visor,0,.821,-.085)
+  add(new T.SphereGeometry(.144,32,22).scale(1,.38,1),ivory,0,.866,-.07)
+  tube(carbon,[0,.936,-.53],[0,.57,-.65],.024)
+  const hoop=new T.CatmullRomCurve3([[-.335,.708,.274],[-.333,.84,-.076],[-.25,.91,-.39],[0,.935,-.54],[.25,.91,-.39],[.333,.84,-.076],[.335,.708,.274]].map(p=>new T.Vector3(...p)))
+  add(new T.TubeGeometry(hoop,38,.03,10,false),carbon,0,0,0)
   const sideMark=paintedTexture(1024,256,g=>{
-    g.fillStyle='white';g.font='italic 900 176px Arial';g.fillText('TRIPLE A',81,185)
-    g.fillRect(60,215,900,7)
+    g.fillStyle='white';g.font='italic 900 182px Arial';g.fillText('TRIPLE A',96,185)
+    g.fillRect(74,202,866,8)
   })
   const raceNumber=paintedTexture(512,256,g=>{
     g.fillStyle='#ffffff';g.textAlign='center';g.font='italic 900 222px Arial';g.fillText('07',258,201)
@@ -124,38 +159,49 @@ export function makeCar(){
   }
   for(const side of [-1,1]){
     const x=side*.53
-    decal(side,sideMark,-.097,.427,.656,.159,.866,-.06)
-    decal(side,raceNumber,.59,.89,.403,.201,.202,-.21)
+    decal(side,sideMark,-.085,.462,.683,.157,.866,-.07)
+    decal(side,raceNumber,.536,.89,.365,.184,.21,-.15)
     decal(side,raceNumber,2.038,.736,.385,.17,.613,0)
     box(carbon,.88*side,.148,.26,.035,.064,1.86)
     tube(bright,[side*.88,.18,-.68],[side*.88,.18,.96],.006)
-    tube(carbon,[side*.05,1.115,.63],[side*.053,.865,1.7],.017)
-    for(let i=0;i<6;i++)box(carbon,.537*side,.567-i*.009,.32+i*.044,.26,.012,.027,.2)
-    body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]])
-    tube(carbon,[0,.89,-.58],[side*.31,.86,-.28],.027);tube(carbon,[side*.31,.86,-.28],[side*.32,.69,.25],.03)
+    for(let i=0;i<6;i++)box(carbon,.537*side,.571-i*.011,.32+i*.043,.19+i*.003,.012,.028,.3)
+    body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]],panels)
+    add(new T.SphereGeometry(.2,32,16).scale(1.1,.45,.17),carbon,x,.522,-.615)
     tube(carbon,[x*.6,.59,-.58],[x*1.3,.687,-.62],.015);box(paint,x*1.3,.71,-.61,.19,.074,.094)
+    box(visor,x*1.3,.71,-.56,.172,.054,.01)
     for(const z of [-1.55,1.57]){
       for(const y of [.23,.45])for(const dz of [-.31,.31])tube(carbon,[.15*side,y,z+dz],[.86*side,.34,z],.028)
       tube(bright,[.15*side,.18,z],[.67*side,.45,z],.013)
     }
     box(carbon,.96*side,.205,-2.36,.034,.305,.66,-.12)
+    box(paint,.977*side,.331,-2.39,.014,.043,.634,-.12)
+    box(ivory,.979*side,.289,-2.39,.017,.016,.632,-.12)
     box(carbon,.595*side,.727,2.045,.028,.37,.464,.11)
     box(paint,.596*side,.918,2.093,.036,.073,.36,.09)
+    box(ivory,.609*side,.875,2.093,.01,.011,.36,.09)
     box(glow,.588*side,.765,2.297,.019,.165,.013)
     for(let n=0;n<5;n++)box(carbon,.57*side,.6-n*.024,.01+n*.057,.345,.016,.055,.36)
     for(let n=0;n<3;n++)box(carbon,.69*side,.17,.32+n*.26,.038,.062,.11)
     tube(carbon,[side*.25,.23,1.81],[side*.2,.83,2.11],.038)
+    tube(trim,[side*.28,.17,1.73],[side*.32,.49,2.08],.016)
+    tube(bright,[.24*side,.17,1.95],[.64*side,.4,1.49],.013)
+    tube(trim,[.49*side,.25,1.1],[.55*side,.47,1.57],.036)
+    box(carbon,.445*side,.254,1.93,.253,.022,.68,.23)
+    box(trim,.42*side,.256,2.254,.277,.014,.067,-.15)
+    for(let i=0;i<3;i++)box(carbon,side*(.625+i*.118),.171+.018*i,.684,.026,.048,.656,-.066)
   }
   for(let i=0;i<4;i++){
     box(carbon,0,.105+.042*i,-2.6+.117*i,1.92,.037,.177,-.2)
     if(i<2)box(carbon,0,.63+.083*i,1.94+.091*i,1.17,.036,.174,-.35)
   }
-  box(carbon,0,.187,2.035,1.14,.115,.315,-.16)
-  box(carbon,0,.092,2.139,1.213,.041,.296,-.04)
-  for(let n=-3;n<=3;n++)box(carbon,n*.15,.15,2.13,.022,.125,.29)
+  box(carbon,0,.172,1.89,1.141,.093,.31,-.155)
+  box(carbon,0,.191,2.048,1.14,.027,.533,-.231)
+  box(trim,0,.1,2.139,1.202,.017,.296,-.118)
+  for(let n=-4;n<=4;n++)box(carbon,n*.138,.172,2.111,.015,.158,.436,-.131)
   box(carbon,0,.308,2.185,.138,.175,.034)
   for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)box(glow,i*.032,.307+j*.026,2.209,.026,.019,.014)
-  tube(carbon,[0,.51,1.64],[0,.513,2.142],.083)
+  tube(trim,[0,.51,1.64],[0,.513,2.142],.083)
+  tube(carbon,[0,.513,2.14],[0,.513,2.148],.074)
   const exhaust=new T.Mesh(new T.TorusGeometry(.075,.005,8,36),bright);exhaust.position.set(0,.513,2.147);car.add(exhaust)
   box(bright,0,.86,1.94,.022,.185,.045)
   const wing=new T.Group();wing.position.set(0,.946,2.21)
@@ -176,14 +222,14 @@ export function makeCar(){
   const lip=new T.Mesh(new T.BoxGeometry(1.198,.052,.214),weave)
   lip.rotation.x=-.27;lip.position.set(0,.686,2.12);car.add(lip)
   for(const [mat,arr] of parts){car.add(new T.Mesh(mergeGeometries(arr),mat));arr.forEach(g=>g.dispose())}
-  const shadow=new T.Mesh(new T.PlaneGeometry(3.35,6.3),new T.ShaderMaterial({transparent:true,depthWrite:false,
+  const shadow=new T.Mesh(new T.PlaneGeometry(3.55,6.6),new T.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 tc; void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec2 tc;
       void main(){vec2 p=abs(tc-.5);
-      float wheels=1.-smoothstep(.025,.118,length((p-vec2(.24,.247))*vec2(1.,1.4)));
-      float body=1.-smoothstep(.20,.43,max(p.x*1.32,p.y));
-      gl_FragColor=vec4(.01,.01,.02,max(wheels*.94,body*.88));}` }))
-  shadow.rotation.x=-Math.PI/2;shadow.position.y=.046;car.add(shadow)
+      float wheels=1.-smoothstep(.036,.128,length((p-vec2(.229,.24))*vec2(1.,1.32)));
+      float body=1.-smoothstep(.21,.45,max(p.x*1.31,p.y));
+      gl_FragColor=vec4(.01,.01,.02,max(wheels*.97,body*.89));}` }))
+  shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
   function animate(c,delta){
     wheelGroup.animate(c,delta)
     glow.color.setHex(c.braking?0xff363f:0x97000b)
