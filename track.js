@@ -61,7 +61,14 @@ export const inZone=s=>s>=drsZones[0].start&&s<drsZones[0].end||s>=drsZones[1].s
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
 export function pitX(s){
   const u=s>6700?s-length:s
-  return 12+3.5*(1-ease((s-pitStart)/40))*(s>6700?1:0)-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
+  return 12+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
+}
+export const pitEntry=6669
+export function inboundX(s,origin){return origin+(pitX(s)-origin)*ease((s-pitEntry)/57)}
+export const exitDistance=6.7+Math.PI*3
+export function exitPath(d){
+  const theta=clamp((d-6.7)/6,0,Math.PI/2)
+  return {s:pitStart+6*(1-Math.cos(theta))+Math.max(0,d-exitDistance),x:18+Math.max(0,6.7-d)-6*Math.sin(theta)}
 }
 export const hill=Float32Array.from(path,(_,i)=>(sample(i+2).y-sample(i-2).y)/4)
 export function nearRoad(p,r){

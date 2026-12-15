@@ -1,14 +1,20 @@
-import {length,wrap,clamp,steeringCurve,hill,runoff,brakingProfile,inZone,timingLine,pitStart,pitX} from './track.js'
+import {wrap,clamp,steeringCurve,hill,runoff,brakingProfile,inZone,timingLine,pitStart,pitX,pitEntry,inboundX,exitDistance,exitPath} from './track.js'
 import {tyres} from './tyres.js'
 
 export const step=.002
 const ratios=[0,31.5,43,54,65.5,75,84,91,99]
 export function newCar(tyre=tyres[0]){
-  return {s:pitStart,x:pitX(pitStart),speed:0,yaw:0,steer:0,gear:1,rpm:3800,lap:1,elapsed:0,
+  return {...exitPath(0),exit:0,speed:0,yaw:0,steer:0,gear:1,rpm:3800,lap:1,elapsed:0,
+    requested:false,inbound:false,service:false,fitted:1,launch:true,
     shift:0,impact:0,braking:false,gas:0,rough:false,lock:false,tyre,accel:0,brake:0,axis:0,slip:0,
     pit:true,pitOffset:0,limiter:true,timed:false,drs:false,eligible:false,limit:brakingProfile(tyre.grip),grip:tyre.grip}
 }
 export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
+export function requestPit(c){if(!c.pit)c.requested=!c.requested}
+export function fitTyres(c,tyre,seconds){
+  c.service=false;c.inbound=false;c.tyre=tyre;c.fitted=c.lap+1
+  c.limit=brakingProfile(tyre.grip);c.grip=tyre.grip;c.elapsed+=seconds
+}
 function approach(value,target,time){return value+(target-value)*step/time}
 function steering(c,input,assist,i,v,pulse){
   const k=steeringCurve[i]
@@ -24,7 +30,7 @@ function steering(c,input,assist,i,v,pulse){
   if(v<.15)return
   if(c.pit){
     c.slip=approach(c.slip,c.axis*Math.min(3,v*.15),.17)
-    const lane=pitX(c.s)
+    const lane=c.launch?12:pitX(c.s)
     const left=c.limiter?Math.max(-2.2,9.65-lane):-1.15
     c.pitOffset=clamp(c.pitOffset+c.slip*step,left,Math.min(1.55,16.5-lane))
     c.yaw=approach(c.yaw,Math.atan2(c.slip,v),.12)
@@ -58,12 +64,15 @@ function assistedBrake(c,i,v){
   return clamp((decel*.72+error*2.8-4)/34,0,.67)
 }
 export function advance(c,input,options,lapCompleted,pulse){
+  if(c.service)return
   const i=Math.floor(c.s),v=c.speed,off=!c.pit&&Math.abs(c.x)>7.23
   const gravel=off&&runoff(i)
-  c.grip=c.tyre.grip*(1-Math.min(.18,(c.lap-1)*c.tyre.wear))*(off?(gravel?.48:.64):1)
-  steering(c,input,options.assist,i,v,pulse)
+  c.grip=c.tyre.grip*(1-Math.min(.18,Math.max(0,c.lap-c.fitted)*c.tyre.wear))*(off?(gravel?.48:.64):1)
+  if(c.exit<exitDistance)c.steer=approach(c.steer,c.exit>6?.89:0,.12)
+  else if(!c.inbound)steering(c,input,options.assist,i,v,pulse)
   if(!input.gas&&!c.timed&&!v)return
-  const auto=options.autoBrake||c.pit?assistedBrake(c,i,v):0
+  const stopping=c.inbound?Math.min(80/3.6,Math.sqrt(16*Math.max(0,pitStart-c.s))):Infinity
+  const auto=c.inbound?clamp((v-stopping+1)*.18,0,1):options.autoBrake||c.pit||c.requested&&i>6300&&i<pitEntry?assistedBrake(c,i,v):0
   c.brake=approach(c.brake,Math.max(input.brake,auto),input.brake>.1?.067:.205)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,input.gas*(1-clamp(c.brake*5,0,1)),.08)
@@ -74,7 +83,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   const thrust=force*c.gas*(c.shift>.044?.42:1)
   const braking=(input.brake?29+v*.192:32+v*.09)*c.brake*c.grip
   c.accel=approach(c.accel,thrust-braking-drag-hill[i]*9.81,.046)
-  c.speed=clamp(c.speed+c.accel*step,0,c.limiter?80/3.6:97.2)
+  c.speed=clamp(c.speed+c.accel*step,0,c.exit<exitDistance?7:c.limiter?80/3.6:97.2)
   c.impact=Math.max(0,c.impact-step)
   c.rough=!c.pit&&(off||Math.abs(c.x)>6.13&&Math.abs(steeringCurve[i])>.0023)
   c.shift=Math.max(0,c.shift-step)
@@ -85,9 +94,23 @@ export function advance(c,input,options,lapCompleted,pulse){
   const target=3850+v/ratios[c.gear]*8500+c.gas*490+(c.shift>.039?-780:0)
   c.rpm=approach(c.rpm,target,.036)
   const prev=c.s
+  if(c.exit<exitDistance){
+    c.exit+=v*step
+    Object.assign(c,exitPath(c.exit))
+    return
+  }
   c.s=wrap(c.s+v*Math.cos(c.yaw)*step/Math.max(.64,1-steeringCurve[i]*c.x))
-  if(c.pit){
-    c.x=pitX(c.s)+c.pitOffset
+  if(c.requested&&prev<pitEntry&&c.s>=pitEntry){
+    Object.assign(c,{requested:false,pit:true,inbound:true,origin:c.x,pitOffset:0,yaw:0,slip:0,drs:false,eligible:false,steer:0})
+  }
+  if(c.inbound){
+    c.limiter=c.s>=6730;c.x=inboundX(c.s,c.origin)
+    if(c.s>=pitStart-.08){
+      Object.assign(c,{s:pitStart,x:pitX(pitStart),service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1})
+    }
+  }else if(c.pit){
+    if(c.s>=pitStart+40||c.s<pitStart)c.launch=false
+    c.x=(c.launch?12:pitX(c.s))+c.pitOffset
     if(c.s>=82&&c.s<420)c.limiter=false
     if(c.s>373&&c.s<420)c.pit=false
   }

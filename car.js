@@ -19,18 +19,46 @@ function wheels(){
   })
   const tyre=new T.MeshStandardMaterial({map:tread,roughness:.64,metalness:.12,bumpMap:tread,bumpScale:.0017})
   const hub=new T.MeshStandardMaterial({color:0x454954,metalness:.77,roughness:.34})
-  const band=new T.MeshBasicMaterial({color:0xe52731})
+  const alloy=paintedTexture(512,512,g=>{
+    g.translate(256,256)
+    const disc=(r,color)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=color;g.fill()}
+    disc(256,'#30343a');disc(251,'#9b9da2');disc(248,'#14171a');disc(233,'#535960');disc(225,'#08090c')
+    for(let i=0;i<20;i++){
+      g.rotate(Math.PI/10);g.fillStyle='#363942';g.fillRect(-7,39,13,189)
+      g.fillStyle='#85898d';g.fillRect(-6,61,3,164)
+      g.fillStyle='#191a1e';g.fillRect(-3,55,8,166)
+    }
+    disc(81,'#41434b');disc(75,'#14161c');disc(57,'#8d8e94');disc(48,'#292b32');disc(33,'#090a0d')
+    for(let i=0;i<10;i++){
+      g.rotate(Math.PI/5);g.fillStyle='#979aa1';g.fillRect(-4,62,8,7)
+    }
+  })
+  const face=new T.MeshStandardMaterial({map:alloy,metalness:.62,roughness:.4})
+  const marking=paintedTexture(768,768,g=>{
+    g.translate(384,384);g.strokeStyle='white';g.fillStyle='white';g.textAlign='center';g.font='italic 900 46px Arial'
+    for(const text of ['TRIPLE A','RACING']){
+      g.lineWidth=16;g.beginPath();g.arc(0,0,325,-.87,.87);g.stroke()
+      g.lineWidth=3;g.beginPath();g.arc(0,0,281,0,Math.PI);g.stroke()
+      for(let i=0;i<text.length;i++){
+        g.save();g.rotate((i-(text.length-1)/2)*.106);g.fillText(text[i],0,-307);g.restore()
+      }
+      g.rotate(Math.PI)
+    }
+  })
+  const band=new T.MeshBasicMaterial({map:marking,transparent:true,depthWrite:false})
   for(const side of [-1,1])for(const z of [-1.54,1.58]){
     const wheel=new T.Group(),w=z>0?.211:.161
     const points=[[.215,-w],[.282,-w],[.329,-w+.007],[.353,-w+.024],[.361,-w+.048],[.364,0],[.361,w-.048],[.353,w-.024],[.329,w-.007],[.282,w],[.215,w]]
     const tire=new T.Mesh(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),76),tyre)
     tire.rotation.z=Math.PI/2;wheel.add(tire)
     const rim=new T.Mesh(new T.CylinderGeometry(.229,.229,2*w+.012,40),hub);rim.rotation.z=Math.PI/2;wheel.add(rim)
-    const ring=new T.Mesh(new T.TorusGeometry(.292,.0075,6,68),band);ring.rotation.y=Math.PI/2;ring.position.x=side*(w+.002);wheel.add(ring)
+    for(const [radius,material,offset] of [[.229,face,.008],[.345,band,.009]]){
+      const disk=new T.Mesh(new T.CircleGeometry(radius,72),material);disk.rotation.y=side*Math.PI/2;disk.position.x=side*(w+offset);wheel.add(disk)
+    }
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
   assembly.update=(c,dt)=>{
-    band.color.set(c.tyre.color).multiplyScalar(.75)
+    band.color.set(c.tyre.color)
     for(const wheel of wheels){
       wheel.rotation.order='YXZ';wheel.rotation.y=wheel.position.z<0?-c.steer*.24:0
       wheel.rotation.x=(wheel.rotation.x-c.speed*dt/.364)%(2*Math.PI)
@@ -42,7 +70,7 @@ function wheels(){
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
 export function makeCar(){
   const car=new T.Group(),parts=new Map()
-  const paint=new T.MeshPhysicalMaterial({color:0xc5000b,metalness:.64,roughness:.19,clearcoat:.57,clearcoatRoughness:.055,envMapIntensity:.38})
+  const paint=new T.MeshPhysicalMaterial({color:0xc70009,metalness:.58,roughness:.16,clearcoat:.54,clearcoatRoughness:.055,envMapIntensity:.38})
   const carbon=new T.MeshStandardMaterial({color:0x101116,metalness:.38,roughness:.41,envMapIntensity:.55})
   const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.82,roughness:.13})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.38,metalness:.72})
@@ -82,8 +110,27 @@ export function makeCar(){
   add(new T.SphereGeometry(.145,24,16),paint,0,.822,-.078)
   add(new T.SphereGeometry(.15,24,16).scale(1,.46,1),visor,0,.835,-.1)
   tube(carbon,[0,.88,-.59],[0,.57,-.65],.026)
+  const sideMark=paintedTexture(1024,256,g=>{
+    g.fillStyle='white';g.font='italic 900 176px Arial';g.fillText('TRIPLE A',81,185)
+    g.fillRect(60,215,900,7)
+  })
+  const raceNumber=paintedTexture(512,256,g=>{
+    g.fillStyle='#ffffff';g.textAlign='center';g.font='italic 900 222px Arial';g.fillText('07',258,201)
+  })
+  const decal=(side,map,z,y,w,h,x,tilt)=>{
+    const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}))
+    mesh.rotation.order='YXZ';mesh.rotation.y=side*Math.PI/2;mesh.rotation.x=tilt
+    mesh.position.set(x*side,y,z);car.add(mesh)
+  }
   for(const side of [-1,1]){
     const x=side*.53
+    decal(side,sideMark,-.097,.427,.656,.159,.866,-.06)
+    decal(side,raceNumber,.59,.89,.403,.201,.202,-.21)
+    decal(side,raceNumber,2.038,.736,.385,.17,.613,0)
+    box(carbon,.88*side,.148,.26,.035,.064,1.86)
+    tube(bright,[side*.88,.18,-.68],[side*.88,.18,.96],.006)
+    tube(carbon,[side*.05,1.115,.63],[side*.053,.865,1.7],.017)
+    for(let i=0;i<6;i++)box(carbon,.537*side,.567-i*.009,.32+i*.044,.26,.012,.027,.2)
     body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]])
     tube(carbon,[0,.89,-.58],[side*.31,.86,-.28],.027);tube(carbon,[side*.31,.86,-.28],[side*.32,.69,.25],.03)
     tube(carbon,[x*.6,.59,-.58],[x*1.3,.687,-.62],.015);box(paint,x*1.3,.71,-.61,.19,.074,.094)

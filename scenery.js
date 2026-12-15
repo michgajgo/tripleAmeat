@@ -122,10 +122,10 @@ export function chunk(start,end){
     }
     for(const side of [-1,1]){
       const a=side, sand=runoff(s)&&!pit
-      if(a===1&&(s>=6712||s<370)){
+      if(a===1&&(s>=6668||s<370)){
         const lane=pitX(s),next=pitX(t)
-        const divider=s>=6712||s<108?8.25:6.12
-        const outside=s>=6712||s<142?19.7:10.6
+        const divider=s>=6730||s<108?8.25:6.12
+        const outside=s>=6668||s<142?19.7:10.6
         strip(s,t,6.17,outside,0,0,10,0x85868b)
         strip(s,t,6.19,6.39,.012,.012,0,0xf4f3e9)
         if(divider>8){
@@ -143,13 +143,17 @@ export function chunk(start,end){
         if(s<370){
           quad(at(s,lane-1.55,.027),at(s,lane-1.38,.027),at(t,next-1.38,.027),at(t,next-1.55,.027),0,0xf5f5f3)
         }
-        if(!pit)wall(s,t,10.6,.01,.89,7,0x98a4ae)
+        if(s>=6668&&s<6730){
+          const guide=d=>at(d,6.3+(d-6668)*.095,.024)
+          quad(guide(s),guide(s+.9),at(s+.9,6.48+(s+.9-6668)*.095,.024),at(s,6.48+(s-6668)*.095,.024),0,0xffdb39)
+        }else if(!pit)wall(s,t,10.6,.01,.89,7,0x98a4ae)
         if(s<108||s>=6712){
-          wall(s,t,19.7,0,4.2,6,0xffffff,s/48,0,t/48,.249)
+          const opening=s>=pitStart-6&&s<pitStart+6
+          if(!opening)wall(s,t,19.7,0,4.2,6,0xffffff,s/48,0,t/48,.249)
           wall(s,t,19.7,4.2,12,8,0x627d93,s,.1,t,2.1)
           for(const y of [4.2,8.1,12]){strip(s,t,16.8,24,y,y,0,0x343a40);wall(s,t,16.8,y,y+.52,0,0xd2d5db)}
           wall(s,t,16.75,4.34,4.49,0,0xe12429)
-          if(s%6===0){
+          if(!opening&&s%6===0){
             wall(s,s+.35,18.8,0,12,10,0x919597)
             across(s,18.8,19.7,0,4.2,10,0x4b5056)
             across(s-.02,18.8,19.7,0,.33,10,0x202128)
@@ -218,25 +222,56 @@ export function chunk(start,end){
   return {position:new Float32Array(pos),uv:new Float32Array(uv),tint:new Float32Array(tint),layer:new Float32Array(layer),index:new Uint16Array(index),offsets:new Uint32Array(offsets)}
 }
 
-export async function landscape(scene,worker,software){
+async function asset(loader,url,fallback){
+  try{return await loader.loadAsync(url)}catch{
+    try{return await loader.loadAsync(url+'?retry=1')}catch{
+      if(!fallback)return null
+      const tex=new T.DataTexture(new Uint8Array(fallback),1,1)
+      tex.needsUpdate=true
+      return tex
+    }
+  }
+}
+export async function landscape(scene,software,invalidate){
   const loader=new T.TextureLoader()
-  const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map(n=>loader.loadAsync('/'+n+'.webp')),new HDRLoader().loadAsync('/road-light.hdr')])
+  const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0],[155,193,232,255]]
+  const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,'/'+n+'.webp',colors[i])),asset(new HDRLoader(),'/road-light.hdr')])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:4}
   sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;scene.background=sky
-  reflections.mapping=T.EquirectangularReflectionMapping;scene.environment=reflections
+  if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
+  scene.environment=reflections||sky
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,uniforms:{asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},haze:{value:.0000041}}})
   const chunks=new Map(),pending=new Set()
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
-  worker.onmessage=({data:{n,attributes}})=>{
+  function receive(n,attributes){
     pending.delete(n)
     if(!wanted.has(n))return
     const geo=new T.BufferGeometry()
     for(const name of ['position','uv','tint','layer'])geo.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     geo.setIndex(new T.BufferAttribute(attributes.index,1));geo.computeBoundingSphere()
     const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;chunks.set(n,obj);scene.add(obj)
+    invalidate()
     if(chunks.has(0)&&chunks.has(1)&&chunks.has(34))ready()
   }
+  // Embedded browsers can block module workers. Keep the same mesh generator available locally.
+  let worker
+  function local(n){
+    setTimeout(()=>{
+      if(!wanted.has(n)){pending.delete(n);return}
+      if(pending.has(n))receive(n,chunk(n*200,n===34?length:n*200+200))
+    },0)
+  }
+  function fallback(event){
+    event?.preventDefault?.()
+    worker?.terminate();worker=null
+    for(const n of pending)local(n)
+  }
+  try{
+    worker=new Worker(new URL('./chunks.js',import.meta.url),{type:'module'})
+    worker.onerror=worker.onmessageerror=fallback
+    worker.onmessage=({data})=>receive(data.n,data.attributes)
+  }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
   function update(s,far){
@@ -253,12 +288,14 @@ export async function landscape(scene,worker,software){
     last=key;wanted=new Set()
     for(let i=-1;i<=far;i++){
       const n=(base+i+35)%35;wanted.add(n)
-      if(!chunks.has(n)&&!pending.has(n)){pending.add(n);worker.postMessage(n)}
+      if(!chunks.has(n)&&!pending.has(n)){pending.add(n);if(worker)worker.postMessage(n);else local(n)}
     }
     for(const [n,obj] of chunks)if(!wanted.has(n)){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
-  update(0,3);await initial
+  update(pitStart,3)
+  const timeout=setTimeout(fallback,4500)
+  await initial;clearTimeout(timeout)
   return update
 }

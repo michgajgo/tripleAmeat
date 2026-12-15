@@ -14,13 +14,13 @@
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" as="image" href="/pit.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="/road.webp">
   <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-800-normal.woff2" crossorigin>
   <link rel="stylesheet" href="/race.css">
 </head>
 <body>
   <main id="menu" aria-label="피트박스">
-    <div id="garage" aria-hidden="true"><div id="carFinish"></div></div>
+    <div id="garage"><span id="prepare" role="status">피트박스 준비 중…</span><canvas id="world" aria-label="피트박스에 정차한 포뮬러 차량"></canvas></div>
     <header>
       <div class="venue"><div class="brand" translate="no"><img src="/icon.svg" alt="" width="80" height="60"><span>TRIPLE A</span></div><div class="circuit"><span class="flag" aria-label="벨기에"></span>Spa-Francorchamps</div></div>
       <nav aria-label="게임 설정">
@@ -36,7 +36,6 @@
     </section>
   </main>
   <section id="race" hidden aria-label="서킷 주행">
-    <canvas id="world"></canvas>
     <div id="frame" hidden>
       <div id="wheel">
         <div id="dash"><div id="led"></div><b class="speed">0</b><span>km/h</span><b class="gear">N</b></div>
@@ -45,6 +44,7 @@
     <div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
       <span id="fps" hidden></span>
+      <button id="box" hidden aria-pressed="false">피트 요청</button>
       <button class="circle" id="raceSound" aria-label="주행음 켜기"><i data-lucide="volume-2"></i></button>
       <button class="circle" id="camera" aria-label="시점 변경"><i data-lucide="camera"></i></button>
     </div>

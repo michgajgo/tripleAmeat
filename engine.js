@@ -1,4 +1,4 @@
-// Continuous engine harmonics with a separate wind, road rumble and gear-cut envelope.
+// Engine harmonics, wind, road rumble and gear-cut envelope share a single audio context.
 let ctx,master,load,wind,road,filter,tones
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
