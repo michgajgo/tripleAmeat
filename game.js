@@ -128,8 +128,10 @@ export async function createGame(view,options,events){
         const steerBlend=ease((exitProgress-exitDistance)/12)
         camera.position.copy(at(behind.s,behind.x,2.25+shake))
           .lerp(pos(-distance,2.21+shake).addScaledVector(side,-c.yaw*1.35),steerBlend)
-        camera.lookAt(at(ahead.s,ahead.x,1.28)
-          .lerp(pos(7,1.13).addScaledVector(side,c.yaw*2.3),steerBlend))
+        // Look over the car, not directly at the lane around the corner,
+        // or the car can leave the frame while the camera is still in the bay.
+        const target=p.clone().lerp(at(ahead.s,ahead.x,.045),.18).addScaledVector(up,1.17)
+        camera.lookAt(target.lerp(pos(7,1.13).addScaledVector(side,c.yaw*2.3),steerBlend))
       }else{
         camera.position.copy(pos(-distance,2.21+shake)).addScaledVector(side,-c.yaw*1.35)
         camera.lookAt(pos(7,1.13).addScaledVector(side,c.yaw*2.3))
