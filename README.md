@@ -15,7 +15,7 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 - 조명 간격은 스파 52m, 모나코 32m, 야스 40m다. 밤이나 비가 오면 넓은 빛 풀이 겹치고 젖은 노면에 하늘·조명 반사와 웅덩이, 파문이 맺힌다. 자동·고화질에서는 원거리 조명과 주변 경관, 외부 시점의 차체와 후미등도 비친다. 성능 우선에서는 반사를 간소화한다.
 - 정지한 상태에서 제동(↓, S, LT)을 0.45초 이상 누르면 후진한다. 다시 가속하면 정차 후 전진 기어로 전환한다. 피트와 합류 중에는 후진하지 않는다. 랩은 순방향으로 한 바퀴를 완주한 후에만 추가된다.
 - E 또는 RB로 DRS를 조작한다. 타임 트라이얼이므로 앞차와의 간격 조건은 없다. 지정 구간에서 가속 중 사용 가능하며 가속 해제·제동·구간 이탈에 자동으로 닫힌다.
-- 2ms 고정 간격 차량 계산과 디스플레이에 맞춘 렌더링을 분리한다. 프레임마다 누적된 시간만큼 물리를 계산한다. 기기별 실제 FPS는 설정에서 확인할 수 있다. 120fps를 보장하지 않는다.
+- 2ms 고정 간격 차량 계산과 디스플레이에 맞춘 렌더링을 분리한다. 자동 품질은 지원하는 기기에서 120 FPS를 우선하고, 여유가 없으면 60 FPS를 목표로 조절한다. 실제 주행 FPS는 설정에서 표시할 수 있으며 상한은 240 FPS다.
 - 추천 경로는 서킷 폭 안에서 여러 거리 단위로 곡률 변화를 줄여 근사한다. 접지력과 코너별 속도, 제동 거리에 따라 가속은 초록, 감속 준비는 노랑, 제동은 빨간 화살표로 표시한다.
 - 추천선은 표시 전용이다. 조향은 운전자가 직접 하고, 코너 전 감속만 자동으로 한다. 일시 정지 > 설정에서 추천선을 끌 수 있다. 가속을 유지하면 긴 직선에서 DRS 없이 약 시속 350km에 도달한다.
 - 속도계 위 미니맵은 진행 방향에 맞춰 주변 코스와 계측선을 보여 준다. 터치 페달과 조향을 동시에 누르거나 한쪽 버튼에서 다른 쪽으로 밀어 전환할 수 있다. 서킷은 편측 0.6m 넓혔고 피트·연석·배리어도 같은 폭을 따른다.
@@ -34,6 +34,5 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 - [OpenF1](https://openf1.org/) 2025년 스파 예선 [세션 9935](https://api.openf1.org/v1/laps?session_key=9935&driver_number=4), 16랩 [위치](https://api.openf1.org/v1/location?session_key=9935&driver_number=4)와 [속도](https://api.openf1.org/v1/car_data?session_key=9935&driver_number=4). 좌표 정렬 후 코스에 투영한 고도와 속도의 평활화 근사값을 사용한다. 실제 차량과 같은 기록을 보장하지 않는다.
 - [모나코 좌표 · Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) — 투영·출발점 이동. [MIT](public/circuit-license.txt). 2025 FIA 모나코 서킷 지도 기준 3.337km, 마지막 코너 18m 뒤 DRS. 고도, 건물과 항구 등은 직접 근사했다.
 - [Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/be-1925.geojson) — 벨기에 좌표를 미터 단위로 투영하고 보간. [MIT](public/circuit-license.txt).
-- [Poly Haven](https://polyhaven.com/) CC0: aerial_asphalt_01, grass_ground, gravelly_sand, fir_tree_01의 가지 텍스처, autumn_road, kloofendal_48d_partly_cloudy_puresky. 숲은 가지를 절차적으로 배열하여 제작했다.
-- [Poly Haven](https://polyhaven.com/) CC0 추가 자료: derelict_airfield_02, simons_town_harbour, small_harbour_morning 파노라마를 스파, 모나코, 야스 마리나 분위기에 맞게 각각 사용했다. 실제 서킷 현장 사진은 아니다. asphalt_track 표면 방향·거칠기, asphalt_pit_lane, concrete_wall_004를 노면과 건물용으로 가공했다.
+- [Poly Haven](https://polyhaven.com/) CC0: aerial_asphalt_01, grass_ground, gravelly_sand, fir_tree_01의 가지 텍스처. 숲은 가지를 절차적으로 배열하여 제작했다. asphalt_track 표면 방향·거칠기, asphalt_pit_lane, concrete_wall_004를 노면과 건물용으로 가공했다. 세 코스의 하늘과 환경광은 사진 없이 그린다.
 - 비공식 독립 게임이다. 피트박스와 차량은 주행 장면과 이어진 자체 제작 3D 모델이고, 서킷의 광고는 게임용으로 디자인한 가상 광고다.

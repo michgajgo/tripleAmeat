@@ -330,7 +330,7 @@ function settings(){
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       ${flip('mini','미니맵',options.mini)}
       ${flip('meter','프레임 수 표시',options.meter)}
-      <p class="hint">자동 품질은 프레임이 떨어지면 해상도를 스스로 조절해요.</p>
+      <p class="hint">자동 품질은 120 FPS를 우선하고, 어려우면 60 FPS를 목표로 해상도와 세부 표현을 조절해요. 실제 주행 프레임은 기기와 화면 주사율에 따라 최대 240 FPS예요.</p>
     </section>
     <section class="prefGroup">
       <h3>멀티플레이</h3>

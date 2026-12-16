@@ -1,10 +1,9 @@
 import * as T from 'three'
 
 const skyVert=`varying vec3 vDir;
-void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
+void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
-const skyFrag=`uniform sampler2D sky;
-uniform vec3 sunDir,sunColor,fogColor;
+const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
 uniform float daylight,dusk,cloud,rain,night,uTime,uWind,uDetail;
 varying vec3 vDir;
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -22,14 +21,10 @@ float fbmLow(vec2 p){return (noise2(p)+.5*noise2(mat2(.8,.6,-.6,.8)*p*2.03+vec2(
 void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
-  // Keep only the distant shoreline or tree line below the horizon, never
-  // the photographed foreground. The track's own terrain fills that space.
-  vec2 uv=vec2(atan(dir.z,dir.x)*.15915494+.5,asin(max(-.025,h))*.31830989+.5);
-  vec3 day=pow(max(texture2D(sky,uv).rgb,0.),vec3(.4545));
-  day=mix(day,min(day,vec3(.91,.94,.98)),smoothstep(.13,.3,h));
-  float gray=dot(day,vec3(.3,.59,.11));
-  day=mix(day,gray*vec3(.80,.86,.94)+.04,clamp(cloud*.8+rain*.2,0.,1.));
-  day=mix(day,vec3(.30,.35,.42)+.10*max(0.,h),rain*.35);
+  float altitude=smoothstep(-.04,.84,h);
+  vec3 day=mix(fogColor,vec3(.26,.55,.85),altitude);
+  vec3 overcast=mix(fogColor,vec3(.41,.48,.58),altitude);
+  day=mix(day,overcast,clamp(cloud*.84+rain*.25,0.,1.));
   vec3 nightCol=mix(vec3(.06,.085,.14),vec3(.022,.034,.064),clamp(h*1.6,0.,1.));
   float star=step(.9985,hash21(floor(dir.xz*210.)+floor(dir.y*210.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
   nightCol+=star*vec3(.85,.9,1.);
@@ -236,14 +231,38 @@ function makeGlass(){
 }
 
 // Sky dome, rain and visor droplets use the same condition values as the terrain shader and lights.
-export function makeAtmosphere(scene,skyTexture){
-  const skyMat=new T.ShaderMaterial({side:T.BackSide,depthTest:false,depthWrite:false,fog:false,
-    uniforms:{sky:{value:skyTexture},sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
+// Small, generated studio-like sky for car paint and metal. The visible sky
+// is animated separately; this map never contains photographed scenery.
+function skyLighting(){
+  const w=64,h=32,bytes=new Uint8Array(w*h*4)
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const az=((x+.5)/w-.5)*Math.PI*2,el=((y+.5)/h-.5)*Math.PI
+    const up=Math.sin(el),side=Math.cos(el)*Math.cos(az+.8)
+    const sky=Math.max(0,up),base=.11+.34*Math.max(0,1-Math.abs(up-.1)*2)
+    const softbox=Math.max(0,side*.72+up*.69)**18*.43
+    const i=(y*w+x)*4
+    bytes[i]=255*Math.min(1,base+sky*.13+softbox)
+    bytes[i+1]=255*Math.min(1,base+sky*.23+softbox)
+    bytes[i+2]=255*Math.min(1,base+sky*.4+softbox)
+    bytes[i+3]=255
+  }
+  const map=new T.DataTexture(bytes,w,h)
+  map.mapping=T.EquirectangularReflectionMapping
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
+
+export function makeAtmosphere(scene){
+  scene.environment=skyLighting()
+  const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+    uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
       fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
       uTime:{value:0},uWind:{value:.3},uDetail:{value:1}},
     vertexShader:skyVert,fragmentShader:skyFrag})
-  const sky=new T.Mesh(new T.SphereGeometry(1,48,24),skyMat)
-  sky.scale.setScalar(320);sky.renderOrder=-1000;sky.frustumCulled=false;scene.add(sky)
+  const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
+  // Draw at far depth after opaque scenery, so hidden sky pixels cost no cloud shading.
+  sky.scale.setScalar(320);sky.renderOrder=10000;sky.frustumCulled=false;scene.add(sky)
 
   const rainLayers=[
     makeRainLayer(scene,1500,{box:36,width:.021,len:.9,near:false,alpha:.62},1337),
@@ -252,7 +271,7 @@ export function makeAtmosphere(scene,skyTexture){
   const glass=makeGlass()
   const tint=new T.Vector3()
   let elapsed=0,glassAmount=1
-  function update(env,cameraPosition,dt,visible=true,detail=1,visor=1,cover=0){
+  function update(env,cameraPosition,dt,visible=true,detail=1,visor=1,cover=0,reduced=false){
     elapsed+=dt
     const u=skyMat.uniforms
     u.uDetail.value=detail
@@ -260,7 +279,7 @@ export function makeAtmosphere(scene,skyTexture){
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
-    u.uTime.value=elapsed;u.uWind.value=env.wind
+    u.uTime.value=reduced?0:elapsed;u.uWind.value=env.wind
     sky.position.copy(cameraPosition);sky.visible=visible
     const day=Math.max(0,Math.min(1,env.day))
     tint.set(.5+.38*day+env.lamp*.1,.6+.33*day+env.lamp*.07,.74+.25*day+env.lamp*.03)
