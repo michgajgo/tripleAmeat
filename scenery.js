@@ -1,7 +1,6 @@
 import {circuit,monaco,yas} from './circuit.js'
 import {waterField} from './water.js'
 import * as T from 'three'
-import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
@@ -110,21 +109,20 @@ const frag=`
 #include <common>
 #include <packing>
 #include <shadowmap_pars_fragment>
-uniform sampler2D asphalt,grass,sand,trees,labels,media,sky,aggregate,concrete,pitSurface;
+uniform sampler2D asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
 ${waterField}
-// The nearby glass uses the course panorama, with slightly misaligned panes.
+// The nearby glass picks up the sky gradient, with slightly misaligned panes.
 // Derivatives give the face normal without another vertex stream for the city.
 vec3 glazing(vec3 ray,float seed){
   vec3 n=normalize(cross(dFdx(world),dFdy(world)));
   vec3 d=reflect(ray,n);
-  vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,.518+d.y*.19+.009*(seed-.5));
-  vec3 reflected=texture2D(sky,uv,1.).rgb;
-  return reflected*vec3(.67,.81,.94)*skyTint*lightLevel*(.65+.36*seed);
+  float height=smoothstep(-.45,.72,d.y+.08*(seed-.5));
+  return mix(fogColor*.44,vec3(.12,.27,.49),height)*skyTint*lightLevel*(.65+.36*seed);
 }
 float ripples(vec2 p,float t){
   float total=0.;
@@ -854,19 +852,16 @@ async function asset(loader,url,fallback){
 }
 export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   const loader=new T.TextureLoader()
-  const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0],[155,193,232,255]]
+  const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0]]
   const base=import.meta.env.BASE_URL
-  const [road,grass,sand,trees,sky,reflections,aggregate,concrete,pitSurface]=await Promise.all([
-    ...['road','grass','sand','forest',`horizon-${circuit}`].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),
-    asset(new HDRLoader(),base+'road-light.hdr'),asset(loader,base+'aggregate.webp',[128,128,196,255]),
+  const [road,grass,sand,trees,aggregate,concrete,pitSurface]=await Promise.all([
+    ...['road','grass','sand','forest'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),
+    asset(loader,base+'aggregate.webp',[128,128,196,255]),
     asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255])
   ])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(8,maxAniso)}
   for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(2,maxAniso)}
-  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;sky.wrapS=T.RepeatWrapping
-  if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
-  scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
@@ -1005,7 +1000,6 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     bu.uLamp.value=env.lamp;bu.uRain.value=env.rain
     beams.visible=env.lamp>.015
   }
-  update.sky=sky
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)
   await initial;clearTimeout(timeout)
