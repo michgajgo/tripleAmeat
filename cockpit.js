@@ -153,16 +153,17 @@ function finishes(){
 function tub(group,m){
   const {add,skin,block,tube,finish}=assembly(group)
   const {carbon,dashMat,visor,halo,livery,shell}=m
-  // Halo geometry: the overhead hoop dips toward the centre pillar and sweeps
-  // up toward both sides, leaving the tall opening seen in the reference view.
-  const Y_H=x=>1.046+.115*(1-Math.exp(-Math.pow(Math.abs(x)/.32,1.32)))-.042*Math.max(0,Math.abs(x)-.62)
+  // Lift the canopy and flatten its dip so the exit of a corner is visible
+  // without changing the eye line, wheel or dashboard framing.
+  const crownLift=.196
+  const Y_H=x=>1.046+crownLift+.082*(1-Math.exp(-Math.pow(Math.abs(x)/.32,1.32)))-.042*Math.max(0,Math.abs(x)-.62)
   const Z_H=x=>-.82+.38*Math.pow(Math.min(Math.abs(x),1.05),1.65)+.32*Math.max(0,Math.abs(x)-1.05)
   const arch=[]
   for(let i=-14;i<=14;i++){
     const x=i/14*1.8
     arch.push([x,Y_H(x),Z_H(x)])
   }
-  tube(halo,arch,.028,52,18)
+  tube(halo,arch,.023,52,18)
   // Matte black canopy underside fills the top of the view above the halo.
   group.add(new T.Mesh(grid(84,9,(u,v)=>{
     const x=-1.8+3.6*u,zf=Z_H(x)+.008,yf=Y_H(x),yb=yf+2.25,zb=zf+.075
@@ -179,10 +180,10 @@ function tub(group,m){
     [0,1.001,-.69,.021,.024],
     [0,1.027,-.748,.067,.034],
     [0,1.061,-.805,.146,.045],
-  ],36,true)
-  block(halo,[0,1.065,-.705],.052,.069,.023,.011)
-  block(shell,[0,1.065,-.692],.038,.05,.007,.009)
-  block(m.rim,[0,1.066,-.686],.01,.01,.006,.003)
+  ].map(([x,y,z,w,d])=>[x,y+crownLift*clamp((y-.85)/.211,0,1),z,w,d]),36,true)
+  block(halo,[0,1.065+crownLift,-.705],.046,.057,.023,.011)
+  block(shell,[0,1.065+crownLift,-.692],.034,.04,.007,.009)
+  block(m.rim,[0,1.066+crownLift,-.686],.009,.009,.006,.003)
   // The white rim and the inner lining share an edge, even at full lock.
   const edge=x=>.795-.46*x*x-.038*(1-Math.exp(-x*x*17))
   const back=x=>-.556+.48*x*x
