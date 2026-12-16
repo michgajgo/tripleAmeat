@@ -23,7 +23,7 @@ document.addEventListener('touchmove',e=>{
 },capture)
 document.addEventListener('touchcancel',e=>{for(const t of e.changedTouches)taps.delete(t.identifier)},capture)
 document.addEventListener('touchend',e=>{
-  const t=e.changedTouches.[0],nw=performance.now(
+  const t=e.changedTouches[0],now=performance.now()
   const tap=taps.get(t.identifier)
   for(const point of e.changedTouches)taps.delete(point.identifier)
   const rapid=last&&now-last.time<380&&Math.hypot(t.clientX-last.x,t.clientY-last.y)<52
