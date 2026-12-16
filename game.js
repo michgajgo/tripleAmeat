@@ -4,6 +4,7 @@ import {at,clamp,heading,wrap,pitStart,timingLine} from './track.js'
 import {makeCar} from './race-car.js'
 import {makeCockpit} from './cockpit.js'
 import {makeGuidance} from './guidance.js'
+import {makeSmoke} from './effects.js'
 import {advance,step,newCar,toggleDRS,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
@@ -12,7 +13,8 @@ import {createConditions} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
 
 export async function createGame(view,options,events){
-  const renderer=new T.WebGLRenderer({antialias:options.quality!=='low',powerPreference:'high-performance',canvas:view.canvas})
+  const coarse=matchMedia('(pointer:coarse)').matches
+  const renderer=new T.WebGLRenderer({antialias:options.quality==='high'||(options.quality==='auto'&&!coarse&&(devicePixelRatio||1)<1.5),powerPreference:'high-performance',canvas:view.canvas})
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
   const software=debug&&/SwiftShader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -21,8 +23,9 @@ export async function createGame(view,options,events){
   const hemi=new T.HemisphereLight(0xe0ecff,0x695e5a,.98)
   scene.add(hemi,sun,sun.target)
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
   sun.castShadow=true
-  const mapSize=software||matchMedia('(pointer:coarse)').matches&&options.quality!=='high'?1024:2048
+  const mapSize=software?512:options.quality==='high'?2048:coarse?1024:1536
   sun.shadow.mapSize.set(mapSize,mapSize)
   Object.assign(sun.shadow.camera,{near:1,far:150})
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
@@ -34,15 +37,20 @@ export async function createGame(view,options,events){
   const guide=makeGuidance(scene)
   const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
+  const smoke=makeSmoke(scene,software||options.quality==='low'?44:88)
+  const shadowEvery=options.quality==='high'&&!software?1:2
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
-  const minimap=view.root.querySelector('#minimap')
+  const minimap=view.root.querySelector('#minimap'),wheelEl=view.root.querySelector('#wheelSteer')
   const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
   drs.onclick=()=>{if(running)toggleDRS(c)}
   clockEl.onclick=()=>{conditions.randomizeTime();if(running)draw(0)}
   weatherEl.onclick=()=>{conditions.randomizeWeather();if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
   let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
+  let resFail=Infinity,lastDrop=0,shadowTick=0,smokeAcc=0,lastWheelTurn=NaN
+  const headPos=new T.Vector3(),headDir=new T.Vector3(0,-.08,-1)
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
+  const recenterTilt=()=>touches.recenterTilt?.()
   const changes=[]
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
   const reset=()=>{keys.clear();touches.clear();changes.length=0}
@@ -50,7 +58,8 @@ export async function createGame(view,options,events){
     minimap.toggleAttribute('hidden',!options.mini)
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
     if(!w||!h)return
-    const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(devicePixelRatio,1.65)*res:options.quality==='high'?Math.min(Math.max(devicePixelRatio,1.35),2):.79
+    const dpr=devicePixelRatio||1
+    const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(dpr,2)*res:options.quality==='high'?Math.min(Math.max(dpr,1.5),2.25):.95
     dirty=true
     renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
     camera.aspect=w/h;camera.far=options.quality==='low'?425:775;camera.updateProjectionMatrix()
@@ -72,7 +81,9 @@ export async function createGame(view,options,events){
   function readInput(target){
     function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
     const axis=gamepad?.axes[0]??0
-    target.steer=pressed('right')-pressed('left')||(Math.abs(axis)>.1?axis:0)
+    const btnSteer=pressed('right')-pressed('left')
+    const analog=options.control==='wheel'?touches.steer():options.control==='tilt'?touches.tilt():0
+    target.steer=clamp(btnSteer+analog,-1,1)||(Math.abs(axis)>.1?axis:0)
     target.gas=Math.max(pressed('gas'),gamepad?.buttons[7]?.value||0,gamepad?.buttons[0]?.value||0)
     target.brake=Math.max(pressed('brake'),gamepad?.buttons[6]?.value||0,gamepad?.buttons[1]?.value||0)
     if(awaitPedals){
@@ -135,7 +146,7 @@ export async function createGame(view,options,events){
   let mapS=-1,mapYaw=0,lastEnv=''
   function updateMap(s,x){
     const yaw=Math.atan2(direction.z,direction.x)
-    if(Math.abs(mapS-s)<.22&&Math.abs(mapYaw-yaw)<.005)return
+    if(Math.abs(mapS-s)<.5&&Math.abs(mapYaw-yaw)<.008)return
     mapS=s;mapYaw=yaw
     const center=at(s),dx=Math.cos(yaw),dz=Math.sin(yaw)
     const project=pt=>{
@@ -143,7 +154,7 @@ export async function createGame(view,options,events){
       return `${((b*dx-a*dz)*.405).toFixed(1)},${(-(a*dx+b*dz)*.405).toFixed(1)}`
     }
     let path='M'
-    for(let d=-115;d<442;d+=6)path+=project(at(s+d))+' '
+    for(let d=-115;d<442;d+=8)path+=project(at(s+d))+' '
     view.route.setAttribute('d',path)
     const distance=wrap(timingLine-s+115)-115
     view.line.setAttribute('d',distance<442?`M${project(at(timingLine,-37))} L${project(at(timingLine,37))}`:'')
@@ -151,9 +162,11 @@ export async function createGame(view,options,events){
   }
   function draw(delta=0){
     env=conditions.advance(delta)
-    chunks.setConditions(env,delta)
     if(minimap.hidden===options.mini)minimap.hidden=!options.mini
-    const s=c.s,x=c.x,v=Math.abs(c.speed),follow=preview||options.camera==='chase'
+    const viewMode=preview?'chase':options.camera
+    const inside=!preview&&viewMode==='cockpit'
+    const follow=preview||!inside
+    const s=c.s,x=c.x,v=Math.abs(c.speed)
     const motion=reduced?0:Math.min(1,v/22)
     const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
     const shake=road*(.0005+v*.000018+c.skid*.003+(c.kerb?.008:c.rough?.005:0))+(reduced?0:c.impact*.039*Math.sin(c.impact*82))
@@ -181,49 +194,76 @@ export async function createGame(view,options,events){
     sun.position.copy(sun.target.position).add(lightVector)
     // Two low-pass stages on a unit boom. Looking along the car's actual
     // heading rather than a point down the circuit prevents hairpin snaps.
-    const mode=preview?null:options.camera
-    const settle=mode!==null&&mode===drivingView
+    const smoothMode=preview?null:options.camera
+    const settle=smoothMode!==null&&smoothMode===drivingView
     const dt=Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(follow?.099:.047)):1
     const lean=reduced?0:clamp(c.load*.022,-.026,.026)
     aim.copy(front)
     lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
     roll+=(lean-roll)*amount;zoom+=(v*.042-zoom)*amount
     const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-v*.042)>.002
-    drivingView=mode
+    drivingView=smoothMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
-    animateCar(c,delta,!follow,env)
-    if(!follow&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
-    if(cockpit)cockpit.mesh.visible=!follow
-    if(follow){
-      const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.16
-      if(preview){
-        const wide=camera.aspect>2.7
-        camera.position.copy(p).addScaledVector(front,-(c.service?4.5:4.08)).addScaledVector(side,c.service?-4.6:4.65)
-        camera.position.y=p.y+(wide?1.12:1.42)
-        focus.copy(p).addScaledVector(front,.03);focus.y+=wide?.56:.63
-        camera.lookAt(focus)
-      }else{
-        camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake*1.7+jolt)
-        camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
-        camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
-      }
-    }else{
+    animateCar(c,delta,inside,env)
+    if(inside&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
+    if(cockpit)cockpit.mesh.visible=inside
+    if(preview){
+      const wide=camera.aspect>2.7
+      camera.position.copy(p).addScaledVector(front,-(c.service?4.5:4.08)).addScaledVector(side,c.service?-4.6:4.65)
+      camera.position.y=p.y+(wide?1.12:1.42)
+      focus.copy(p).addScaledVector(front,.03);focus.y+=wide?.56:.63
+      camera.lookAt(focus)
+    }else if(inside){
       cockpit.animate(c,gear)
       camera.position.copy(p).addScaledVector(front,-.105+motion*c.brake*.008).addScaledVector(bank,.91+shake).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.44))
       const eyePitch=clamp((camera.aspect-1)*.132,-.075,.12)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
+    }else if(viewMode==='tcam'){
+      camera.position.copy(p).addScaledVector(front,-.02).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
+      camera.lookAt(focus.copy(p).addScaledVector(direction,22).addScaledVector(up,.78))
+      camera.rotateZ(roll*.3);camera.rotateX(jolt*.6+shake*.08)
+    }else if(viewMode==='hood'){
+      camera.position.copy(p).addScaledVector(front,.98).addScaledVector(up,.66+shake*.6+jolt*.5).addScaledVector(side,roll*.25)
+      camera.lookAt(focus.copy(p).addScaledVector(direction,22).addScaledVector(up,.42))
+      camera.rotateZ(roll*.4);camera.rotateX(jolt*.6+shake*.08)
+    }else{
+      const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.16
+      camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake*1.7+jolt)
+      camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
+      camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
     }
-    camera.fov=follow?47+zoom+Math.max(0,1.25-camera.aspect)*24:2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
+    else if(inside)camera.fov=2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
+    else if(viewMode==='tcam')camera.fov=58+zoom*.22+Math.max(0,1.25-camera.aspect)*20
+    else if(viewMode==='hood')camera.fov=64+zoom*.28+Math.max(0,1.25-camera.aspect)*20
+    else camera.fov=47+zoom+Math.max(0,1.25-camera.aspect)*24
     camera.updateProjectionMatrix()
     atmosphere.update(env,camera.position,delta,!preview,software||options.quality==='low'?0:1)
+    headPos.copy(p).addScaledVector(front,2.18).addScaledVector(up,.52)
+    headDir.copy(front);headDir.y-=.078;headDir.normalize()
+    chunks.setConditions(env,delta,headPos,headDir,clamp(env.lamp*1.15,0,1))
+    // Tyre smoke on hard manual braking or a locked slide.
+    const smokeLevel=inside||preview?0:Math.max(clamp((input.brake-.5)/.5,0,1)*clamp((v-22)/18,0,1),clamp((c.skid-.55)*1.8,0,1)*clamp((v-16)/16,0,1))
+    if(smokeLevel>.01&&running){
+      smokeAcc=Math.min(8,smokeAcc+smokeLevel*delta*58)
+      while(smokeAcc>=1){
+        smokeAcc-=1
+        const sideSign=Math.random()<.5?-1:1
+        smoke.spawn(p.x+side.x*sideSign*.79+front.x*1.58,p.y+.09+Math.random()*.09,p.z+side.z*sideSign*.79+front.z*1.58,
+          front.x*c.speed*.13+(Math.random()-.5)*1.2,.8+Math.random()*1.3,front.z*c.speed*.13+(Math.random()-.5)*1.2,
+          .68+Math.random()*.55,.32+Math.random()*.24)
+      }
+    }else smokeAcc=Math.min(smokeAcc,1)
+    smoke.update(delta,renderer.domElement.height,.34+.5*clamp(env.lightLevel,0,1))
     const envKey=`${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}`
     if(dirty||moving||v!==0||env.rain>.02||env.cloud>.01||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+      shadowTick=(shadowTick+1)%shadowEvery
+      if(!running||dirty||shadowTick===0)renderer.shadowMap.needsUpdate=true
       renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
     }
-    view.root.classList.toggle('cockpit',!follow)
+    view.root.classList.toggle('cockpit',inside)
     const speed=String(Math.round(Math.abs(v)*3.6))
     if(view.speed.textContent!==speed)view.speed.textContent=speed
     if(view.gear.textContent!==gear)view.gear.textContent=gear
@@ -243,6 +283,10 @@ export async function createGame(view,options,events){
     pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
     pitLimit.hidden=!c.limiter;drs.hidden=!c.eligible
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
+    if(wheelEl){
+      const turn=Math.round(c.steer*118*2)/2
+      if(turn!==lastWheelTurn){lastWheelTurn=turn;wheelEl.style.setProperty('--turn',turn+'deg')}
+    }
     if(!preview&&options.mini)updateMap(s,x)
   }
   function simulate(duration){
@@ -270,8 +314,8 @@ export async function createGame(view,options,events){
     if(period>=1.25){
       fps=Math.round(frames/period);view.fps.textContent=`${fps} FPS`;frames=0;period=0
       if(options.quality==='auto'){
-        const next=clamp(res+(fps<50?-.1:fps>=116?.04:0),software?.66:.81,1)
-        if(next!==res){res=next;resize()}
+        if(fps<49&&res>.66){resFail=res;res=Math.max(.66,res-.07);lastDrop=performance.now();resize()}
+        else if(fps>=58&&res<1&&res+.03<resFail&&performance.now()-lastDrop>7000){res=Math.min(1,res+.03);resize()}
       }
     }
     raf=requestAnimationFrame(tick)
@@ -282,11 +326,14 @@ export async function createGame(view,options,events){
       if(running)return
       preview=false
       if(!fresh&&tyre&&c.service){fitTyres(c,tyre,(performance.now()-serviceTime)/1000);acc=0;awaitPedals=true}
-      if(fresh){c=newCar();gridTime=0;drivingView=null;acc=0;res=software?.92:1;view.fps.textContent=''}
+      if(fresh){c=newCar();gridTime=0;drivingView=null;acc=0;res=software?.92:1;resFail=Infinity;lastDrop=0;view.fps.textContent=''}
+      recenterTilt()
       reset();readInput(input);resize();draw();previous=performance.now();running=true;period=0;frames=0;raf=requestAnimationFrame(tick)
     },
     stop(){running=false;cancelAnimationFrame(raf);reset();quiet()},
     blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
+    enableTilt(){return touches.enableTilt()},
+    recenterTilt,
     get running(){return running}
   }
 }
