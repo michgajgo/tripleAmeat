@@ -435,13 +435,13 @@ function openGarage(){
   game.garage();pitControls()
 }
 async function prepare(){
-  const overlay=$('#loading'),bars=$('#loadBars'),actions=$('#loadActions'),status=$('#prepare')
-  bars.hidden=false;actions.hidden=true;status.textContent='서킷 준비 중…'
+  const overlay=$('#loading'),actions=$('#loadActions'),status=$('#prepare')
+  overlay.setAttribute('data-loading','');actions.hidden=true;status.textContent='서킷 준비 중…'
   try{
     const {createGame}=await import('./game.js')
     game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,isGuest:()=>multi.role==='guest',sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
     const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
-    start();await game.firstFrame();loading=false;overlay.hidden=true
+    start();await game.firstFrame();loading=false;overlay.hidden=true;overlay.removeAttribute('data-loading')
     try{
       localStorage.setItem('triple-track',circuit)
       const url=new URL(location.href);url.searchParams.delete('circuit');history.replaceState(null,'',url)
@@ -450,7 +450,7 @@ async function prepare(){
     }catch{}
   }catch(error){
     console.error(error)
-    bars.hidden=true
+    overlay.removeAttribute('data-loading')
     $('#otherMap').textContent=(monaco||yas)?'스파로 돌아가기':'모나코 열기'
     $('#otherMap').onclick=()=>switchCourse((monaco||yas)?'spa':'monaco')
     status.textContent=/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'서킷을 열 수 없어요. 연결을 확인하고 다시 시도해 주세요.'

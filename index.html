@@ -78,9 +78,10 @@
       <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
     </div>
   </main>
-  <div id="loading">
-    <img src="/icon.svg" width="66" height="50" alt="">
-    <div id="loadBars" class="loadBars" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div id="loading" data-loading>
+    <svg class="loadMark" width="66" height="50" viewBox="0 0 80 60" fill="#ff2435" aria-hidden="true" focusable="false">
+      <path d="M0 55 27 5H41L14 55Z"/><path d="M21 55 48 5H62L35 55Z"/><path d="M42 55 69 5H80L57 55Z"/>
+    </svg>
     <span id="prepare" role="status">서킷 준비 중…</span>
     <div id="loadActions" class="loadActions" hidden><button type="button" id="otherMap">다른 맵 열기</button><button type="button" id="retry">다시 시도</button></div>
   </div>
