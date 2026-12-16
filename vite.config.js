@@ -4,7 +4,7 @@ export default {
     name: 'pages-share-links',
     transformIndexHtml(html) {
       return process.env.GITHUB_ACTIONS === 'true'
-        ? html.replaceAll('https://tripleameat.baze.cloud/', 'https://michgajgo.github.io/tripleAmeat/')
+        ? html.replaceAll('https://tripleameat-app.baze.cloud/', 'https://michgajgo.github.io/tripleAmeat/')
         : html
     }
   }],

@@ -283,18 +283,19 @@ function help(){
    <div><b>가속 · 제동</b><span>↑ ↓ &nbsp; / &nbsp; W S</span></div><div><b>좌우 조향</b><span>← → &nbsp; / &nbsp; A D</span></div>
    <div><b>후진</b><span>정차 후 ↓ 또는 S 길게</span></div>
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
-   <p>미디엄 타이어를 장착한 상태에서 가속하면 출발해요. 코너에 빠르게 접근하면 차가 조금 미리 감속해요. 방향은 직접 조작하고, 필요하면 브레이크를 더 밟으세요.</p>
+   <p>미디엄 타이어로 출발해요. 코너에 빠르게 접근하면 차가 조금 미리 감속해요. 방향은 직접 조작하고, 필요하면 브레이크를 더 밟으세요.</p>
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
-   <p>빨간불이 1초에 한 칸씩 켜져요. 가속을 미리 누르고 있으면 5초 뒤 초록불과 함께 출발해요. 초록불은 5초 동안 보여요.</p>
+   <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
    <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 노면이 젖기 시작하면 인터미디어트, 물이 많이 고이면 웨트 타이어가 유리해요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 왼쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>타이어를 교체하려면 마지막 코너를 지나 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
-   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${yas?'5번과 7번':monaco?'19번':'4번과 19번'} 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
+   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${yas?'5번과 7번':monaco?'19번':'4번과 19번'} 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>왼쪽 화살표로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
-       <p>비가 오면 노면이 젖어 하늘과 조명이 반사되고 물보라와 파문이 생겨요. 밤이나 비가 오면 서킷의 조명등과 차량 뒤의 빨간 불빛이 켜지고, 뒤 불빛은 밝은 번짐과 함께 크게 보여요. 차량 앞쪽에는 전조등이 없어요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
+   <p>젖은 노면에서 속도를 높이거나 웅덩이를 지나면 타이어의 물보라가 더 크게 일어요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
+   ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
    <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
@@ -434,12 +435,13 @@ function openGarage(){
   game.garage();pitControls()
 }
 async function prepare(){
-  $('#retry').hidden=true;$('#prepare').textContent='서킷 준비 중…'
+  const overlay=$('#loading'),bars=$('#loadBars'),actions=$('#loadActions'),status=$('#prepare')
+  bars.hidden=false;actions.hidden=true;status.textContent='서킷 준비 중…'
   try{
     const {createGame}=await import('./game.js')
     game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,isGuest:()=>multi.role==='guest',sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
     const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
-    start();await game.firstFrame();loading=false;$('#loading').hidden=true
+    start();await game.firstFrame();loading=false;overlay.hidden=true
     try{
       localStorage.setItem('triple-track',circuit)
       const url=new URL(location.href);url.searchParams.delete('circuit');history.replaceState(null,'',url)
@@ -448,10 +450,11 @@ async function prepare(){
     }catch{}
   }catch(error){
     console.error(error)
-    $('#otherMap').hidden=false;$('#otherMap').textContent=(monaco||yas)?'스파로 돌아가기':'모나코 열기'
+    bars.hidden=true
+    $('#otherMap').textContent=(monaco||yas)?'스파로 돌아가기':'모나코 열기'
     $('#otherMap').onclick=()=>switchCourse((monaco||yas)?'spa':'monaco')
-    $('#prepare').textContent=/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'서킷을 열 수 없어요. 연결을 확인하고 다시 시도해 주세요.'
-    $('#retry').hidden=false
+    status.textContent=/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'서킷을 열 수 없어요. 연결을 확인하고 다시 시도해 주세요.'
+    actions.hidden=false
   }
 }
 // A failed dynamic module import may be cached for the lifetime of the page.

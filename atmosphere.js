@@ -252,7 +252,7 @@ export function makeAtmosphere(scene,skyTexture){
   const glass=makeGlass()
   const tint=new T.Vector3()
   let elapsed=0,glassAmount=1
-  function update(env,cameraPosition,dt,visible=true,detail=1,visor=1){
+  function update(env,cameraPosition,dt,visible=true,detail=1,visor=1,cover=0){
     elapsed+=dt
     const u=skyMat.uniforms
     u.uDetail.value=detail
@@ -264,14 +264,14 @@ export function makeAtmosphere(scene,skyTexture){
     sky.position.copy(cameraPosition);sky.visible=visible
     const day=Math.max(0,Math.min(1,env.day))
     tint.set(.5+.38*day+env.lamp*.1,.6+.33*day+env.lamp*.07,.74+.25*day+env.lamp*.03)
-    const show=visible&&env.rain>.02
+    const rainfall=env.rain*(1-cover),show=visible&&rainfall>.02
     for(const layer of rainLayers){
       const r=layer.mat.uniforms
-      r.uTime.value=elapsed;r.uRain.value=env.rain;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
+      r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
     if(visor!==glassAmount)glassAmount=visor
-    glass?.update(env,dt,show,glassAmount)
+    glass?.update(env,dt,show,glassAmount*(1-cover))
   }
   const clear=()=>glass?.clear()
   return {update,sky,rain:rainLayers[0].mesh,clear}

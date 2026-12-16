@@ -9,8 +9,8 @@
   <meta property="og:title" content="TRIPLE A — 스파 · 모나코 · 야스 마리나 타임 트라이얼">
   <meta property="og:description" content="스파의 숲과 모나코의 항구, 아부다비 야스 마리나를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://tripleameat.baze.cloud/">
-  <meta property="og:image" content="https://tripleameat.baze.cloud/og.jpg">
+  <meta property="og:url" content="https://tripleameat-app.baze.cloud/">
+  <meta property="og:image" content="https://tripleameat-app.baze.cloud/og.jpg">
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -78,7 +78,12 @@
       <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
     </div>
   </main>
-  <div id="loading" role="status"><img src="/icon.svg" width="66" height="50" alt=""><span id="prepare">서킷 준비 중…</span><button id="otherMap" hidden>다른 맵 열기</button><button id="retry" hidden>다시 시도</button></div>
+  <div id="loading">
+    <img src="/icon.svg" width="66" height="50" alt="">
+    <div id="loadBars" class="loadBars" aria-hidden="true"><span></span><span></span><span></span></div>
+    <span id="prepare" role="status">서킷 준비 중…</span>
+    <div id="loadActions" class="loadActions" hidden><button type="button" id="otherMap">다른 맵 열기</button><button type="button" id="retry">다시 시도</button></div>
+  </div>
   <dialog id="panel"></dialog>
   <script type="module" src="/main.js"></script>
 </body>

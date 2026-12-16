@@ -15,12 +15,19 @@ function refreshTyres(c){
 export function newCar(){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
     service:false,boxServed:false,fitted:1,release:true,launch:true,
-    shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,axis:0,slip:0,
+    shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
-    wet:0,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
+    wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   refreshTyres(c);return c
 }
-export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
+// Lock at the weather change, before the first drops have faded in. Keep
+// the lock during the outgoing rain, but don't wait for the whole track to dry.
+export function updateSurface(c,env){
+  c.wet=env.wet
+  c.raining=env.weather==='rain'||env.weather==='storm'||env.rain>.02
+  if(c.raining){c.drs=false;c.eligible=false}
+}
+export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
 export function changeTyres(c,tyre){
   if(!tyres.includes(tyre))return false
   c.tyre=tyre;c.fitted=c.lap;refreshTyres(c)
@@ -123,11 +130,17 @@ function suspension(c,v){
 function powertrain(c,input,i,v,off,pulse){
   const reverse=c.gear<0,direction=reverse?-1:1
   const throttle=reverse?input.brake:input.gas,brake=reverse?input.gas:input.brake
+  // A fast rise in pedal pressure briefly locks the fronts. Assisted corner
+  // braking and smoothly fed-in pedal pressure don't trigger this puff.
+  const spike=clamp((brake-c.manualBrake-.24)*2,0,1)*clamp((brake-.57)/.36,0,1)
+  const smoke=reverse||off||c.pit?0:spike*clamp((v-12)/17,0,1)*Math.max(0,1-3*c.wet)
+  c.manualBrake=approach(c.manualBrake,brake,brake>c.manualBrake?.017:.04)
+  c.lockSmoke=Math.max(smoke,c.lockSmoke-.0085)
   const auto=!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
-  c.eligible=!reverse&&!c.pit&&inZone(c.s)&&!c.braking&&!brake&&throttle>.05&&v>8&&!off
+  c.eligible=!c.raining&&!reverse&&!c.pit&&inZone(c.s)&&!c.braking&&!brake&&throttle>.05&&v>8&&!off
   if(!c.eligible)c.drs=false
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
