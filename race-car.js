@@ -307,7 +307,6 @@ export function makeCar(){
     return sp
   })
   // Mirror the body, rims and lamps, but not the contact decal or cockpit.
-  root.traverse(o=>o.layers.enable(1))
   const shadow=new T.Mesh(new T.PlaneGeometry(3.55,6.6),new T.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 tc; void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec2 tc;
