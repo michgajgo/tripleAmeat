@@ -191,6 +191,7 @@ export function makeCar(){
     box(carbon,.88*side,.148,.26,.035,.064,1.86)
     tube(bright,[side*.88,.18,-.68],[side*.88,.18,.96],.006)
     for(let i=0;i<6;i++)box(carbon,.537*side,.571-i*.011,.32+i*.043,.19+i*.003,.012,.028,.3)
+    for(let i=0;i<3;i++)box(carbon,.69*side,.17,.32+i*.26,.038,.062,.11)
     body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]],panels)
     add(new T.SphereGeometry(.2,32,16).scale(1.1,.45,.17),carbon,x,.522,-.615)
     tube(carbon,[x*.6,.59,-.58],[x*1.3,.687,-.62],.015);box(carbon,x*1.3,.71,-.61,.19,.074,.094)
@@ -202,9 +203,6 @@ export function makeCar(){
     box(carbon,.96*side,.205,-2.36,.034,.305,.66,-.12)
     box(paint,.977*side,.331,-2.39,.014,.043,.634,-.12)
     box(ivory,.979*side,.289,-2.39,.017,.016,.632,-.12)
-    box(carbon,.595*side,.727,2.045,.028,.37,.464,.11)
-    box(paint,.596*side,.918,2.093,.036,.073,.36,.09)
-    box(ivory,.609*side,.875,2.093,.01,.011,.36,.09)
     box(glow,.588*side,.765,2.297,.019,.165,.013)
     lampSpots.push({x:.588*side,y:.765,z:2.312,size:.46})
     for(let n=0;n<5;n++)box(carbon,.57*side,.6-n*.024,.01+n*.057,.345,.016,.055,.36)
@@ -262,6 +260,15 @@ export function makeCar(){
     const sprite=new T.Sprite(material);sprite.position.set(x,y,z);sprite.scale.setScalar(size);sprite.renderOrder=6;car.add(sprite)
     return {material,sprite,size}
   })
+  const headCanvas=document.createElement('canvas');headCanvas.width=headCanvas.height=64
+  const hg=headCanvas.getContext('2d'),hgrad=hg.createRadialGradient(32,32,0,32,32,32)
+  hgrad.addColorStop(0,'rgba(255,255,255,1)');hgrad.addColorStop(.35,'rgba(255,246,220,.72)');hgrad.addColorStop(1,'rgba(255,240,200,0)')
+  hg.fillStyle=hgrad;hg.fillRect(0,0,64,64)
+  const headTex=new T.CanvasTexture(headCanvas);headTex.colorSpace=T.SRGBColorSpace
+  const headMat=new T.SpriteMaterial({map:headTex,color:0xfff4dc,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
+  const headSprites=[-1,1].map(side=>{
+    const s=new T.Sprite(headMat);s.position.set(side*.44,.62,-2.38);s.scale.setScalar(.95);s.renderOrder=6;s.visible=false;car.add(s);return s
+  })
   const roadLight=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:haloTex,color:0xff241f,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}))
   roadLight.rotation.x=-Math.PI/2;roadLight.position.set(0,.055,3.15);roadLight.scale.set(3.8,5.6,1);roadLight.renderOrder=2;car.add(roadLight)
   const tailLamp=new T.PointLight(0xff1e26,0,9,2);tailLamp.position.set(0,.55,2.85);car.add(tailLamp)
@@ -286,6 +293,9 @@ export function makeCar(){
     roadLight.material.opacity=level*(braking?.62:.4)
     tailLamp.intensity=level*(braking?6.4:4.4)
     tailLamp.visible=!inside&&level>.02
+    const head=inside?0:clamp(env?.lamp??0,0,1)
+    headMat.opacity=head*.95
+    for(const s of headSprites)s.visible=head>.02
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))
     if(!delta)wing.rotation.x=angle
