@@ -35,8 +35,11 @@ export async function createGame(view,options,events){
   const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
+  const minimap=view.root.querySelector('#minimap')
   const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
   drs.onclick=()=>{if(running)toggleDRS(c)}
+  clockEl.onclick=()=>{conditions.randomizeTime();if(running)draw(0)}
+  weatherEl.onclick=()=>{conditions.randomizeWeather();if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
   let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
@@ -44,6 +47,7 @@ export async function createGame(view,options,events){
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
   const reset=()=>{keys.clear();touches.clear();changes.length=0}
   function resize(){
+    minimap.toggleAttribute('hidden',!options.mini)
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
     if(!w||!h)return
     const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(devicePixelRatio,1.65)*res:options.quality==='high'?Math.min(Math.max(devicePixelRatio,1.35),2):.79
@@ -51,7 +55,6 @@ export async function createGame(view,options,events){
     renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
     camera.aspect=w/h;camera.far=options.quality==='low'?425:775;camera.updateProjectionMatrix()
     view.fps.hidden=!options.meter
-    view.root.querySelector('#mini').toggleAttribute('hidden',!options.mini)
     renderer.shadowMap.enabled=preview||options.quality!=='low'
     const radius=preview?10:options.quality==='high'?38:25
     Object.assign(sun.shadow.camera,{left:-radius,right:radius,bottom:-radius,top:radius})
@@ -148,7 +151,8 @@ export async function createGame(view,options,events){
   }
   function draw(delta=0){
     env=conditions.advance(delta)
-    chunks.setConditions(env)
+    chunks.setConditions(env,delta)
+    if(minimap.hidden===options.mini)minimap.hidden=!options.mini
     const s=c.s,x=c.x,v=Math.abs(c.speed),follow=preview||options.camera==='chase'
     const motion=reduced?0:Math.min(1,v/22)
     const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
@@ -216,7 +220,7 @@ export async function createGame(view,options,events){
     camera.updateProjectionMatrix()
     atmosphere.update(env,camera.position,delta,!preview)
     const envKey=`${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}`
-    if(dirty||moving||v!==0||env.rain>.02||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+    if(dirty||moving||v!==0||env.rain>.02||env.cloud>.01||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
     }
     view.root.classList.toggle('cockpit',!follow)

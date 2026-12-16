@@ -48,13 +48,14 @@ const curvature=Float32Array.from(path,(p,i)=>{
   return 2*cross/(a.distanceTo(p)*p.distanceTo(b)*a.distanceTo(b))
 })
 
-export const lateralGrip=(speed,grip)=>(22+speed*speed*.006)*grip
+export const lateralGrip=(speed,grip)=>(36+speed*speed*.0062)*grip
 export function speedPlan(grip){
   const target=brakingProfile(grip)
   for(let i=0;i<length;i++){
     const k=Math.abs(curvature[i])
-    // Leave a share of tyre grip for steering corrections and trail braking.
-    const corner=Math.sqrt(19.2*grip/Math.max(.001,k-.00525*grip))
+    // Corner speed follows the reference lap: the automatic lift only trims the
+    // entry, it does not slow the car far below a real flying lap.
+    const corner=Math.sqrt(34*grip/Math.max(.001,k-.00525*grip))
     target[i]=Math.min(target[i],corner)
   }
   for(let j=length*2-1;j>=0;j--){

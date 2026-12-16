@@ -4,20 +4,30 @@ const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`
 
 const skyFrag=`uniform sampler2D sky;
-uniform vec3 sunDir,sunColor;
-uniform float daylight,dusk,cloud,rain,night;
+uniform vec3 sunDir,sunColor,fogColor;
+uniform float daylight,dusk,cloud,rain,night,uTime,uWind;
 varying vec3 vDir;
-float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise2(vec2 p){
+  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  float a=hash21(i),b=hash21(i+vec2(1.,0.)),c=hash21(i+vec2(0.,1.)),d=hash21(i+vec2(1.,1.));
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+float fbm(vec2 p){
+  float v=0.,a=.5;
+  for(int i=0;i<5;i++){v+=a*noise2(p);p=mat2(.8,.6,-.6,.8)*p*2.03+vec2(1.7,9.2);a*=.5;}
+  return v;
+}
 void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
   vec2 uv=vec2(atan(dir.z,dir.x)*.15915494+.5,asin(h)*.31830989+.5);
   vec3 day=pow(max(texture2D(sky,uv).rgb,0.),vec3(.4545));
   float gray=dot(day,vec3(.3,.59,.11));
-  day=mix(day,gray*vec3(.82,.87,.94)+.04,cloud*.8);
+  day=mix(day,gray*vec3(.80,.86,.94)+.04,clamp(cloud*.8+rain*.2,0.,1.));
   day=mix(day,vec3(.30,.35,.42)+.10*max(0.,h),rain*.35);
   vec3 nightCol=mix(vec3(.03,.045,.08),vec3(.008,.012,.03),clamp(h*1.6,0.,1.));
-  float star=step(.9985,hash(floor(dir*420.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
+  float star=step(.9985,hash21(floor(dir.xz*210.)+floor(dir.y*210.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
   nightCol+=star*vec3(.85,.9,1.);
   vec3 col=mix(nightCol,day,daylight);
   vec2 flatDir=normalize(vec2(dir.x,dir.z)+1e-5);
@@ -28,7 +38,26 @@ void main(){
   col+=vec3(.55,.18,.08)*dusk*horizon*.35*(1.-cloud*.6);
   float sd=max(dot(dir,sunDir),0.);
   float clear=1.-cloud*.93;
-  col+=sunColor*(pow(sd,1800.)*4.+pow(sd,60.)*.32)*clear*smoothstep(-.05,.06,sunDir.y);
+  col+=sunColor*(pow(sd,1800.)*4.+pow(sd,60.)*.32+pow(sd,8.)*.06)*clear*smoothstep(-.05,.06,sunDir.y);
+  // Two soft cloud layers drift with the wind on a sky plane above the camera.
+  if(dir.y>.004&&cloud>.01){
+    vec2 cp=dir.xz/max(dir.y+.17,.05);
+    vec2 drift=vec2(uTime*(.024+.052*uWind),uTime*.012*(1.+uWind));
+    float c1=fbm(cp*.52+drift);
+    float c2=fbm(cp*1.22-drift*.62+vec2(4.7,1.3));
+    float shape=c1*.85+c2*.42;
+    float cover=smoothstep(1.10-.60*cloud,1.42-.58*cloud,shape);
+    float mask=cover*smoothstep(.0,.11,dir.y);
+    vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
+    lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
+    vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
+    float sunSide=clamp(dot(normalize(vec3(cp*.35,1.)),sunDir)*.5+.55,0.,1.);
+    vec3 cloudCol=mix(shade,lit,sunSide*.85+shape*.2);
+    cloudCol=mix(vec3(.026,.038,.066),cloudCol,daylight);
+    cloudCol=mix(cloudCol,fogColor,rain*.35);
+    col=mix(col,cloudCol,mask*mix(.62,1.,cloud));
+  }
+  col=mix(col,fogColor,(1.-smoothstep(-.02,.10,dir.y))*.65);
   gl_FragColor=vec4(col,1.);
 }`
 
@@ -53,7 +82,8 @@ void main(){gl_FragColor=vec4(.72,.80,.92,vFade*.46);}`
 export function makeAtmosphere(scene,skyTexture){
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthTest:false,depthWrite:false,fog:false,
     uniforms:{sky:{value:skyTexture},sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
-      daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0}},
+      fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
+      uTime:{value:0},uWind:{value:.3}},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,48,24),skyMat)
   sky.scale.setScalar(320);sky.renderOrder=-1000;sky.frustumCulled=false;scene.add(sky)
@@ -81,7 +111,9 @@ export function makeAtmosphere(scene,skyTexture){
     const u=skyMat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
+    u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
+    u.uTime.value=elapsed;u.uWind.value=env.wind
     sky.position.copy(cameraPosition);sky.visible=visible
     const r=rainMat.uniforms
     r.uTime.value=elapsed;r.uRain.value=env.rain;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition)

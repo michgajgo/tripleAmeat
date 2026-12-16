@@ -4,7 +4,7 @@ export const DAY_SECONDS=1200
 export const WEATHER_MIN=180
 export const WEATHER_MAX=300
 export const WEATHER={
-  clear:{label:'맑음',cloud:0,rain:0,wind:.18},
+  clear:{label:'맑음',cloud:.15,rain:0,wind:.18},
   cloudy:{label:'흐림',cloud:.62,rain:0,wind:.34},
   rain:{label:'비',cloud:.88,rain:.55,wind:.55},
   storm:{label:'강한 비',cloud:1,rain:1,wind:.92},
@@ -76,5 +76,27 @@ export function createConditions({random=Math.random,time=8/24,weather='clear'}=
     env=measure()
     return env
   }
-  return {advance,get env(){return env}}
+  // Jump the clock to a clearly different random time. Time keeps flowing afterwards.
+  function randomizeTime(){
+    let next=random()
+    for(let i=0;i<10;i++){
+      const gap=Math.abs(next-time)
+      if(Math.min(gap,1-gap)>=.08)break
+      next=random()
+    }
+    const gap=Math.abs(next-time)
+    if(Math.min(gap,1-gap)<.08)next=(time+.5)%1
+    time=next
+    env=measure()
+    return env
+  }
+  // Start a fresh random weather state at once, then hold it for a new 3-5 min turn.
+  function randomizeWeather(){
+    from={cloud:env.cloud,rain:env.rain,wind:env.wind}
+    current=pick(current);to={...WEATHER[current]}
+    blend=0;elapsed=0;duration=WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
+    env=measure()
+    return env
+  }
+  return {advance,randomizeTime,randomizeWeather,get env(){return env}}
 }
