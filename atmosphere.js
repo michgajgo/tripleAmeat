@@ -27,7 +27,7 @@ void main(){
   float gray=dot(day,vec3(.3,.59,.11));
   day=mix(day,gray*vec3(.80,.86,.94)+.04,clamp(cloud*.8+rain*.2,0.,1.));
   day=mix(day,vec3(.30,.35,.42)+.10*max(0.,h),rain*.35);
-  vec3 nightCol=mix(vec3(.03,.045,.08),vec3(.008,.012,.03),clamp(h*1.6,0.,1.));
+  vec3 nightCol=mix(vec3(.06,.085,.14),vec3(.022,.034,.064),clamp(h*1.6,0.,1.));
   float star=step(.9985,hash21(floor(dir.xz*210.)+floor(dir.y*210.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
   nightCol+=star*vec3(.85,.9,1.);
   vec3 col=mix(nightCol,day,daylight);
@@ -54,7 +54,7 @@ void main(){
     vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
     float sunSide=clamp(dot(normalize(vec3(cp*.35,1.)),sunDir)*.5+.55,0.,1.);
     vec3 cloudCol=mix(shade,lit,sunSide*.85+shape*.2);
-    cloudCol=mix(vec3(.026,.038,.066),cloudCol,daylight);
+    cloudCol=mix(vec3(.055,.072,.112),cloudCol,daylight);
     cloudCol=mix(cloudCol,fogColor,rain*.35);
     col=mix(col,cloudCol,mask*mix(.62,1.,cloud));
   }

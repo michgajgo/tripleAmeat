@@ -34,12 +34,12 @@ export function createConditions({random=Math.random,time=8/24,weather='clear'}=
     const day=smoothstep(-.06,.22,elev)
     const dusk=Math.max(0,1-Math.abs(elev)/.34)**1.2
     const night=1-day
-    const lightLevel=(.10+.90*day)*(1-.30*cloud)*(1-.15*rain)
-    const skyTint=mix3([.52,.66,1.05],[1,1,1],day)
+    const lightLevel=(.24+.76*day)*(1-.30*cloud)*(1-.15*rain)
+    const skyTint=mix3([.62,.75,1.08],[1,1,1],day)
     const warm=mix3(skyTint,[1,.80,.66],clamp(dusk*(1-cloud*.75)*.55,0,1))
     const dark=clamp((.12-elev)/.09,0,1),rainy=clamp((rain-.03)/.12,0,1),lamp=Math.max(dark,rainy)
     const fogDay=mix3([.74,.813,.87],[.46,.51,.57],clamp(cloud*.55+rain*.55,0,1))
-    const fogColor=mix3([.025,.035,.065],fogDay,day)
+    const fogColor=mix3([.05,.072,.118],fogDay,day)
     const warmFog=dusk*(1-cloud*.65)*.55
     fogColor[0]+=warmFog*.24;fogColor[1]+=warmFog*.10;fogColor[2]+=warmFog*.015
     return {
@@ -49,10 +49,10 @@ export function createConditions({random=Math.random,time=8/24,weather='clear'}=
       day,night,dusk,lightLevel,skyTint:warm,
       sunIntensity:2.5*day*(1-.78*cloud)*(1-.25*rain),
       sunColor:mix3([1,.945,.867],[1,.58,.30],clamp(dusk*(1-.6*cloud),0,1)),
-      hemiIntensity:(.25+.73*day)*(1-.22*cloud),
-      hemiSky:mix3([.22,.30,.52],[.878,.925,1],day),
-      hemiGround:mix3([.08,.09,.13],[.41,.37,.35],day),
-      envIntensity:(.15+.75*day)*(1-.35*cloud),
+      hemiIntensity:(.46+.52*day)*(1-.22*cloud),
+      hemiSky:mix3([.34,.44,.68],[.878,.925,1],day),
+      hemiGround:mix3([.15,.17,.23],[.41,.37,.35],day),
+      envIntensity:(.34+.56*day)*(1-.35*cloud),
       fogColor,fogFactor:1+.35*cloud+1.5*rain,
       sunPower:day*(1-.7*cloud)*(1-.2*rain),
       lamp,lightsOn:lamp>.04,
