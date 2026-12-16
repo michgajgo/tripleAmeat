@@ -128,7 +128,7 @@ vec3 skyReflection(vec3 d){
   float g=dot(s,vec3(.3,.59,.11));
   s=mix(s,g*vec3(.80,.86,.94)+.04,clamp(uCloud*.85+uRain*.35,0.,1.));
   s=mix(s,vec3(.27,.32,.39),uRain*.4);
-  return s*skyTint*lightLevel*1.35;
+  return s*skyTint*lightLevel*1.05;
 }
 float puddleField(vec2 p){
   return (noise2(p*.19)+.55*noise2(p*.47+vec2(7.3,2.1))+.3*noise2(p*1.35+vec2(2.1,5.7)))/1.85;
@@ -283,16 +283,16 @@ void main(){
     vec2 q=road?p:world.xz*.9;
     vec3 V=-dir;
     float field=puddleField(q);
-    float puddle=road?smoothstep(.58-.14*wet,.70-.14*wet,field)*smoothstep(.15,.55,wet):0.;
+    float puddle=road?smoothstep(.50-.14*wet,.64-.14*wet,field)*smoothstep(.08,.5,wet):0.;
     float rip=(road&&uRain>.02&&puddle>.001)?ripples(q,uTime)*uRain:0.;
-    vec3 N=normalize(vec3(.05*(noise2(q*3.1+uTime*.8)-.5)+rip*.22,1.,.05*(noise2(q*3.7-uTime*.7+vec2(5.2,1.3))-.5)+rip*.22));
+    vec3 N=normalize(vec3(.07*(noise2(q*3.1+uTime*.8)-.5)+rip*.34,1.,.07*(noise2(q*3.7-uTime*.7+vec2(5.2,1.3))-.5)+rip*.34));
     vec3 R=reflect(dir,N);
     float F=pow(1.-max(dot(V,N),0.),3.);
-    float k=(.08+.46*F)*amount*(road?1.:.35);
-    k=mix(k,.70+.26*F,puddle);
-    col=mix(col,col*.45+skyReflection(R)*1.05,k);
-    col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.14+.55*puddle):.05);
-    col+=vec3(.62,.72,.84)*rip*puddle*.85;
+    float k=(.10+.42*F)*amount*(road?1.:.4);
+    k=mix(k,.55+.18*F,puddle);
+    col=mix(col,col*.5+skyReflection(R)*.85,k);
+    col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.16+.55*puddle):.05);
+    col+=vec3(.66,.76,.88)*rip*puddle*1.15;
     // Wet tarmac mirrors the closest floodlights as warm, crisp highlights.
     if(road&&uLamp>.002){
       vec3 glint=vec3(0.);
@@ -303,9 +303,9 @@ void main(){
         vec3 Hd=normalize(Ld+V);
         float nh=max(dot(N,Hd),0.);
         float atten=1./(1.+d2/720.);
-        glint+=vec3(1.,.87,.70)*(pow(nh,150.)*1.25+pow(nh,24.)*.22)*atten;
+        glint+=vec3(1.,.87,.70)*(pow(nh,150.)*1.9+pow(nh,24.)*.36)*atten;
       }
-      col+=glint*uLamp*amount*(.34+.9*puddle);
+      col+=glint*uLamp*amount*(.36+.85*puddle);
     }
     if(uRain>.02&&road){
       float sp=splashes(q,uTime);

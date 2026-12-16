@@ -81,8 +81,8 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
           blend=0;elapsed=0;duration=rollDuration()
         }
         const targetRain=to.rain>0.08?1:0
-        const targetWet=targetRain?1:to.cloud>.75?.25:0
-        wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?7:24)))
+        const targetWet=targetRain?1:to.cloud>.75?.45:0
+        wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?3:20)))
       }
     }
     env=measure()

@@ -162,13 +162,16 @@ function makeGlass(){
   const sprite=document.createElement('canvas');sprite.width=sprite.height=64
   const sg=sprite.getContext('2d')
   const body=sg.createRadialGradient(26,22,2,32,32,30)
-  body.addColorStop(0,'rgba(255,255,255,.52)')
-  body.addColorStop(.36,'rgba(190,212,238,.15)')
-  body.addColorStop(.82,'rgba(116,142,178,.27)')
-  body.addColorStop(1,'rgba(86,108,140,0)')
+  body.addColorStop(0,'rgba(255,255,255,.58)')
+  body.addColorStop(.3,'rgba(196,220,248,.22)')
+  body.addColorStop(.78,'rgba(104,134,176,.36)')
+  body.addColorStop(1,'rgba(72,98,136,0)')
   sg.fillStyle=body;sg.beginPath();sg.arc(32,32,30,0,Math.PI*2);sg.fill()
+  const bounce=sg.createLinearGradient(12,44,50,20)
+  bounce.addColorStop(0,'rgba(130,176,230,0)');bounce.addColorStop(.5,'rgba(190,222,255,.34)');bounce.addColorStop(1,'rgba(255,255,255,0)')
+  sg.fillStyle=bounce;sg.beginPath();sg.arc(33,34,22,0,Math.PI*2);sg.fill()
   const glint=sg.createRadialGradient(23,19,0,23,19,9)
-  glint.addColorStop(0,'rgba(255,255,255,.92)');glint.addColorStop(1,'rgba(255,255,255,0)')
+  glint.addColorStop(0,'rgba(255,255,255,.96)');glint.addColorStop(1,'rgba(255,255,255,0)')
   sg.fillStyle=glint;sg.fillRect(0,0,64,64)
   let seed=91,beads=[],trails=[],W=0,H=0,acc=0,time=0
   const rand=()=>{seed=seed*16807%2147483647;return seed/2147483647}
@@ -179,7 +182,7 @@ function makeGlass(){
   }
   const seedBeads=()=>{beads=Array.from({length:26},()=>spawn(true));trails=[]}
   const update=(env,dt,visible,amount=1)=>{
-    const level=visible?Math.max(0,Math.min(1,(env.rain-.06)/.5))*.84*amount:0
+    const level=visible?Math.max(0,Math.min(1,(env.rain-.06)/.5))*.95*amount:0
     canvas.style.opacity=level.toFixed(3)
     if(level<=.01){
       if(W&&H){ctx.clearRect(0,0,W,H)}

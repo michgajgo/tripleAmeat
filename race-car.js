@@ -270,10 +270,22 @@ export function makeCar(){
     }
     return {group,animate,material}
   }
-  // The rear lamps stay crisp: bright lamp faces plus a real point light that
-  // reaches nearby bodywork. No camera-facing halo or light pool plane behind
-  // the car, which looked like a blurry patch on the road in dark weather.
-  const tailLamp=new T.PointLight(0xff1e26,0,9,2);tailLamp.position.set(0,.55,2.85);car.add(tailLamp)
+  // The rear lamps are bright lamp faces, a real point light that reaches
+  // nearby bodywork, and soft additive halos that only show while the lights
+  // are on in dark or rainy weather (and never in the cockpit view).
+  const tailLamp=new T.PointLight(0xff1e26,0,12,2);tailLamp.position.set(0,.55,2.85);car.add(tailLamp)
+  // Soft additive halos around the lit lamp faces. They stay hidden in the
+  // cockpit view and make the rear lights read clearly in dark or rainy weather.
+  const haloCanvas=document.createElement('canvas');haloCanvas.width=haloCanvas.height=128
+  const hg=haloCanvas.getContext('2d'),grad=hg.createRadialGradient(64,64,0,64,64,64)
+  grad.addColorStop(0,'rgba(255,120,105,1)');grad.addColorStop(.22,'rgba(255,52,44,.82)');grad.addColorStop(.55,'rgba(255,24,24,.28)');grad.addColorStop(1,'rgba(255,0,0,0)')
+  hg.fillStyle=grad;hg.fillRect(0,0,128,128)
+  const haloTex=new T.CanvasTexture(haloCanvas);haloTex.colorSpace=T.SRGBColorSpace
+  const tailHalos=[[-0.588,.765,2.31,.62],[.588,.765,2.31,.62],[0,.31,2.24,.46]].map(([x,y,z,s])=>{
+    const sp=new T.Sprite(new T.SpriteMaterial({map:haloTex,color:0xff3a30,blending:T.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false,opacity:0}))
+    sp.position.set(x,y,z);sp.scale.set(s,s,1);sp.visible=false;car.add(sp)
+    return sp
+  })
   const shadow=new T.Mesh(new T.PlaneGeometry(3.55,6.6),new T.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 tc; void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec2 tc;
@@ -284,11 +296,17 @@ export function makeCar(){
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
   function animate(c,delta,inside,env){
     car.visible=!inside
+    wheelGroup.mesh.visible=!inside
     wheelGroup.animate(c)
     const level=inside?0:clamp(env?.lamp??0,0,1),braking=c.braking
-    glow.color.setHex(level>.04?(braking?0xff8a84:0xff3038):(braking?0xff4048:0x8f000a))
-    tailLamp.intensity=level*(braking?5.2:3.6)
+    glow.color.setHex(level>.04?(braking?0xffb4a8:0xff4b44):(braking?0xff5a55:0xa8000c))
+    tailLamp.intensity=level*(braking?15:9.5)
     tailLamp.visible=!inside&&level>.02
+    for(const sp of tailHalos){
+      const lit=!inside&&level>.04
+      sp.visible=lit
+      if(lit){const base=sp===tailHalos[2]?.46:.62,size=base*(braking?1.3:1);sp.scale.set(size,size,1);sp.material.opacity=level*(braking?.96:.7)}
+    }
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))
     if(!delta)wing.rotation.x=angle
