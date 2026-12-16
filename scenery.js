@@ -107,8 +107,8 @@ const frag=`
 #include <packing>
 #include <shadowmap_pars_fragment>
 uniform sampler2D asphalt,grass,sand,trees,labels,media,sky;
-uniform float haze,gridLights,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud;
-uniform vec3 sunDir,fogColor,skyTint;
+uniform float haze,gridLights,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud,uHead;
+uniform vec3 sunDir,fogColor,skyTint,uHeadPos,uHeadDir;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
@@ -241,6 +241,14 @@ void main(){
       col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
+  // Headlights light the surface ahead of the car at night and in heavy rain.
+  if(uHead>.005){
+    vec3 hv=world-uHeadPos;float hd=length(hv);vec3 hdir=hv/max(hd,.001);
+    float beam=smoothstep(.80,.96,dot(hdir,uHeadDir));
+    float reach=1.-smoothstep(8.,64.,hd);
+    float pool=beam*reach+(1.-smoothstep(1.8,13.,hd))*.42;
+    col+=((col*.85+vec3(.27,.275,.28)*tone)*vec3(1.,.96,.86))*pool*uHead;
+  }
   // Wet road: puddles mirror the sky, drops ripple the surface and rain splashes on it.
   if(wet>.001&&(id==1||id==2||id==3)){
     float amount=smoothstep(.03,.55,wet);
@@ -583,7 +591,7 @@ export async function landscape(scene,software,invalidate,coverage){
   sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0},uHead:{value:0},uHeadPos:{value:new T.Vector3()},uHeadDir:{value:new T.Vector3(0,-.08,-1)}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   mat.uniforms.coverage={value:Number(coverage)}
@@ -644,13 +652,15 @@ export async function landscape(scene,software,invalidate,coverage){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
-  update.setConditions=(env,dt=0)=>{
+  update.setConditions=(env,dt=0,headPos,headDir,headLevel=0)=>{
     const u=mat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
     u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uCloud.value=env.cloud;u.uTime.value+=dt
+    u.uHead.value=headLevel
+    if(headPos&&headDir){u.uHeadPos.value.copy(headPos);u.uHeadDir.value.copy(headDir)}
   }
   update.sky=sky
   update(pitStart,3)
