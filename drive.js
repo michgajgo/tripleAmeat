@@ -1,5 +1,5 @@
 import {monaco} from './circuit.js'
-import {apronEnd,barrierX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
+import {apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 
@@ -36,17 +36,14 @@ function steering(c,input,options,v,pulse){
   // Progressive digital input and fast release; the reference line is visual only.
   const direction=clamp(input.steer,-1,1)
   const sensitivity=clamp(options.sensitivity??1,.5,2)
-  const analog=options.control==='wheel'||options.control==='tilt'
-  // Wheel and tilt input ramp in gently so a small finger or wrist movement
-  // never snaps the front wheels. Tapped buttons keep their quicker response.
-  const baseRise=analog?.067+.00065*v:(options.precision?.102+.00123*v:.067+.0006*v)
+  const baseRise=options.precision?.102+.00123*v:.067+.0006*v
   const rise=baseRise/(.62+.38*sensitivity)
-  const release=analog?.06+.0004*v:.032+.00035*v
+  const release=.032+.00035*v
   c.axis=approach(c.axis,direction,Math.abs(direction)<.02?release:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
   const lock=monaco?.51:.4
   const range=clamp(lock/(1+v*v*.00095),.045,lock)
-  c.steer=approach(c.steer,manual,analog?.026:.027)
+  c.steer=approach(c.steer,manual,.027)
   c.wheelAngle=c.steer*range
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
@@ -62,8 +59,8 @@ function steering(c,input,options,v,pulse){
   c.slip=c.speed*Math.sin(c.yaw-slipAngle)
   c.x+=c.slip*step
   const divided=pitWall(c.s)
-  const left=divided&&c.pit?9.65+WIDEN:1.35-barrierX
-  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?pitOuter(c.s)-1.14:barrierX-1.35
+  const left=divided&&c.pit?9.65+WIDEN:tracksideX(c.s,-barrierX)+1.35
+  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?pitOuter(c.s)-1.14:tracksideX(c.s,barrierX)-1.35
   if(c.x<left||c.x>right){
     const side=c.x<left?-1:1
     if(c.impact<=0){

@@ -99,7 +99,8 @@ export function makeCar(){
   const root=new T.Group(),car=new T.Group(),parts=new Map()
   // Clear-coated paint, satin carbon and polished metal react to the track
   // environment and floodlights, giving the car a deeper, more physical finish.
-  const paint=new T.MeshPhysicalMaterial({color:0x171d25,metalness:.5,roughness:.2,clearcoat:.72,clearcoatRoughness:.07,envMapIntensity:.85})
+  const paint=new T.MeshPhysicalMaterial({color:0xe4eaf1,metalness:.34,roughness:.24,clearcoat:.85,clearcoatRoughness:.11,envMapIntensity:1.06})
+  const coated=[paint]
   const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.42,roughness:.4,envMapIntensity:.55})
   const aqua=new T.MeshPhysicalMaterial({color:0x00acaa,metalness:.35,roughness:.24,clearcoat:.8})
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.8,roughness:.28,envMapIntensity:1})
@@ -134,23 +135,23 @@ export function makeCar(){
     })
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals()
     if(skin){
-      const material=m.clone();material.color.setHex(0xffffff);material.map=skin
+      const material=m.clone();material.color.setHex(0xffffff);material.map=skin;coated.push(material)
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));car.add(new T.Mesh(geo,material))
     }else add(geo,m,0,0,0)
   }
   const cover=paintedTexture(1536,512,g=>{
-    g.fillStyle='#151b23';g.fillRect(0,0,1536,512)
+    g.fillStyle='#e7edf3';g.fillRect(0,0,1536,512)
     const stripe=(offset,col)=>{
       g.fillStyle=col;g.beginPath();g.moveTo(0,offset+64);g.lineTo(1536,offset-32);g.lineTo(1536,0);g.lineTo(0,0);g.fill()
     }
     stripe(96,'#f3f7fb');stripe(82,'#009eb5');stripe(31,'#111820')
     g.fillStyle='#106e7c';g.fillRect(0,398,1536,114)
     for(let i=0;i<3;i++){
-      g.fillStyle=i===2?'#f3f4ef':'#20212a';g.beginPath();g.moveTo(698+i*118,55);g.lineTo(755+i*118,55);g.lineTo(1013+i*118,392);g.lineTo(956+i*118,392);g.fill()
+      g.fillStyle=i===2?'#00b9c3':'#20212a';g.beginPath();g.moveTo(698+i*118,55);g.lineTo(755+i*118,55);g.lineTo(1013+i*118,392);g.lineTo(956+i*118,392);g.fill()
     }
   })
   const panels=paintedTexture(1536,512,g=>{
-    g.fillStyle='#202733';g.fillRect(0,0,1536,512)
+    g.fillStyle='#edf3fa';g.fillRect(0,0,1536,512)
     for(const [shift,color] of [[0,'#00b0c9'],[28,'#171820'],[68,'#090a0e']]){
       g.fillStyle=color;g.beginPath();g.moveTo(0,337+shift);g.bezierCurveTo(690,470+shift,1064,267+shift,1536,-260+shift);g.lineTo(1536,512);g.lineTo(0,512);g.fill()
     }
@@ -204,6 +205,9 @@ export function makeCar(){
     // Brake ducts, pushrods and stepped wing fences.
     for(const z of [-1.54,1.58]){
       add(new T.CylinderGeometry(.136,.15,.08,32).rotateZ(Math.PI/2),trim,.62*side,.365,z)
+      add(new T.TorusGeometry(.129,.011,8,28).rotateY(Math.PI/2),bright,.579*side,.365,z)
+      tube(trim,[.56*side,.365,z],[.8*side,.365,z],.062)
+      for(const y of [.296,.44])tube(carbon,[.602*side,y,z],[.69*side,.365,z],.026)
       tube(carbon,[side*.19,.52,z+.13],[side*.62,.245,z],.017)
       tube(trim,[side*.27,.31,z-.22],[side*.65,.33,z-.07],.009)
     }
@@ -216,6 +220,12 @@ export function makeCar(){
     box(aqua,.596*side,.918,2.093,.036,.073,.36,.09)
     box(ivory,.609*side,.875,2.093,.01,.011,.36,.09)
     box(glow,.588*side,.765,2.297,.019,.165,.013)
+    // Swept pylons support the main plane; the hinged flap rotates above it.
+    tube(carbon,[.106*side,.45,1.72],[.106*side,.7,2.075],.026)
+    tube(trim,[.106*side,.68,2.053],[.106*side,.92,2.195],.014)
+    add(new T.CylinderGeometry(.029,.029,.055,16).rotateZ(Math.PI/2),trim,.585*side,.943,2.208)
+    for(let i=0;i<4;i++)box(aqua,side*.608,.578+i*.036,1.97,.012,.012,.235,-.21)
+    for(let i=0;i<3;i++)tube(trim,[.735*side,.125+i*.042,-2.54+i*.117],[.735*side,.145+i*.042,-2.424+i*.117],.009)
     for(let n=0;n<5;n++)box(carbon,.57*side,.6-n*.024,.01+n*.057,.345,.016,.055,.36)
     for(let n=0;n<3;n++)box(carbon,.69*side,.17,.32+n*.26,.038,.062,.11)
     tube(carbon,[side*.25,.23,1.81],[side*.2,.83,2.11],.038)
@@ -244,7 +254,7 @@ export function makeCar(){
   const flap=new T.Mesh(new T.BoxGeometry(1.17,.197,.044),carbon);flap.position.y=-.099;wing.add(flap)
   const livery=paintedTexture(1024,160,g=>{
     g.fillStyle='#101116';g.fillRect(0,0,1024,160)
-    g.fillStyle='#e61527';g.fillRect(0,0,1024,9)
+    g.fillStyle='#00b6c5';g.fillRect(0,0,1024,9)
     g.font='italic 1000 123px Arial';g.fillStyle='#fff';g.textAlign='center';g.scale(1.24,1);g.fillText('TRIPLE A',412,125)
   })
   const label=new T.Mesh(new T.PlaneGeometry(1.171,.198),new T.MeshStandardMaterial({map:livery,roughness:.56}))
@@ -296,6 +306,8 @@ export function makeCar(){
     sp.position.set(x,y,z);sp.scale.set(s,s,1);sp.visible=false;car.add(sp)
     return sp
   })
+  // Mirror the body, rims and lamps, but not the contact decal or cockpit.
+  root.traverse(o=>o.layers.enable(1))
   const shadow=new T.Mesh(new T.PlaneGeometry(3.55,6.6),new T.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 tc; void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec2 tc;
@@ -306,6 +318,12 @@ export function makeCar(){
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
   function animate(c,delta,inside,env){
     car.visible=!inside
+    const wet=env?.wet||0
+    for(const panel of coated){
+      panel.roughness=.24-.105*wet
+      panel.clearcoatRoughness=.11-.065*wet
+      panel.envMapIntensity=1.06+wet*.44
+    }
     wheelGroup.animate(c,inside)
     const braking=c.braking,flash=Math.floor(performance.now()/1000)%2===0
     const level=inside||!flash?0:Math.max(braking?.68:0,clamp(env?.lamp??0,0,1))

@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
-  <title>TRIPLE A — 스파 · 모나코 타임 트라이얼</title>
-  <meta name="description" content="스파와 모나코의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
-  <meta property="og:title" content="TRIPLE A — 스파 · 모나코 타임 트라이얼">
-  <meta property="og:description" content="스파의 숲과 모나코의 항구를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
+  <title>TRIPLE A — 스파 · 모나코 · 야스 마리나 타임 트라이얼</title>
+  <meta name="description" content="스파, 모나코, 야스 마리나의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
+  <meta property="og:title" content="TRIPLE A — 스파 · 모나코 · 야스 마리나 타임 트라이얼">
+  <meta property="og:description" content="스파의 숲과 모나코의 항구, 아부다비 야스 마리나를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://michgajgo.github.io/tripleAmeat/">
-  <meta property="og:image" content="https://michgajgo.github.io/tripleAmeat/og.jpg">
+  <meta property="og:url" content="https://tripleameat.baze.cloud/">
+  <meta property="og:image" content="https://tripleameat.baze.cloud/og.jpg">
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -34,8 +34,8 @@
       <div id="compoundList"></div>
     </section>
   </section>
-  <main id="race" aria-label="스파 · 모나코 타임 트라이얼">
-    <h1 class="sr">TRIPLE A 스파 · 모나코 타임 트라이얼</h1>
+  <main id="race" aria-label="스파 · 모나코 · 야스 마리나 타임 트라이얼">
+    <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 타임 트라이얼</h1>
     <div id="gridSignal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <div class="hud">
@@ -70,32 +70,12 @@
         <div><b class="gear">N</b> <em>기어</em></div><b class="speed">0</b> <i>km/h</i>
       </div>
     </div>
-    <button type="button" id="tiltPrompt" hidden><i data-lucide="smartphone" aria-hidden="true"></i><span>기울기 센서 허용</span></button>
     <div id="pitLimit" hidden>피트 100 km/h</div>
     <div id="pitHint" role="status" hidden>오른쪽 노란 팀 박스 안에 정차하세요</div>
     <button id="drs" hidden aria-label="DRS 전환" aria-pressed="false" aria-keyshortcuts="E">DRS <span class="keyboard" aria-hidden="true">E</span></button>
     <div class="touch pads">
       <div class="steer"><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
       <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
-    </div>
-    <div class="touch" id="wheelSteer" role="slider" aria-label="핸들 조향" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
-      <svg viewBox="-100 -100 200 200" aria-hidden="true">
-        <defs>
-          <radialGradient id="wheelRim" cx="50%" cy="32%" r="72%"><stop offset="0" stop-color="#566173"/><stop offset=".5" stop-color="#1d232e"/><stop offset="1" stop-color="#070a10"/></radialGradient>
-          <linearGradient id="wheelMetal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f9ff"/><stop offset=".45" stop-color="#a8b2c2"/><stop offset="1" stop-color="#4a5362"/></linearGradient>
-          <radialGradient id="wheelHub" cx="50%" cy="32%" r="78%"><stop offset="0" stop-color="#465060"/><stop offset="1" stop-color="#0a0d13"/></radialGradient>
-        </defs>
-        <circle r="96" fill="#05081059"/>
-        <g class="wheel-rot">
-          <circle r="81" fill="none" stroke="#ffffff30" stroke-width="24"/>
-          <circle r="81" fill="none" stroke="url(#wheelRim)" stroke-width="20"/>
-          <path d="M-84 0 H-22 M84 0 H22 M0 22 V84" stroke="url(#wheelMetal)" stroke-width="16" stroke-linecap="round" fill="none"/>
-          <path d="M-84 0 H-22 M84 0 H22 M0 22 V84" stroke="#0b0e14" stroke-width="5" stroke-linecap="round" fill="none" opacity=".5"/>
-          <circle r="25" fill="url(#wheelHub)" stroke="#ffb923" stroke-width="3"/>
-          <circle r="6" fill="#ff2337"/>
-          <rect x="-9" y="-94" width="18" height="8" rx="4" fill="#ffb923"/>
-        </g>
-      </svg>
     </div>
   </main>
   <div id="loading" role="status"><img src="/icon.svg" width="66" height="50" alt=""><span id="prepare">서킷 준비 중…</span><button id="otherMap" hidden>다른 맵 열기</button><button id="retry" hidden>다시 시도</button></div>

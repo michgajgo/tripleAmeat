@@ -42,22 +42,6 @@ dialog .best{margin-top:18px;justify-content:center}
 .prefSelect:active select{border-color:#ffffff5c;background-color:#2d3646}
 .prefs .hint{color:#9da9bb;font-size:12.5px;line-height:1.55;margin:5px 0 0}
 .prefs .warn{color:#ffd27a;font-size:12.5px;line-height:1.55;margin:6px 0 0}
-.tiltBox{margin:8px 0 2px;padding:11px 12px 10px;border:1px solid #ffffff17;border-radius:12px;background:linear-gradient(160deg,#ffffff0b,#ffffff03)}
-.tiltTop{display:flex;align-items:center;gap:13px}
-.tiltMeter{position:relative;flex:1;height:8px;border-radius:99px;background:linear-gradient(90deg,#ff3347,#4d5562 45%,#566173 50%,#4d5562 55%,#ffb923);box-shadow:inset 0 1px 3px #0007}
-.tiltMeter:before{content:'';position:absolute;left:50%;top:-4px;width:2px;height:16px;margin-left:-1px;background:#ffffffb5;border-radius:2px;box-shadow:0 0 0 1px #0008}
-.tiltMeter i{position:absolute;top:50%;left:calc(50% + var(--tilt-shift,0%));width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;border:3px solid #ff5a6b;box-shadow:0 2px 8px #000b;transition:left .08s linear,border-color .15s}
-.tiltBox.is-ready .tiltMeter i{border-color:#ffb923}
-.tiltRead{min-width:112px;text-align:right;display:grid;gap:2px}
-.tiltRead b{font-size:12px;font-weight:750;color:#e9eef7;white-space:nowrap}
-.tiltRead small{font:700 15px 'Barlow Condensed',Pretendard,sans-serif;color:#ffd12e;letter-spacing:.02em}
-.tiltBox .warn{margin:8px 0 0}
-.tiltBox .warn[data-tone=info]{color:#a9c5e8}
-.tiltActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
-.tiltBtn{min-height:40px;flex:1;min-width:116px;padding:0 11px;border-radius:9px;background:#ffffff0e;border:1px solid #ffffff24;color:#eef3fb;font-weight:700;font-size:13px;transition:background-color .12s,filter .12s}
-.tiltBtn:hover{background:#ffffff1c}
-.tiltBtn:active{filter:brightness(.92)}
-.tiltBtn.primary{background:linear-gradient(180deg,#ffd43b,#f1a900);color:#16120a;border-color:#ffe68a}
 .rangeRow{padding:9px 0 2px}
 .rangeHead{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:650;font-size:15px;margin-bottom:5px}
 .rangeHead output{font:800 16px 'Barlow Condensed',Pretendard,sans-serif;color:#ffd12e;letter-spacing:.02em;background:#ffffff0d;border:1px solid #ffffff14;padding:2px 9px;border-radius:6px;min-width:56px;text-align:center}
@@ -138,8 +122,6 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 
 /* Track */
 #race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--wheel-size:clamp(140px,31vh,244px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
-#race[data-control=wheel]{--steer-h:var(--wheel-size);--hud-bottom:calc(var(--pad-bottom) + var(--wheel-size) + 14px)}
-#race[data-control=tilt]{--steer-h:0px}
 #world{width:100%;height:100%;display:block}
 
 .hud{position:absolute;top:max(3vh,env(safe-area-inset-top));left:max(2.6vw,env(safe-area-inset-left));right:max(2.6vw,env(safe-area-inset-right));display:flex;gap:10px;align-items:center;z-index:5}
@@ -173,20 +155,12 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 .pads span{width:40%;height:13%;border-block:2px solid;opacity:.78}
 .pads [data-input=gas] span{width:34%;height:24%;border:0;background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 22%)}
 .pads [data-input=brake].held{color:white;background:#dd233a}
-#race #wheelSteer{display:none;position:absolute;left:auto;right:var(--pad-right);bottom:var(--pad-bottom);width:var(--wheel-size);height:var(--wheel-size);pointer-events:auto;touch-action:none;border-radius:50%;background:radial-gradient(circle at 50% 34%,#1e2734d6,#070b12e8 72%);border:1.5px solid #ffffff66;box-shadow:inset 0 2px 12px #ffffff1c,0 4px 18px #0008;z-index:4;user-select:none;-webkit-user-select:none;filter:drop-shadow(0 2px 6px #000a);backdrop-filter:blur(2px)}
-#race #wheelSteer:before{content:'';position:absolute;inset:7%;border-radius:50%;border:1px dashed #ffffff20;pointer-events:none}
-#race #wheelSteer svg{width:100%;height:100%;display:block;pointer-events:none;transform:rotate(var(--turn,0deg));transform-origin:50% 50%;will-change:transform}
-#race #wheelSteer.held{border-color:#fff;box-shadow:inset 0 2px 12px #ffffff2e,0 0 26px #ffffff66,0 4px 18px #0008;background:radial-gradient(circle at 50% 34%,#2c384ae6,#0a0f19f4 72%)}
-#race[data-control=wheel] .pads{justify-content:flex-start}
-#race[data-control=wheel] #drs{left:var(--pad-left);bottom:calc(var(--pad-bottom) + var(--gas-h) + 10px);width:calc(2 * var(--pad-size) + var(--pad-gap))}
 
 @media(pointer:coarse),(max-width:860px){
   .keyboard{display:none}.touch{display:flex}
   #chase{--delta:min(26vh,25vw)}
   #velocity,#chrono,#race.cockpit #velocity,#race.cockpit #chrono{bottom:var(--hud-bottom)}
   #drs{--drs-offset:none;top:auto;left:var(--pad-left);bottom:calc(var(--pad-bottom) + var(--steer-h) + 8px);width:calc(2 * var(--pad-size) + var(--pad-gap))}
-  #race[data-control=wheel] .pads .steer,#race[data-control=tilt] .pads .steer{display:none}
-  #race[data-control=wheel] #wheelSteer{display:block}
 }
 @media(orientation:portrait){
   #race{--pad-size:clamp(62px,19vw,114px);--gas-h:clamp(82px,22.5vw,132px);--wheel-size:clamp(142px,38vw,220px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
