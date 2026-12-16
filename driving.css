@@ -42,6 +42,22 @@ dialog .best{margin-top:18px;justify-content:center}
 .prefSelect:active select{border-color:#ffffff5c;background-color:#2d3646}
 .prefs .hint{color:#9da9bb;font-size:12.5px;line-height:1.55;margin:5px 0 0}
 .prefs .warn{color:#ffd27a;font-size:12.5px;line-height:1.55;margin:6px 0 0}
+.tiltBox{margin:8px 0 2px;padding:11px 12px 10px;border:1px solid #ffffff17;border-radius:12px;background:linear-gradient(160deg,#ffffff0b,#ffffff03)}
+.tiltTop{display:flex;align-items:center;gap:13px}
+.tiltMeter{position:relative;flex:1;height:8px;border-radius:99px;background:linear-gradient(90deg,#ff3347,#4d5562 45%,#566173 50%,#4d5562 55%,#ffb923);box-shadow:inset 0 1px 3px #0007}
+.tiltMeter:before{content:'';position:absolute;left:50%;top:-4px;width:2px;height:16px;margin-left:-1px;background:#ffffffb5;border-radius:2px;box-shadow:0 0 0 1px #0008}
+.tiltMeter i{position:absolute;top:50%;left:calc(50% + var(--tilt-shift,0%));width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;border:3px solid #ff5a6b;box-shadow:0 2px 8px #000b;transition:left .08s linear,border-color .15s}
+.tiltBox.is-ready .tiltMeter i{border-color:#ffb923}
+.tiltRead{min-width:112px;text-align:right;display:grid;gap:2px}
+.tiltRead b{font-size:12px;font-weight:750;color:#e9eef7;white-space:nowrap}
+.tiltRead small{font:700 15px 'Barlow Condensed',Pretendard,sans-serif;color:#ffd12e;letter-spacing:.02em}
+.tiltBox .warn{margin:8px 0 0}
+.tiltBox .warn[data-tone=info]{color:#a9c5e8}
+.tiltActions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.tiltBtn{min-height:40px;flex:1;min-width:116px;padding:0 11px;border-radius:9px;background:#ffffff0e;border:1px solid #ffffff24;color:#eef3fb;font-weight:700;font-size:13px;transition:background-color .12s,filter .12s}
+.tiltBtn:hover{background:#ffffff1c}
+.tiltBtn:active{filter:brightness(.92)}
+.tiltBtn.primary{background:linear-gradient(180deg,#ffd43b,#f1a900);color:#16120a;border-color:#ffe68a}
 .rangeRow{padding:9px 0 2px}
 .rangeHead{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:650;font-size:15px;margin-bottom:5px}
 .rangeHead output{font:800 16px 'Barlow Condensed',Pretendard,sans-serif;color:#ffd12e;letter-spacing:.02em;background:#ffffff0d;border:1px solid #ffffff14;padding:2px 9px;border-radius:6px;min-width:56px;text-align:center}

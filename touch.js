@@ -58,6 +58,16 @@ export function steerCurve(value,sensitivity=1){
   return Math.sign(x)*Math.pow(Math.abs(x),1/Math.max(.5,Math.min(2,Number(sensitivity)||1)))
 }
 
+// The on-screen wheel needs almost the full half-width to reach lock. A
+// progressive curve keeps the first few degrees of movement calm, while the
+// outer rim still gives full lock for slow corners.
+export function wheelSteerCurve(value,sensitivity=1){
+  const x=Math.max(-1,Math.min(1,Number(value)||0))
+  const dead=.075
+  const n=Math.max(0,(Math.abs(x)-dead)/(1-dead))
+  return Math.sign(x)*steerCurve(Math.pow(n,1.5),sensitivity)
+}
+
 export function bindPads(root,onChange,options={}){
   const active=new Map(),pads=[...root.querySelectorAll('[data-input]')]
   const wheel=root.querySelector('#wheelSteer')
@@ -65,8 +75,10 @@ export function bindPads(root,onChange,options={}){
   const sensitivity=()=>clamp(Number(options?.sensitivity)||1,.5,2)
   let wheelSteer=0,wheelPointer=null,wheelTouch=null,wheelRect=null
   let tiltValue=0,tiltCenter=null,tiltOn=false,tiltPending=null
+  let tiltState='off',tiltAttached=false,tiltTimer=0,tiltRaw=0,tiltLastEvent=0
   const tiltBuffer=[]
-  let tiltCalStart=0,tiltAngle=0
+  let tiltCalStart=0,tiltAngle=0,tiltLastTime=0
+  const orientationSupported=typeof window!=='undefined'&&typeof window.DeviceOrientationEvent!=='undefined'
   const paint=()=>{
     for(const pad of pads)pad.classList.toggle('held',[...active.values()].includes(pad))
     if(wheel){
@@ -78,12 +90,8 @@ export function bindPads(root,onChange,options={}){
   function steerFrom(clientX){
     if(!wheel)return
     const r=wheelRect||(wheelRect=wheel.getBoundingClientRect())
-    const half=Math.max(1,r.width*.5-10),dx=(clientX-(r.left+r.width*.5))/half
-    // A small centre dead zone removes finger jitter. The sensitivity curve
-    // keeps full lock at the rim while making small movements finer or quicker.
-    const dead=.065
-    const n=clamp((Math.abs(dx)-dead)/(1-dead),0,1)
-    wheelSteer=Math.sign(dx)*steerCurve(n,sensitivity())
+    const dx=clamp((clientX-(r.left+r.width*.5))/Math.max(1,r.width*.5),-1,1)
+    wheelSteer=wheelSteerCurve(dx,sensitivity())
   }
   function releaseWheel(){wheelPointer=null;wheelTouch=null;wheelRect=null;wheelSteer=0;paint()}
   if(wheel){
@@ -105,76 +113,123 @@ export function bindPads(root,onChange,options={}){
     return ((Math.round(raw/90)*90)%360+360)%360
   }
   function resetTilt(){
-    tiltCenter=null;tiltValue=0;tiltBuffer.length=0;tiltCalStart=0
+    tiltCenter=null;tiltValue=0;tiltBuffer.length=0;tiltCalStart=0;tiltLastTime=0
+  }
+  function setTiltState(next){
+    if(tiltState===next)return
+    tiltState=next;paint()
   }
   function onOrientation(e){
-    if(e.beta==null&&e.gamma==null)return
+    if(!tiltOn)return
+    const beta=Number.isFinite(e.beta)?e.beta:null,gamma=Number.isFinite(e.gamma)?e.gamma:null
+    if(beta===null&&gamma===null)return
+    if(tiltState!=='active'){
+      clearTimeout(tiltTimer);tiltState='active';paint()
+    }
     const angle=currentAngle()
-    if(angle!==tiltAngle){tiltAngle=angle;resetTilt();tiltBuffer.push(screenTiltDegrees(e.beta,e.gamma,angle));tiltCalStart=performance.now();return}
+    if(angle!==tiltAngle){
+      tiltAngle=angle;resetTilt()
+      tiltBuffer.push(screenTiltDegrees(e.beta,e.gamma,angle));tiltCalStart=performance.now()
+      return
+    }
     const raw=screenTiltDegrees(e.beta,e.gamma,angle)
     if(!Number.isFinite(raw))return
     const now=performance.now()
+    tiltRaw=raw;tiltLastEvent=now
     if(tiltCenter===null){
       // Average the neutral hold for a short moment instead of trusting the
       // first noisy sensor event. The median rejects a single sudden spike.
       if(!tiltCalStart)tiltCalStart=now
       tiltBuffer.push(raw)
-      if(tiltBuffer.length>28)tiltBuffer.shift()
-      if(now-tiltCalStart>=240||tiltBuffer.length>=16){
+      if(tiltBuffer.length>32)tiltBuffer.shift()
+      if(now-tiltCalStart>=260||tiltBuffer.length>=18){
         const sorted=[...tiltBuffer].sort((a,b)=>a-b)
         tiltCenter=sorted[Math.floor(sorted.length/2)]
-        tiltBuffer.length=0;tiltValue=0
+        tiltBuffer.length=0;tiltValue=0;tiltLastTime=now
       }
       return
     }
     const delta=raw-tiltCenter
-    if(Math.abs(delta)>65){resetTilt();return}
-    const dead=1.35,range=20
+    if(Math.abs(delta)>70){
+      resetTilt();tiltBuffer.push(raw);tiltCalStart=now;return
+    }
+    const dead=1.5,range=21
     const n=clamp((Math.abs(delta)-dead)/(range-dead),0,1)
-    tiltValue=Math.sign(delta)*steerCurve(n,sensitivity())
+    const target=Math.sign(delta)*steerCurve(Math.pow(n,1.12),sensitivity())
+    // Light smoothing removes sensor jitter; the car's steering filter adds
+    // the rest so a small wrist movement never snaps the front wheels.
+    const dt=clamp((now-(tiltLastTime||now-16))/1000,.008,.1)
+    tiltLastTime=now
+    tiltValue+=(target-tiltValue)*(1-Math.exp(-dt/.05))
   }
   function orientationChanged(){
-    setTimeout(()=>{tiltAngle=currentAngle();resetTilt();paint()},120)
+    setTimeout(()=>{tiltAngle=currentAngle();resetTilt();paint()},140)
   }
+  function attachTilt(){
+    if(tiltAttached||typeof window==='undefined')return
+    tiltAttached=true;tiltAngle=currentAngle()
+    window.addEventListener('deviceorientation',onOrientation,{passive:true})
+    window.addEventListener('deviceorientationabsolute',onOrientation,{passive:true})
+    screen.orientation?.addEventListener?.('change',orientationChanged)
+    window.addEventListener('orientationchange',orientationChanged)
+    clearTimeout(tiltTimer)
+    // Keep listening after this notice: sensor events that arrive later still work.
+    tiltTimer=setTimeout(()=>{if(tiltOn&&tiltState==='waiting')setTiltState('unavailable')},2200)
+  }
+  function tiltInfo(){
+    const ready=tiltOn&&tiltCenter!==null&&tiltState==='active'
+    return {
+      supported:orientationSupported,
+      state:orientationSupported?(tiltState==='off'?'idle':tiltState):'unsupported',
+      active:tiltOn&&tiltState==='active',
+      ready,
+      output:tiltOn?tiltValue:0,
+      angle:ready?tiltRaw-tiltCenter:0,
+      center:ready?tiltCenter:null
+    }
+  }
+  // Called when the tilt mode is selected. It never asks for permission by
+  // itself: on iOS that prompt only works inside a real tap on a button.
+  function prepareTilt(){
+    if(!orientationSupported){setTiltState('unsupported');return tiltInfo()}
+    if(tiltOn)return tiltInfo()
+    if(typeof window.DeviceOrientationEvent.requestPermission==='function'){
+      if(tiltState!=='denied')setTiltState('permission')
+      return tiltInfo()
+    }
+    attachTilt();tiltOn=true;resetTilt();setTiltState('waiting')
+    return tiltInfo()
+  }
+  // Must run from a direct button press. It requests sensor permission on
+  // devices that need it, then listens until real readings arrive.
   async function enableTilt(){
-    if(tiltOn)return true
-    if(typeof window.DeviceOrientationEvent==='undefined')return false
+    if(tiltOn){
+      if(tiltState==='unavailable'){
+        resetTilt();setTiltState('waiting')
+        clearTimeout(tiltTimer)
+        tiltTimer=setTimeout(()=>{if(tiltOn&&tiltState==='waiting')setTiltState('unavailable')},2200)
+      }
+      return true
+    }
+    if(!orientationSupported){setTiltState('unsupported');return false}
     if(tiltPending)return tiltPending
+    const ask=typeof window.DeviceOrientationEvent.requestPermission==='function'
+    if(!ask){
+      attachTilt();tiltOn=true;resetTilt();setTiltState('waiting');return true
+    }
     tiltPending=(async()=>{
       try{
-        if(typeof DeviceOrientationEvent.requestPermission==='function'){
-          const state=await DeviceOrientationEvent.requestPermission()
-          if(state!=='granted')return false
-        }
-      }catch{return false}
-      return await new Promise(resolve=>{
-        let settled=false
-        const finish=ok=>{
-          if(settled)return
-          settled=true;clearTimeout(timer)
-          window.removeEventListener('deviceorientation',probe)
-          window.removeEventListener('deviceorientation',onOrientation)
-          if(ok){
-            tiltOn=true;tiltAngle=currentAngle();resetTilt()
-            window.addEventListener('deviceorientation',onOrientation)
-            screen.orientation?.addEventListener?.('change',orientationChanged)
-            window.addEventListener('orientationchange',orientationChanged)
-          }
-          resolve(ok)
-        }
-        const probe=e=>{
-          if(e.beta==null&&e.gamma==null)return
-          finish(true)
-          onOrientation(e)
-        }
-        const timer=setTimeout(()=>finish(false),1300)
-        window.addEventListener('deviceorientation',probe)
-        window.addEventListener('deviceorientation',onOrientation)
-      })
+        const result=await window.DeviceOrientationEvent.requestPermission()
+        if(result!=='granted'){setTiltState(result==='denied'?'denied':'permission');return false}
+        attachTilt();tiltOn=true;resetTilt();setTiltState('waiting');return true
+      }catch{
+        // NotAllowedError usually means the call was not inside a user tap.
+        setTiltState('permission');return false
+      }
     })()
     try{return await tiltPending}finally{tiltPending=null}
   }
-  function recenterTilt(){resetTilt()}
+  function recenterTilt(){resetTilt();paint()}
   function move(id,x,y){
     const prev=active.get(id)
     if(!prev)return
@@ -225,6 +280,6 @@ export function bindPads(root,onChange,options={}){
     clear(){active.clear();wheelPointer=null;wheelTouch=null;wheelSteer=0;resetTilt();paint()},
     steer(){return wheelSteer},
     tilt(){return tiltOn?tiltValue:0},
-    enableTilt,recenterTilt
+    tiltInfo,prepareTilt,enableTilt,recenterTilt
   }
 }

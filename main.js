@@ -1,10 +1,10 @@
-import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
+import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Smartphone} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
 import {createMultiplayer,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
 const $=s=>document.querySelector(s)
-const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
+const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus,Smartphone}
 const icons=()=>createIcons({attrs:{'aria-hidden':'true'},icons:iconSet})
 icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
@@ -12,7 +12,7 @@ const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','
 
 const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',control:'buttons',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:7}
 const CAMERAS=['cockpit','tcam','hood','chase'],CONTROLS=['buttons','wheel','tilt'],QUALITIES=['auto','high','low']
-let best=0,game,loading=true,timer,servicing=false,joinDraft='',tiltError=false
+let best=0,game,loading=true,timer,servicing=false,joinDraft='',tiltError=false,tiltTimer=0
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
@@ -26,16 +26,91 @@ try{
 }catch{}
 const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 
+/* HUD tyre switcher ---------------------------------------------------- */
+const tyreBox=$('#tyreBox'),fitted=$('#fitted'),tyreMenu=$('#tyreMenu')
+if(tyreMenu){
+  tyreMenu.innerHTML=tyres.map((t,i)=>`<button type="button" class="tyreOpt" role="option" data-tyre="${i}" aria-selected="${i===1}"><b style="--c:${t.color}">${t.code}</b><span>${t.name}</span></button>`).join('')
+  const optionsList=[...tyreMenu.querySelectorAll('.tyreOpt')]
+  for(const btn of optionsList)btn.onclick=e=>{
+    e.stopPropagation()
+    const i=Number(btn.dataset.tyre),t=tyres[i]
+    if(game?.setTyre?.(i)){
+      fitted.textContent=t.code;fitted.style.color=t.color
+      fitted.title=`${t.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${t.name} 타이어, 눌러서 바꾸기`)
+    }
+    closeTyreMenu()
+  }
+  fitted.onclick=e=>{e.stopPropagation();if(tyreMenu.hidden)openTyreMenu();else closeTyreMenu()}
+  document.addEventListener('pointerdown',e=>{if(!tyreMenu.hidden&&tyreBox&&!tyreBox.contains(e.target))closeTyreMenu()},true)
+}
+function closeTyreMenu(){
+  if(!tyreMenu||tyreMenu.hidden)return
+  tyreMenu.hidden=true;fitted.setAttribute('aria-expanded','false')
+}
+function openTyreMenu(){
+  const code=(fitted.textContent||'').trim()
+  for(const btn of tyreMenu.querySelectorAll('.tyreOpt')){
+    const t=tyres[Number(btn.dataset.tyre)]
+    btn.setAttribute('aria-selected',String(t.code===code))
+  }
+  tyreMenu.hidden=false;fitted.setAttribute('aria-expanded','true')
+}
+function syncTyreUI(t){
+  if(!fitted||!t)return
+  fitted.textContent=t.code;fitted.style.color=t.color
+  fitted.title=`${t.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${t.name} 타이어, 눌러서 바꾸기`)
+}
+
 function applyControl(){
   race.dataset.control=options.control
+  closeTyreMenu()
   if(options.control==='tilt'){
-    try{
-      const result=game?.enableTilt?.()
-      return Promise.resolve(result).then(ok=>{tiltError=!ok;return !!ok}).catch(()=>{tiltError=true;return false})
-    }catch{tiltError=true;return Promise.resolve(false)}
+    let state=null
+    try{state=game?.prepareTilt?.()}catch{state=null}
+    tiltError=!state||state.state==='unsupported'
+  }else tiltError=false
+  syncTiltMonitor()
+  return Promise.resolve(!tiltError)
+}
+function syncTiltMonitor(){
+  clearInterval(tiltTimer);tiltTimer=0
+  updateTiltWidgets()
+  if(options.control==='tilt')tiltTimer=setInterval(updateTiltWidgets,120)
+}
+function updateTiltWidgets(){
+  const st=game?.tiltState?.()||{state:options.control==='tilt'?'idle':'off',supported:true,active:false,ready:false,output:0,angle:0}
+  const prompt=$('#tiltPrompt')
+  if(prompt){
+    const needs=['permission','denied','unsupported','unavailable'].includes(st.state)
+    prompt.hidden=!(options.control==='tilt'&&!race.hidden&&needs)
+    if(!prompt.hidden){
+      const label=st.state==='permission'?'기울기 센서 허용':st.state==='denied'?'기울기 권한 다시 허용':st.state==='unsupported'?'기울기 센서를 쓸 수 없어요':'기울기 센서 다시 찾기'
+      const span=prompt.querySelector('span');if(span&&span.textContent!==label)span.textContent=label
+    }
   }
-  tiltError=false
-  return Promise.resolve(true)
+  const box=$('#tiltBox');if(!box||box.hidden)return
+  const warn=$('#tiltWarn'),allow=$('#tiltAllow'),stateEl=$('#tiltState'),angleEl=$('#tiltAngle')
+  let msg='',tone=''
+  if(st.state==='unsupported'){msg='이 기기나 브라우저는 기울기 센서를 지원하지 않아요. 다른 조이스틱을 골라 주세요.';tone='bad'}
+  else if(st.state==='permission'){msg='기울기 센서를 쓰려면 권한을 허용해야 해요. 아래 센서 허용 버튼을 눌러 주세요.';tone='warn'}
+  else if(st.state==='denied'){msg='기울기 권한이 거부됐어요. 브라우저 설정에서 허용한 뒤 다시 눌러 주세요.';tone='bad'}
+  else if(st.state==='unavailable'){msg='기울기 센서 신호가 없어요. 기기를 살짝 움직여 보거나 실제 휴대폰·태블릿에서 열어 주세요.';tone='warn'}
+  else if(st.state==='waiting'||st.state==='idle'){msg='기울기 센서를 준비하는 중이에요. 기기를 살짝 움직여 주세요.';tone='info'}
+  if(warn){warn.hidden=!msg;if(warn.textContent!==msg)warn.textContent=msg;if(warn.dataset.tone!==tone)warn.dataset.tone=tone}
+  if(allow){
+    const show=['permission','denied','unavailable'].includes(st.state)
+    if(allow.hidden===show)allow.hidden=!show
+    const label=st.state==='permission'?'센서 허용':st.state==='denied'?'권한 다시 허용':'센서 다시 찾기'
+    if(allow.textContent!==label)allow.textContent=label
+  }
+  if(stateEl){const label=st.ready&&st.state==='active'?'기울기 조종 준비됨':st.state==='active'?'중앙 자세를 잡는 중…':'기울기 센서';if(stateEl.textContent!==label)stateEl.textContent=label}
+  if(angleEl){
+    const deg=st.ready?st.angle:0
+    const label=!st.ready?'—':Math.abs(deg)<.5?'중앙':`${deg>0?'오른쪽':'왼쪽'} ${Math.abs(deg).toFixed(1)}°`
+    if(angleEl.textContent!==label)angleEl.textContent=label
+  }
+  box.style.setProperty('--tilt-shift',`${(clamp(st.output||0,-1,1)*46).toFixed(1)}%`)
+  box.classList.toggle('is-ready',!!st.ready)
 }
 const pad=(n,k=2)=>String(n).padStart(k,'0')
 function format(time){
@@ -209,6 +284,7 @@ function paintMulti(state=multi.getState()){
   wireMulti(state)
 }
 function beginRaceFresh(env){
+  closeTyreMenu()
   if(panel.open)panel.close()
   $('#notice').hidden=true
   if(game.running)game.stop()
@@ -233,8 +309,9 @@ function help(){
    <p>타이어를 교체하려면 마지막 시케인에서 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. 4번과 19번 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
-   <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 오른쪽에 크게 표시되고 왼쪽 페달로 가속·제동해요. 설정의 컨트롤러 민감도는 버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요. 기울기는 처음 잠깐의 중앙 자세를 기준으로 태블릿의 좌우 기울기에 맞춰 정확하게 방향을 잡아요.</p>
-   <p>밤이나 비가 오면 서킷의 조명등이 켜지고 차량 뒤의 빨간 불빛이 보여요. 차량 앞쪽에는 전조등이 없어요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
+   <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 오른쪽에 크게 표시되고 왼쪽 페달로 가속·제동해요. 핸들은 가운데에서 조금 움직여도 부드럽게 반응하고, 끝까지 밀면 최대한 꺾여요. 설정의 컨트롤러 민감도는 버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요. 기울기는 처음 잠깐의 중앙 자세를 기준으로 태블릿의 좌우 기울기에 맞춰 방향을 잡아요. 아이폰·아이패드는 설정이나 주행 화면의 센서 허용 버튼을 한 번 눌러 권한을 허용해 주세요. 자세가 바뀌면 중앙 보정을 다시 누르세요.</p>
+   <p>주행 중 위쪽의 타이어 표시를 누르면 소프트·미디엄·하드·인터미디어트·웨트 목록이 버튼 아래에 열려요. 원하는 타이어를 누르면 바로 바뀌어요.</p>
+   <p>밤이나 비가 오면 서킷의 조명등이 켜지고 차량 뒤의 빨간 불빛이 보여요. 차량 앞쪽에는 전조등이 없어요. 뒷불은 번지지 않고 또렷하게 보여요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
    <p>설정의 멀티플레이에서 방을 만들면 6자리 코드가 나와요. 같은 Wi-Fi 기기가 그 코드를 입력하면 함께 달릴 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
@@ -247,13 +324,17 @@ function settings(){
     <section class="prefGroup">
       <h3>조작</h3>
       <div class="prefRow prefSelect"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
+      <div class="tiltBox" id="tiltBox" ${options.control==='tilt'?'':'hidden'}>
+        <div class="tiltTop"><span class="tiltMeter" aria-hidden="true"><i></i></span><div class="tiltRead"><b id="tiltState">기울기 센서</b><small id="tiltAngle">—</small></div></div>
+        <p id="tiltWarn" class="warn" role="status" hidden></p>
+        <div class="tiltActions"><button type="button" class="tiltBtn primary" id="tiltAllow" hidden>센서 허용</button><button type="button" class="tiltBtn" id="tiltZero">현재 자세를 중앙으로</button></div>
+      </div>
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
         <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
       </div>
       <p class="hint" id="sensHint">버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요.</p>
-      <p id="tiltWarn" class="warn" role="status" ${tiltError&&options.control==='tilt'?'':'hidden'}>기기 기울기 센서를 쓸 수 없어요. 권한을 허용하거나 다른 조이스틱을 고르세요.</p>
       ${flip('precision','미세 조향',options.precision)}
       ${flip('line','바닥 안내 화살표',options.line)}
       ${flip('haptic','햅틱 진동',options.haptic)}
@@ -284,7 +365,8 @@ function settings(){
       options[key]=e.target.value;save()
       if(key==='quality')game?.refreshOptions?.()
       if(key==='control'){
-        applyControl().then(ok=>{const warn=$('#tiltWarn');if(warn&&options.control==='tilt')warn.hidden=ok})
+        const box=$('#tiltBox');if(box)box.hidden=options.control!=='tilt'
+        applyControl();updateTiltWidgets()
       }
     }
   }
@@ -314,12 +396,17 @@ function settings(){
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
     }
   }
+  const tiltAllow=$('#tiltAllow');if(tiltAllow)tiltAllow.onclick=async()=>{try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
+  const tiltZero=$('#tiltZero');if(tiltZero)tiltZero.onclick=()=>{game?.recenterTilt?.();updateTiltWidgets()}
+  updateTiltWidgets()
   $('#openMulti').onclick=openMulti
 }
 $('#help').onclick=help;$('#settings').onclick=settings
+const tiltPrompt=$('#tiltPrompt');if(tiltPrompt)tiltPrompt.onclick=async()=>{try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
 function pause(){
   if(loading||race.hidden)return
+  closeTyreMenu()
   game.stop()
   show('일시 정지',`<div class="pauseList"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="prefs"><i data-lucide="settings"></i>설정</button><button id="guide"><i data-lucide="gamepad-2"></i>조작법</button></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div>`,'pause')
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
@@ -360,6 +447,7 @@ function pitControls(){
 }
 function openGarage(){
   servicing=true
+  closeTyreMenu()
   game.stop();race.hidden=true;menu.hidden=false;menu.scrollTop=0
   const list=$('#compoundList')
   const base=import.meta.env.BASE_URL
@@ -386,6 +474,7 @@ async function prepare(){
 $('#retry').onclick=prepare
 prepare()
 function start(tyre){
+  closeTyreMenu()
   $('#notice').hidden=true
   race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
   menu.hidden=true;race.hidden=false
@@ -393,10 +482,13 @@ function start(tyre){
   let env
   if(fresh&&multi.connected&&multi.role==='host'){env=game.conditionsState();multi.startRace(env)}
   game.start(fresh,tyre,env);servicing=false
+  if(fresh)syncTyreUI(tyres[1])
+  updateTiltWidgets()
   $('#compoundList').replaceChildren()
 }
 document.addEventListener('keydown',e=>{
   if(e.repeat||loading||panel.open)return
+  if(e.code==='Escape'&&!tyreMenu.hidden){e.preventDefault();closeTyreMenu();return}
   if(game?.running){
     if(e.code==='Escape'||e.code==='KeyP'){e.preventDefault();pause()}
     if(e.code==='KeyC')camera()

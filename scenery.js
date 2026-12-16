@@ -111,6 +111,7 @@ const frag=`
 uniform sampler2D asphalt,grass,sand,trees,labels,media,sky;
 uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
+uniform vec3 uLampPos[4];
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
@@ -236,7 +237,17 @@ void main(){
     col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
   }
   col*=skyTint*lightLevel;
-  if(id==14){vec2 lc=coord-.5;float core=1.-smoothstep(.08,.52,length(lc));col=mix(vec3(.16,.18,.21),mix(vec3(1.12,1.02,.84),vec3(1.62,1.46,1.16),core),smoothstep(.02,.4,uLamp));}
+  if(id==14){
+    // Each lens has a hot ceramic core, a soft warm halo and a dark bezel.
+    vec2 lc=coord-.5;float r=length(lc)*2.;
+    float bezel=smoothstep(.78,.98,max(abs(lc.x),abs(lc.y))*2.);
+    float core=exp(-r*r*7.2),halo=exp(-r*r*2.3)*.34;
+    vec3 off=vec3(.075,.09,.115)*(.72+.28*(1.-r));
+    vec3 lit=mix(vec3(.94,.73,.45),vec3(1.,.975,.9),core);
+    lit=mix(lit,vec3(1.,.82,.56),halo*.45);
+    lit=mix(lit,vec3(.045,.055,.07),bezel*.92);
+    col=mix(off,lit*1.04,smoothstep(.015,.32,uLamp));
+  }
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if(id!=4&&id!=5&&id!=11&&dist<58.){
       DirectionalLightShadow sm=directionalLightShadows[0];
@@ -246,17 +257,24 @@ void main(){
       col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
-  // Permanent circuit floodlights switch on in darkness or rain. Each mast
-  // washes the road and verge below it with a broad, soft pool of warm light.
+  // Permanent circuit floodlights switch on in darkness or rain. Every 52 m
+  // mast pair throws a broad warm-white pool inward onto the road, kerb, grass
+  // and pit apron. The two nearest stations overlap, so half-way between masts
+  // is still lit instead of falling into a dark gap.
   if(uLamp>.002&&(id==1||id==2||id==3||id==9||id==10)){
-    float li=floor(p.y/${lampSpacing.toFixed(1)}+.5);
-    float ds=p.y-li*${lampSpacing.toFixed(1)};
-    float ax=abs(p.x);
-    float along=ds/16.5;
-    float lateral=(ax-${(EDGE+2.7).toFixed(2)})/9.0;
-    float pool=exp(-along*along-lateral*lateral);
-    float spill=exp(-ds*ds/1350.-pow((ax-${(EDGE+3.5).toFixed(2)})/17.,2.))*.18;
-    col+=(col*.74+tone*vec3(1.,.83,.60)*.47)*(pool+spill)*uLamp*1.32;
+    float spacing=${lampSpacing.toFixed(1)};
+    float nearest=floor(p.y/spacing+.5);
+    float pool=0.;
+    for(int k=-1;k<=1;k++){
+      float ds=(p.y-(nearest+float(k))*spacing)/23.5;
+      float lat=(abs(p.x)-${(lampX-5.9).toFixed(2)})/10.2;
+      float r2=ds*ds+lat*lat;
+      pool+=exp(-r2*1.04)*(.86+.14*exp(-r2*.2));
+    }
+    float edge=1.-smoothstep(${(EDGE+13.).toFixed(2)},${(EDGE+24.).toFixed(2)},abs(p.x));
+    pool*=mix(.5,1.,edge);
+    vec3 lampCol=vec3(1.,.9,.77);
+    col+=(col*.8+tone*lampCol*.44)*(pool*.72)*uLamp*1.62;
   }
   // Wet road: puddles mirror the sky, drops ripple the surface and rain splashes on it.
   if(wet>.001&&(id==1||id==2||id==3)){
@@ -275,6 +293,20 @@ void main(){
     col=mix(col,col*.45+skyReflection(R)*1.05,k);
     col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.14+.55*puddle):.05);
     col+=vec3(.62,.72,.84)*rip*puddle*.85;
+    // Wet tarmac mirrors the closest floodlights as warm, crisp highlights.
+    if(road&&uLamp>.002){
+      vec3 glint=vec3(0.);
+      for(int i=0;i<4;i++){
+        vec3 toL=uLampPos[i]-world;
+        float d2=max(dot(toL,toL),1.);
+        vec3 Ld=toL*inversesqrt(d2);
+        vec3 Hd=normalize(Ld+V);
+        float nh=max(dot(N,Hd),0.);
+        float atten=1./(1.+d2/720.);
+        glint+=vec3(1.,.87,.70)*(pow(nh,150.)*1.25+pow(nh,24.)*.22)*atten;
+      }
+      col+=glint*uLamp*amount*(.34+.9*puddle);
+    }
     if(uRain>.02&&road){
       float sp=splashes(q,uTime);
       col+=vec3(.74,.84,.96)*sp*uRain*(1.-smoothstep(6.,34.,dist))*amount*1.15;
@@ -604,36 +636,35 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0},uLamp:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0},uLamp:{value:0},uLampPos:{value:[new T.Vector3(0,16,0),new T.Vector3(0,16,0),new T.Vector3(0,16,0),new T.Vector3(0,16,0)]}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   mat.uniforms.coverage={value:Number(coverage)}
-  // Downward floodlight beams: a soft cone of scattered warm light drops from
-  // every mast head and widens over the track. The cone is real geometry with
-  // depth testing, so it is hidden by stands, trees, hills and barriers and
-  // never leaks through other parts of the circuit.
+  // Soft volumetric floodlight shafts. Each mast carries a wide outer cone
+  // and a narrower hot inner cone. Density follows the viewing ray through the
+  // volume (brightest through the middle, fading to the silhouette) instead of
+  // outlining the cone rim. Depth testing hides shafts behind stands, trees,
+  // hills and barriers, and a near fade keeps a shaft from whitening the whole
+  // screen when the camera passes through it.
   const beams=(()=>{
-    const pos=[],uv=[],index=[]
-    const segs=14,rings=4
+    const pos=[],uv=[],index=[],core=[]
+    const segs=16,rings=5
     const axis=new T.Vector3(),sideV=new T.Vector3(),upV=new T.Vector3(),center=new T.Vector3(),top=new T.Vector3(),bottom=new T.Vector3(),ref=new T.Vector3(0,0,1)
-    for(let s=0;s<length;s+=lampSpacing)for(const side of [-1,1]){
-      if(side===1&&(s>=pitEntry||s<370))continue
-      top.copy(at(s,side*(lampX-.1),lampHeight-.42))
-      bottom.copy(at(s,side*(lampX-5.2),.05))
+    const addCone=(ts,side,inner)=>{
+      top.copy(at(ts,side*(lampX-.1),lampHeight-.42))
+      bottom.copy(at(ts,side*(lampX-5.2),.04))
       axis.copy(bottom).sub(top)
       const L=axis.length();axis.divideScalar(L)
-      sideV.crossVectors(axis,ref)
-      if(sideV.lengthSq()<1e-6)sideV.set(1,0,0)
-      sideV.normalize();upV.crossVectors(sideV,axis).normalize()
+      sideV.crossVectors(axis,ref);if(sideV.lengthSq()<1e-6)sideV.set(1,0,0);sideV.normalize();upV.crossVectors(sideV,axis).normalize()
       const base=pos.length/3
       for(let j=0;j<=rings;j++){
         const t=j/rings
         center.copy(top).addScaledVector(axis,L*t)
-        const rad=.85+Math.pow(t,.78)*7.4
+        const rad=inner?.22+Math.pow(t,.72)*2.9:.78+Math.pow(t,.8)*7.6
         for(let k=0;k<=segs;k++){
           const a=k/segs*Math.PI*2,cs=Math.cos(a)*rad,sn=Math.sin(a)*rad
           pos.push(center.x+sideV.x*cs+upV.x*sn,center.y+sideV.y*cs+upV.y*sn,center.z+sideV.z*cs+upV.z*sn)
-          uv.push(k/segs,t)
+          uv.push(k/segs,t);core.push(inner?1:0)
         }
       }
       for(let j=0;j<rings;j++)for(let k=0;k<segs;k++){
@@ -641,22 +672,34 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
         index.push(a,b,a+1,a+1,b,b+1)
       }
     }
+    for(let s=0;s<length;s+=lampSpacing)for(const side of [-1,1]){
+      if(side===1&&(s>=pitEntry||s<370))continue
+      addCone(s,side,false);addCone(s,side,true)
+    }
     const geo=new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    geo.setAttribute('aCore',new T.Float32BufferAttribute(core,1))
     geo.setIndex(index);geo.computeVertexNormals()
     const material=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,side:T.DoubleSide,blending:T.AdditiveBlending,fog:false,
-      uniforms:{uLamp:{value:0}},
-      vertexShader:`varying vec2 vUv;varying vec3 vN,vV;varying float vD;
-        void main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);vD=-mv.z;gl_Position=projectionMatrix*mv;}`,
-      fragmentShader:`uniform float uLamp;varying vec2 vUv;varying vec3 vN,vV;varying float vD;
+      uniforms:{uLamp:{value:0},uRain:{value:0},uCloud:{value:0},uWet:{value:0}},
+      vertexShader:`attribute float aCore;varying vec2 vUv;varying float vCore;varying vec3 vN,vV;varying float vD;
+        void main(){vUv=uv;vCore=aCore;vec4 mv=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);vD=-mv.z;gl_Position=projectionMatrix*mv;}`,
+      fragmentShader:`uniform float uLamp,uRain,uCloud,uWet;
+        varying vec2 vUv;varying float vCore;varying vec3 vN,vV;varying float vD;
         void main(){
-          float top=smoothstep(.0,.14,vUv.y)*(1.-smoothstep(.55,1.,vUv.y));
-          float body=pow(1.-vUv.y,2.1)*.72+.28*top;
-          float rim=pow(1.-abs(dot(normalize(vN),normalize(vV))),1.4);
-          float farFade=1.-smoothstep(95.,210.,vD);
-          float a=(.018+.062*body)*(.28+.72*rim)*farFade*uLamp;
-          gl_FragColor=vec4(vec3(1.,.82,.58)*1.35,a);
+          float facing=abs(dot(normalize(vN),normalize(vV)));
+          float body=pow(facing,1.7);
+          float topFade=smoothstep(0.,.10,vUv.y);
+          float bottomFade=1.-smoothstep(.72,1.,vUv.y);
+          float nearFade=smoothstep(1.8,7.,vD);
+          float farFade=1.-smoothstep(105.,225.,vD);
+          float axial=mix(.34,1.,pow(1.-vUv.y,1.25));
+          float scatter=.44+.62*uRain+.24*uWet;
+          float strength=mix(.085,.17,vCore);
+          float a=body*topFade*bottomFade*nearFade*farFade*axial*strength*scatter*uLamp;
+          vec3 tint=mix(vec3(1.,.87,.68),vec3(1.,.94,.82),vCore);
+          gl_FragColor=vec4(tint,a*1.4);
         }`})
     const mesh=new T.Mesh(geo,material);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false;scene.add(mesh)
     return mesh
@@ -719,7 +762,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
-  update.setConditions=(env,dt=0,lampLevel=0,pixelHeight=0)=>{
+  update.setConditions=(env,dt=0,lampLevel=0,pixelHeight=0,playerS=pitStart)=>{
     const u=mat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
@@ -727,7 +770,14 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uCloud.value=env.cloud;u.uTime.value+=dt
     u.uLamp.value=lampLevel
-    beams.material.uniforms.uLamp.value=lampLevel
+    // Nearest two mast pairs in world space for wet-road floodlight glints.
+    const baseStation=Math.floor(wrap(playerS)/lampSpacing)*lampSpacing
+    let li=0
+    for(let k=0;k<2;k++)for(const side of [-1,1]){
+      u.uLampPos.value[li++].copy(at(baseStation+k*lampSpacing,side*(lampX-.1),lampHeight-.42))
+    }
+    const bu=beams.material.uniforms
+    bu.uLamp.value=lampLevel;bu.uRain.value=env.rain;bu.uCloud.value=env.cloud;bu.uWet.value=env.wet
     beams.visible=lampLevel>.015
   }
   update.sky=sky

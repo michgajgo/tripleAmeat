@@ -19,6 +19,11 @@ export function newCar(){
   refreshTyres(c);return c
 }
 export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
+export function changeTyres(c,tyre){
+  if(!tyres.includes(tyre))return false
+  c.tyre=tyre;c.fitted=c.lap;refreshTyres(c)
+  return true
+}
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1
@@ -31,15 +36,15 @@ function steering(c,input,options,v,pulse){
   const direction=clamp(input.steer,-1,1)
   const sensitivity=clamp(options.sensitivity??1,.5,2)
   const analog=options.control==='wheel'||options.control==='tilt'
-  // Analog steering is already smoothed by touch.js, so it answers faster while
-  // a sensitivity setting gives finger-tapped buttons a quicker or calmer ramp.
-  const baseRise=analog?.048+.00055*v:(options.precision?.102+.00123*v:.067+.0006*v)
+  // Wheel and tilt input ramp in gently so a small finger or wrist movement
+  // never snaps the front wheels. Tapped buttons keep their quicker response.
+  const baseRise=analog?.115+.001*v:(options.precision?.102+.00123*v:.067+.0006*v)
   const rise=baseRise/(.62+.38*sensitivity)
-  const release=.032+.00035*v
+  const release=analog?.06+.0004*v:.032+.00035*v
   c.axis=approach(c.axis,direction,Math.abs(direction)<.02?release:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
   const range=clamp(.4/(1+v*v*.00095),.045,.4)
-  c.steer=approach(c.steer,manual,.027)
+  c.steer=approach(c.steer,manual,analog?.04:.027)
   c.wheelAngle=c.steer*range
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.

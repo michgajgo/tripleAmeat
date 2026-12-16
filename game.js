@@ -5,7 +5,8 @@ import {makeCar} from './race-car.js'
 import {makeCockpit} from './cockpit.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke} from './effects.js'
-import {advance,step,newCar,toggleDRS,fitTyres} from './drive.js'
+import {advance,step,newCar,toggleDRS,fitTyres,changeTyres} from './drive.js'
+import {tyres} from './tyres.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -39,9 +40,10 @@ export async function createGame(view,options,events){
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   const atmosphere=makeAtmosphere(scene,chunks.sky)
   let env=conditions.advance(0)
-  // Two pooled point lights sit under the nearest floodlight mast and follow
-  // the player smoothly. They lift the car bodywork at night without shadows.
-  const lampLights=[0,1].map(()=>{const l=new T.PointLight(0xffe3bd,0,38,1.7);scene.add(l);return l})
+  // Four pooled point lights cover the two nearest lamp stations on both
+  // sides. Gaussian weights overlap between masts, so the light on the car
+  // bodywork does not pop when the player passes a lamp.
+  const lampLights=[0,1,2,3].map(()=>{const l=new T.PointLight(0xffe6c8,0,42,1.7);scene.add(l);return l})
   const garage=makeGarage();scene.add(garage)
   const guide=makeGuidance(scene)
   const {mesh:car,animate:animateCar,makeGhost}=makeCar();scene.add(car)
@@ -284,11 +286,17 @@ export async function createGame(view,options,events){
     side.crossVectors(front,up).normalize()
     sun.target.position.copy(p).addScaledVector(front,preview?0:9)
     sun.position.copy(sun.target.position).add(lightVector)
-    const station=Math.round(s/lampSpacing)*lampSpacing
-    const nearLamp=env.lamp*(options.quality==='low'?0:1)*(1-clamp(Math.abs(s-station)/(lampSpacing*.5),0,1)**2*.86)
-    for(let i=0;i<2;i++){
-      lampLights[i].position.copy(at(station,(i?1:-1)*(lampX-5),10.6))
-      lampLights[i].intensity=nearLamp*(coarse?42:64)
+    const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
+    const lampGain=env.lamp*(options.quality==='low'?0:1)*(coarse?34:48)
+    for(let k=0;k<2;k++){
+      const station=lampBase+k*lampSpacing
+      const along=wrap(s-station+length*.5)-length*.5
+      const falloff=Math.exp(-.5*(along/24)**2)
+      for(let side=0;side<2;side++){
+        const i=k*2+side
+        lampLights[i].position.copy(at(station,(side?1:-1)*(lampX-5),11.2))
+        lampLights[i].intensity=lampGain*falloff
+      }
     }
     // Two low-pass stages on a unit boom. Looking along the car's actual
     // heading rather than a point down the circuit prevents hairpin snaps.
@@ -341,7 +349,7 @@ export async function createGame(view,options,events){
     else camera.fov=47+zoom+Math.max(0,1.25-camera.aspect)*24
     camera.updateProjectionMatrix()
     atmosphere.update(env,camera.position,delta,!preview,software||options.quality==='low'?0:1,inside?1:.55)
-    chunks.setConditions(env,delta,clamp(env.lamp,0,1),renderer.domElement.height)
+    chunks.setConditions(env,delta,clamp(env.lamp,0,1),renderer.domElement.height,s)
     // Tyre smoke on hard manual braking or a locked slide.
     const smokeLevel=inside||preview?0:Math.max(clamp((input.brake-.5)/.5,0,1)*clamp((v-22)/18,0,1),clamp((c.skid-.55)*1.8,0,1)*clamp((v-16)/16,0,1))
     if(smokeLevel>.01&&running){
@@ -380,13 +388,13 @@ export async function createGame(view,options,events){
     weatherEl.disabled=!!env.fixedWeather;weatherEl.title=env.fixedWeather?'날씨 고정 중 · 설정에서 끄기':'눌러서 날씨 바꾸기'
     if(fitted.textContent!==c.tyre.code){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
-      fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
+      fitted.title=`${c.tyre.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${c.tyre.name} 타이어, 눌러서 바꾸기`)
     }
     pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
     pitLimit.hidden=!c.limiter;drs.hidden=!c.eligible
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
     if(wheelEl){
-      const turn=Math.round(c.steer*118*2)/2
+      const turn=Math.round(c.steer*106*2)/2
       if(turn!==lastWheelTurn){lastWheelTurn=turn;wheelEl.style.setProperty('--turn',turn+'deg')}
     }
     if(!preview&&options.mini)updateMap(s,x)
@@ -445,8 +453,16 @@ export async function createGame(view,options,events){
     },
     stop(){running=false;cancelAnimationFrame(raf);reset();quiet();atmosphere.clear?.()},
     blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
+    prepareTilt(){return touches.prepareTilt()},
     enableTilt(){return touches.enableTilt()},
+    tiltState(){return touches.tiltInfo()},
     recenterTilt,
+    setTyre(index){
+      if(!running||!c||!tyres[index])return false
+      const ok=changeTyres(c,tyres[index])
+      if(ok){dirty=true;draw(0)}
+      return ok
+    },
     refreshOptions(){resize();dirty=true;if(running)draw(0)},
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},

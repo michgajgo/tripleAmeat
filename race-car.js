@@ -106,9 +106,7 @@ export function makeCar(){
   const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.9,roughness:.08,envMapIntensity:1})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.3,metalness:.82,envMapIntensity:1})
   const wheelGroup=wheels();root.add(car,wheelGroup.mesh)
-  const glow=new T.MeshBasicMaterial({color:0xff1827})
-  // Rear lamp meshes use the glow material. Record their 3D centres for halos.
-  const lampSpots=[]
+  const glow=new T.MeshBasicMaterial({color:0xff1827,toneMapped:false})
   const add=(g,m,x,y,z)=>{
     g.translate(x,y,z)
     if(!parts.has(m))parts.set(m,[])
@@ -208,7 +206,6 @@ export function makeCar(){
     box(paint,.596*side,.918,2.093,.036,.073,.36,.09)
     box(ivory,.609*side,.875,2.093,.01,.011,.36,.09)
     box(glow,.588*side,.765,2.297,.019,.165,.013)
-    lampSpots.push({x:.588*side,y:.765,z:2.312,size:.46})
     for(let n=0;n<5;n++)box(carbon,.57*side,.6-n*.024,.01+n*.057,.345,.016,.055,.36)
     for(let n=0;n<3;n++)box(carbon,.69*side,.17,.32+n*.26,.038,.062,.11)
     tube(carbon,[side*.25,.23,1.81],[side*.2,.83,2.11],.038)
@@ -229,7 +226,6 @@ export function makeCar(){
   for(let n=-4;n<=4;n++)box(carbon,n*.138,.172,2.111,.015,.158,.436,-.131)
   box(carbon,0,.308,2.185,.138,.175,.034)
   for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)box(glow,i*.032,.307+j*.026,2.209,.026,.019,.014)
-  lampSpots.push({x:0,y:.307,z:2.228,size:.9})
   tube(trim,[0,.51,1.64],[0,.513,2.142],.083)
   tube(carbon,[0,.513,2.14],[0,.513,2.148],.074)
   const exhaust=new T.Mesh(new T.TorusGeometry(.075,.005,8,36),bright);exhaust.position.set(0,.513,2.147);car.add(exhaust)
@@ -274,20 +270,9 @@ export function makeCar(){
     }
     return {group,animate,material}
   }
-  // Soft red halo at each rear lamp, a light pool behind the car and a red point
-  // light that reaches the garage and nearby bodywork. All are dark in daylight.
-  const haloCanvas=document.createElement('canvas');haloCanvas.width=haloCanvas.height=128
-  const hctx=haloCanvas.getContext('2d'),haloGrad=hctx.createRadialGradient(64,64,0,64,64,64)
-  haloGrad.addColorStop(0,'rgba(255,255,255,1)');haloGrad.addColorStop(.2,'rgba(255,214,196,.74)');haloGrad.addColorStop(.52,'rgba(255,72,60,.27)');haloGrad.addColorStop(1,'rgba(255,30,30,0)')
-  hctx.fillStyle=haloGrad;hctx.fillRect(0,0,128,128)
-  const haloTex=new T.CanvasTexture(haloCanvas);haloTex.colorSpace=T.SRGBColorSpace
-  const halos=lampSpots.map(({x,y,z,size})=>{
-    const material=new T.SpriteMaterial({map:haloTex,color:0xff2a2a,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
-    const sprite=new T.Sprite(material);sprite.position.set(x,y,z);sprite.scale.setScalar(size);sprite.renderOrder=6;car.add(sprite)
-    return {material,sprite,size}
-  })
-  const roadLight=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:haloTex,color:0xff241f,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}))
-  roadLight.rotation.x=-Math.PI/2;roadLight.position.set(0,.055,3.15);roadLight.scale.set(3.8,5.6,1);roadLight.renderOrder=2;car.add(roadLight)
+  // The rear lamps stay crisp: bright lamp faces plus a real point light that
+  // reaches nearby bodywork. No camera-facing halo or light pool plane behind
+  // the car, which looked like a blurry patch on the road in dark weather.
   const tailLamp=new T.PointLight(0xff1e26,0,9,2);tailLamp.position.set(0,.55,2.85);car.add(tailLamp)
   const shadow=new T.Mesh(new T.PlaneGeometry(3.55,6.6),new T.ShaderMaterial({transparent:true,depthWrite:false,
     vertexShader:'varying vec2 tc; void main(){tc=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -301,14 +286,8 @@ export function makeCar(){
     car.visible=!inside
     wheelGroup.animate(c)
     const level=inside?0:clamp(env?.lamp??0,0,1),braking=c.braking
-    glow.color.setHex(level>.04?(braking?0xff7a78:0xff2b31):(braking?0xff363f:0x97000b))
-    for(const {material,sprite,size} of halos){
-      material.opacity=level*(braking?1:.88)
-      material.color.setHex(braking?0xff655c:0xff2a2a)
-      sprite.scale.setScalar(size*(.82+.18*level+(braking?.12:0)))
-    }
-    roadLight.material.opacity=level*(braking?.62:.4)
-    tailLamp.intensity=level*(braking?6.4:4.4)
+    glow.color.setHex(level>.04?(braking?0xff8a84:0xff3038):(braking?0xff4048:0x8f000a))
+    tailLamp.intensity=level*(braking?5.2:3.6)
     tailLamp.visible=!inside&&level>.02
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))

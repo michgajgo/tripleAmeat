@@ -41,7 +41,10 @@
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
       <span id="conditions" aria-label="현재 시각과 날씨"><button type="button" id="clock" title="눌러서 시간 바꾸기" aria-label="시각 바꾸기">08:00</button><i></i><button type="button" id="weather" title="눌러서 날씨 바꾸기" aria-label="날씨 바꾸기">맑음</button></span>
       <span id="fps" hidden></span>
-      <span id="fitted" aria-label="미디엄 타이어" title="미디엄 타이어">M</span>
+      <div class="tyreBox" id="tyreBox">
+        <button type="button" id="fitted" aria-label="미디엄 타이어, 눌러서 바꾸기" title="미디엄 타이어 · 눌러서 바꾸기" aria-haspopup="listbox" aria-controls="tyreMenu" aria-expanded="false">M</button>
+        <div class="tyreMenu" id="tyreMenu" role="listbox" aria-label="타이어 종류" hidden></div>
+      </div>
       <button class="circle" id="camera" aria-label="시점 변경" aria-keyshortcuts="C" title="시점 변경 (C)"><i data-lucide="camera"></i></button>
       <button class="circle" id="raceExpand" aria-label="전체 화면"><i data-lucide="maximize"></i></button>
     </div>
@@ -66,6 +69,7 @@
         <div><b class="gear">N</b> <em>기어</em></div><b class="speed">0</b> <i>km/h</i>
       </div>
     </div>
+    <button type="button" id="tiltPrompt" hidden><i data-lucide="smartphone" aria-hidden="true"></i><span>기울기 센서 허용</span></button>
     <div id="pitLimit" hidden>피트 100 km/h</div>
     <div id="pitHint" role="status" hidden>오른쪽 노란 팀 박스 안에 정차하세요</div>
     <button id="drs" hidden aria-label="DRS 전환" aria-pressed="false" aria-keyshortcuts="E">DRS <span class="keyboard" aria-hidden="true">E</span></button>
