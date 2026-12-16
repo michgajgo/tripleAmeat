@@ -50,8 +50,6 @@ export async function createGame(view,options,events){
   const garage=makeGarage();scene.add(garage)
   const guide=makeGuidance(scene)
   const {mesh:car,animate:animateCar,makeGhost}=makeCar();scene.add(car)
-  // The downward mirror pass uses the same lighting as the main view.
-  for(const light of [sun,hemi,...lampLights])light.layers.enable(1)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const smoke=makeSmoke(scene,software||options.quality==='low'?44:88)
   const spray=makeSpray(scene,software||coarse)
@@ -332,7 +330,8 @@ export async function createGame(view,options,events){
     sun.target.position.copy(p).addScaledVector(front,preview?0:9)
     sun.position.copy(sun.target.position).add(lightVector)
     const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
-    const lampGain=(env.lamp*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?34:48)
+    const rainSoftness=1-.44*clamp(env.rain/.55,0,1)
+    const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?34:48)
     for(let k=0;k<2;k++){
       const station=lampBase+k*lampSpacing>=length?0:lampBase+k*lampSpacing
       const along=wrap(s-station+length*.5)-length*.5
@@ -401,7 +400,7 @@ export async function createGame(view,options,events){
     else camera.fov=47+zoom+Math.max(0,1.25-camera.aspect)*24
     camera.updateProjectionMatrix()
     atmosphere.update(env,camera.position,delta,!preview,economical?0:1,inside?1:.55,tunnel)
-    chunks.setConditions(env,delta,clamp(env.lamp,0,1),renderer.domElement.height,s)
+    chunks.setConditions(env,delta)
     const wet=env.wet*(1-tunnel*.96)
     spray.update(delta,env,front,c.speed)
     if(running&&!preview){
@@ -438,7 +437,6 @@ export async function createGame(view,options,events){
       const shadowEvery=options.quality==='high'&&!software?1:economical?4:2
       shadowTick=(shadowTick+1)%shadowEvery
       if(!running||dirty||shadowTick===0)renderer.shadowMap.needsUpdate=true
-      chunks.reflect(renderer,camera,s,economical?'low':options.quality,viewMode,lastCamera!==options.camera||dirty)
       renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
       if(lights===6)gridLocked=false
     }
