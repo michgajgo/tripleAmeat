@@ -1,0 +1,43 @@
+name: Sync snapshot
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-snapshot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    if: contains(github.event.head_commit.message, 'Sync cockpit, tilt steering, tyre menu and floodlight update')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download snapshot
+        run: curl -fsSL -o /tmp/src.tgz "https://tmpfiles.org/dl/1797408748.efd86316886736a1/wEA22CdujpMu/tripleameat-src.tgz"
+      - name: Verify snapshot
+        run: echo "036e42efceec219a7955079c60cb0e09e5a26dd02e40efbdb88608c93010e2b5  /tmp/src.tgz" | sha256sum -c -
+      - name: Extract and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tar -xzf /tmp/src.tgz -C .
+          rm -f .github/workflows/sync-snapshot.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Sync cockpit, tilt steering, tyre menu and floodlight update"
+            git push origin HEAD:main
+          fi
+          sleep 2
+          gh workflow run pages.yml --ref main
