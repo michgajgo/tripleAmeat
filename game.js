@@ -322,9 +322,11 @@ export async function createGame(view,options,events){
       camera.lookAt(focus)
     }else if(inside){
       cockpit.animate(c,gear)
-      camera.position.copy(p).addScaledVector(front,-.08+motion*c.brake*.008).addScaledVector(bank,.88+shake).addScaledVector(side,roll*.32)
+      camera.position.copy(p).addScaledVector(front,-.11+motion*c.brake*.008).addScaledVector(bank,.88+shake).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
-      const eyePitch=clamp((camera.aspect-1)*.04,-.03,.045)
+      // Raise the eye line so the road opens beneath the halo and the wheel
+      // sits at the lower edge. Taper on short screens to retain the LCD.
+      const eyePitch=clamp(.106-Math.max(0,camera.aspect-1.95)*.095,.035,.106)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
