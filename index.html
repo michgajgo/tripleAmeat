@@ -39,7 +39,7 @@
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
-      <span id="conditions" aria-label="현재 시각과 날씨"><b id="clock">08:00</b><i></i><span id="weather">맑음</span></span>
+      <span id="conditions" aria-label="현재 시각과 날씨"><button type="button" id="clock" title="눌러서 시간 바꾸기" aria-label="시각 바꾸기">08:00</button><i></i><button type="button" id="weather" title="눌러서 날씨 바꾸기" aria-label="날씨 바꾸기">맑음</button></span>
       <span id="fps" hidden></span>
       <span id="fitted" aria-label="미디엄 타이어" title="미디엄 타이어">M</span>
       <button class="circle" id="camera" aria-label="시점 변경" aria-keyshortcuts="C" title="시점 변경 (C)"><i data-lucide="camera"></i></button>
@@ -49,12 +49,20 @@
     <div id="chase">
       <div id="chrono"><div><em>lap</em> <b id="lap">1</b></div><span id="time">00:00.000</span></div>
       <div id="velocity">
-        <svg id="mini" viewBox="-94 -175 188 221" aria-label="진행 방향과 다음 코너" role="img" hidden>
-          <defs><linearGradient id="routeFade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-175" y2="46"><stop stop-color="white" stop-opacity="0"/><stop offset=".16" stop-color="white" stop-opacity=".76"/><stop offset=".8" stop-color="white" stop-opacity=".93"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient></defs>
-          <path id="route" fill="none" stroke="url(#routeFade)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
-          <path id="line" stroke="white" stroke-width="5"/>
-          <circle id="position" r="7" fill="#ffb42a" stroke="#fff5dc" stroke-width="2.4"/>
-        </svg>
+        <div id="minimap" role="img" aria-label="진행 방향과 다음 코너" hidden>
+          <svg id="mini" viewBox="-94 -175 188 221" aria-hidden="true">
+            <defs>
+              <linearGradient id="routeFade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-175" y2="46"><stop stop-color="white" stop-opacity="0"/><stop offset=".16" stop-color="white" stop-opacity=".76"/><stop offset=".8" stop-color="white" stop-opacity=".93"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+              <linearGradient id="mapFadeX" gradientUnits="userSpaceOnUse" x1="-94" y1="0" x2="94" y2="0"><stop offset="0" stop-color="black"/><stop offset=".16" stop-color="white"/><stop offset=".84" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient>
+              <mask id="mapFade" maskUnits="userSpaceOnUse" x="-94" y="-175" width="188" height="221"><rect x="-94" y="-175" width="188" height="221" fill="url(#mapFadeX)"/></mask>
+            </defs>
+            <g mask="url(#mapFade)">
+              <path id="route" fill="none" stroke="url(#routeFade)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+              <path id="line" stroke="white" stroke-width="5"/>
+              <circle id="position" r="7" fill="#ffb42a" stroke="#fff5dc" stroke-width="2.4"/>
+            </g>
+          </svg>
+        </div>
         <div><b class="gear">N</b> <em>기어</em></div><b class="speed">0</b> <i>km/h</i>
       </div>
     </div>
