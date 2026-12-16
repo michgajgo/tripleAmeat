@@ -118,7 +118,21 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #loading{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;font-weight:700;z-index:20}
 #loading img{width:66px}
 @media(max-height:490px){dialog{padding:14px 18px 16px}.dialogTitle{margin-bottom:8px}.dialogTitle h2{font-size:20px}.pauseList{grid-template-columns:1fr 1fr}.pauseList button{padding:9px 4px}.prefGroup{padding:10px 12px 9px}.prefRow{min-height:50px;padding:8px 0}.prefs{gap:9px}.prefToggle .switch{width:54px;height:32px}.prefToggle .switch:before{width:26px;height:26px}.prefToggle[aria-checked=true] .switch:before{transform:translateX(22px)}}
-@media(max-width:430px){.mpCards{grid-template-columns:1fr}.mpCards section{padding:12px}.mpCodeCard{padding:13px 10px 12px}}
+#panel[data-kind=multi]{width:min(610px,94vw);word-break:keep-all;overflow-y:auto}
+#mpInvalid{color:#ffb1ba;font-size:14px;line-height:1.6}
+.mpCards p,.mpLobby>.hint,.mpRoom>.hint,.mpLoading span,.mpCodeCard>span,.mpJoin input::placeholder{font-size:14px;line-height:1.7}
+.mpJoin input{font-size:16px;letter-spacing:.035em}
+.mpCodeCard .copyBtn{min-height:44px}
+@media(max-width:570px){.mpCards{grid-template-columns:1fr}.mpCards section{padding:12px}.mpCodeCard{padding:13px 10px 12px}}
+@media(max-height:440px) and (min-width:571px){
+  #panel[data-kind=multi]{max-height:97dvh;padding:10px 16px 14px}
+  .mpRoom{grid-template-columns:1fr 1.12fr;gap:7px 15px}
+  .mpRoom .mpCodeCard{grid-row:1/3;justify-content:center;padding:8px 4px}
+  .mpCode{font-size:clamp(26px,5.5vw,35px)}
+  .mpPlayers{align-content:start}
+  .mpActions,.mpWaiting,.mpRoom>.hint{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.mpLoading .spin{animation:none}}
 
 /* Track */
 #race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--wheel-size:clamp(140px,31vh,244px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}

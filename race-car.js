@@ -318,11 +318,13 @@ export function makeCar(){
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
   function animate(c,delta,inside,env){
     car.visible=!inside
+    car.position.y=c.heave
+    car.rotation.set(c.pitch,0,c.bodyRoll)
     const wet=env?.wet||0
     for(const panel of coated){
       panel.roughness=.24-.105*wet
       panel.clearcoatRoughness=.11-.065*wet
-      panel.envMapIntensity=1.06+wet*.44
+      panel.envMapIntensity=1.06+wet*.27
     }
     wheelGroup.animate(c,inside)
     const braking=c.braking,flash=Math.floor(performance.now()/1000)%2===0

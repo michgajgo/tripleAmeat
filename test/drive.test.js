@@ -33,6 +33,20 @@ function session(options={precision:true}){
   return {car,laps,drive}
 }
 
+test('Contact patch follows water depth and tyre choice; chassis settles after braking',()=>{
+  const response=(tyre,wet)=>{
+    const {car,drive}=session();car.wet=wet;car.tyre=tyre;car.dryGrip=tyre.grip
+    drive(gas,1);assert.ok(car.pitch>0)
+    const v=car.speed
+    drive(brake,.18);assert.ok(car.pitch<0)
+    drive(coast,1.5);assert.ok(Math.abs(car.heaveRate)<.01)
+    return v
+  }
+  assert.ok(response(tyres[1],0)>response(tyres[4],0))
+  assert.ok(response(tyres[1],1)<response(tyres[4],1))
+  assert.ok(response(tyres[3],.5)>response(tyres[4],.5))
+})
+
 test('The grid holds on medium tyres and does not enter the pit lane on its own',()=>{
   const {car,drive}=session()
   fitTyres(car,tyres[0],3)

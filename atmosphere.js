@@ -22,8 +22,11 @@ float fbmLow(vec2 p){return (noise2(p)+.5*noise2(mat2(.8,.6,-.6,.8)*p*2.03+vec2(
 void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
-  vec2 uv=vec2(atan(dir.z,dir.x)*.15915494+.5,asin(h)*.31830989+.5);
+  // Keep only the distant shoreline or tree line below the horizon, never
+  // the photographed foreground. The track's own terrain fills that space.
+  vec2 uv=vec2(atan(dir.z,dir.x)*.15915494+.5,asin(max(-.025,h))*.31830989+.5);
   vec3 day=pow(max(texture2D(sky,uv).rgb,0.),vec3(.4545));
+  day=mix(day,min(day,vec3(.91,.94,.98)),smoothstep(.13,.3,h));
   float gray=dot(day,vec3(.3,.59,.11));
   day=mix(day,gray*vec3(.80,.86,.94)+.04,clamp(cloud*.8+rain*.2,0.,1.));
   day=mix(day,vec3(.30,.35,.42)+.10*max(0.,h),rain*.35);
@@ -58,7 +61,7 @@ void main(){
     cloudCol=mix(cloudCol,fogColor,rain*.35);
     col=mix(col,cloudCol,mask*mix(.62,1.,cloud));
   }
-  col=mix(col,fogColor,(1.-smoothstep(-.02,.10,dir.y))*.65);
+  col=mix(col,fogColor,(1.-smoothstep(-.035,.14,dir.y))*(.30+rain*.48));
   gl_FragColor=vec4(col,1.);
 }`
 
