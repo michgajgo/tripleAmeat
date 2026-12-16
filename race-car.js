@@ -99,8 +99,9 @@ export function makeCar(){
   const root=new T.Group(),car=new T.Group(),parts=new Map()
   // Clear-coated paint, satin carbon and polished metal react to the track
   // environment and floodlights, giving the car a deeper, more physical finish.
-  const paint=new T.MeshPhysicalMaterial({color:0xe9eff7,metalness:.5,roughness:.2,clearcoat:.72,clearcoatRoughness:.07,envMapIntensity:.85})
+  const paint=new T.MeshPhysicalMaterial({color:0x171d25,metalness:.5,roughness:.2,clearcoat:.72,clearcoatRoughness:.07,envMapIntensity:.85})
   const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.42,roughness:.4,envMapIntensity:.55})
+  const aqua=new T.MeshPhysicalMaterial({color:0x00acaa,metalness:.35,roughness:.24,clearcoat:.8})
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.8,roughness:.28,envMapIntensity:1})
   const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.2,roughness:.22,envMapIntensity:.8})
   const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.55,roughness:.2,envMapIntensity:1})
@@ -138,7 +139,7 @@ export function makeCar(){
     }else add(geo,m,0,0,0)
   }
   const cover=paintedTexture(1536,512,g=>{
-    g.fillStyle='#dce4ed';g.fillRect(0,0,1536,512)
+    g.fillStyle='#151b23';g.fillRect(0,0,1536,512)
     const stripe=(offset,col)=>{
       g.fillStyle=col;g.beginPath();g.moveTo(0,offset+64);g.lineTo(1536,offset-32);g.lineTo(1536,0);g.lineTo(0,0);g.fill()
     }
@@ -149,7 +150,7 @@ export function makeCar(){
     }
   })
   const panels=paintedTexture(1536,512,g=>{
-    g.fillStyle='#dbe5ee';g.fillRect(0,0,1536,512)
+    g.fillStyle='#202733';g.fillRect(0,0,1536,512)
     for(const [shift,color] of [[0,'#00b0c9'],[28,'#171820'],[68,'#090a0e']]){
       g.fillStyle=color;g.beginPath();g.moveTo(0,337+shift);g.bezierCurveTo(690,470+shift,1064,267+shift,1536,-260+shift);g.lineTo(1536,512);g.lineTo(0,512);g.fill()
     }
@@ -194,17 +195,25 @@ export function makeCar(){
     for(let i=0;i<6;i++)box(carbon,.537*side,.571-i*.011,.32+i*.043,.19+i*.003,.012,.028,.3)
     body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]],panels)
     add(new T.SphereGeometry(.2,32,16).scale(1.1,.45,.17),carbon,x,.522,-.615)
-    tube(carbon,[x*.6,.59,-.58],[x*1.32,.704,-.72],.012);box(carbon,x*1.32,.718,-.72,.24,.045,.079)
+    tube(carbon,[x*.6,.59,-.58],[x*1.32,.704,-.72],.012);box(aqua,x*1.32,.718,-.72,.24,.045,.079)
     box(visor,x*1.32,.718,-.678,.212,.03,.008)
     for(const z of [-1.55,1.57]){
       for(const y of [.23,.45])for(const dz of [-.31,.31])tube(carbon,[.15*side,y,z+dz],[.86*side,.34,z],.028)
       tube(bright,[.15*side,.18,z],[.67*side,.45,z],.013)
     }
+    // Brake ducts, pushrods and stepped wing fences.
+    for(const z of [-1.54,1.58]){
+      add(new T.CylinderGeometry(.136,.15,.08,32).rotateZ(Math.PI/2),trim,.62*side,.365,z)
+      tube(carbon,[side*.19,.52,z+.13],[side*.62,.245,z],.017)
+      tube(trim,[side*.27,.31,z-.22],[side*.65,.33,z-.07],.009)
+    }
+    for(let j=0;j<3;j++)box(carbon,(.46+j*.14)*side,.145,-2.47,.012,.135,.42,-.2)
+    box(aqua,.87*side,.175,.19,.013,.013,1.66)
     box(carbon,.96*side,.205,-2.36,.034,.305,.66,-.12)
-    box(paint,.977*side,.331,-2.39,.014,.043,.634,-.12)
+    box(aqua,.977*side,.331,-2.39,.014,.043,.634,-.12)
     box(ivory,.979*side,.289,-2.39,.017,.016,.632,-.12)
     box(carbon,.595*side,.727,2.045,.028,.37,.464,.11)
-    box(paint,.596*side,.918,2.093,.036,.073,.36,.09)
+    box(aqua,.596*side,.918,2.093,.036,.073,.36,.09)
     box(ivory,.609*side,.875,2.093,.01,.011,.36,.09)
     box(glow,.588*side,.765,2.297,.019,.165,.013)
     for(let n=0;n<5;n++)box(carbon,.57*side,.6-n*.024,.01+n*.057,.345,.016,.055,.36)
@@ -298,8 +307,9 @@ export function makeCar(){
   function animate(c,delta,inside,env){
     car.visible=!inside
     wheelGroup.animate(c,inside)
-    const level=inside?0:clamp(env?.lamp??0,0,1),braking=c.braking
-    glow.color.setHex(level>.04?(braking?0xffb4a8:0xff4b44):(braking?0xff5a55:0xa8000c))
+    const braking=c.braking,flash=Math.floor(performance.now()/1000)%2===0
+    const level=inside||!flash?0:Math.max(braking?.68:0,clamp(env?.lamp??0,0,1))
+    glow.color.setHex(level>.04?(braking?0xffb4a8:0xff4b44):0x43070c)
     tailLamp.intensity=level*(braking?15:9.5)
     tailLamp.visible=!inside&&level>.02
     for(const sp of tailHalos){

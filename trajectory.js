@@ -1,9 +1,9 @@
-import {at,clamp,wrap,length,brakingProfile,smooth,hill,grid,ease} from './track.js'
+import {roadHalf,at,clamp,wrap,length,brakingProfile,smooth,hill,grid,ease} from './track.js'
 
 // Approximate the minimum-curvature lap inside the white lines. The samples are
 // constrained to *normal* displacements, so a tight hairpin cannot be shortcut.
 function solveLine(){
-  const step=4,count=length/step
+  const count=Math.round(length/4),step=length/count,limit=roadHalf-2.01
   const points=Array.from({length:count},(_,i)=>at(i*step))
   const normals=points.map((p,i)=>at(i*step,1).sub(p))
   const px=new Float64Array(count),pz=new Float64Array(count),curves=new Float64Array(count)
@@ -25,7 +25,7 @@ function solveLine(){
       for(let i=0;i<count;i++){
         const mean=(curves[(i+count-span)%count]+curves[(i+span)%count])*.5
         const delta=clamp((curves[i]-mean)*distance[i]*.205,-1.1,1.1)
-        offset[i]=clamp(offset[i]+delta,-4.76,4.76)
+        offset[i]=clamp(offset[i]+delta,-limit,limit)
       }
     }
   }

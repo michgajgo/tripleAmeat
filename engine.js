@@ -33,7 +33,7 @@ function init(){
     return {gain,band}
   }
   // Small combustion fluctuations break up otherwise perfect tones.
-  const cycle=noiseBand('lowpass',93,.65,121)
+  const cycle=noiseBand('lowpass',93,.65,48)
   function voice(multiple,harmonics,pan,detune){
     const osc=ctx.createOscillator(),a=new Float32Array(40),b=new Float32Array(40)
     for(const [key,amplitude] of Object.entries(harmonics)){
@@ -67,15 +67,16 @@ export function quiet(){
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
 }
-export function motor(car){
+export function motor(car,env){
   if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
   // Around 250–275 Hz under load, with a second peak an octave above it.
-  const rate=car.rpm/45.9*(1+.0017*Math.sin(t*45)+.004*(1-pedal)*Math.sin(t*27))
+  const rate=car.rpm/40*(1+.0017*Math.sin(t*45)+.004*(1-pedal)*Math.sin(t*27))
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
   if(!playing){playing=true;master.gain.cancelScheduledValues(t);set(master.gain,.78,.021)}
   if(previousGear!==undefined&&previousGear!==car.gear){
+    shift.pitch.setValueAtTime(previousGear>car.gear?320:165,t)
     shift.level.cancelScheduledValues(t);shift.level.setValueAtTime(.96,t);set(shift.level,0,.034)
     load.gain.cancelScheduledValues(t);load.gain.setValueAtTime(.18,t)
   }
@@ -86,9 +87,9 @@ export function motor(car){
   set(filter.frequency,970+rate*5+pedal*3450)
   set(load.gain,(.48+pedal*.5)*(car.shift>.041?.32:1),car.shift>.041?.006:.022)
   set(intake.pitch,rate*5.45);set(intake.level,.077+.165*pedal)
-  set(wind.level,.013+v*.00235+(car.drs?.025:0),.071)
+  set(wind.pitch,1050+v*16);set(wind.level,.009+v*v*.000023+(car.drs?.025:0),.071)
   set(road.pitch,car.kerb?74+v*1.4:112+v*.3)
-  set(road.level,.094+v*.0042+(car.rough?1.27:0)+car.impact*4,.017)
+  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?1.27:0)+car.impact*4,.017)
   set(scrub.pitch,513+v*6.3);set(scrub.level,car.skid*.6+car.brake*.17)
-  set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.33+.26*car.brake))
+  set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.33+.26*car.brake))
 }

@@ -142,47 +142,11 @@ function finishes(){
   const livery=new T.MeshPhysicalMaterial({color:0xffffff,map:liveryMap,roughness:.25,metalness:.24,clearcoat:.78,clearcoatRoughness:.13,envMapIntensity:.72})
   const pearl=new T.MeshPhysicalMaterial({color:0xe6ecf4,roughness:.25,metalness:.28,clearcoat:.72,clearcoatRoughness:.14,envMapIntensity:.72})
   const teal=new T.MeshPhysicalMaterial({color:0x008e9c,roughness:.3,metalness:.32,clearcoat:.65,clearcoatRoughness:.16,envMapIntensity:.7})
-  // White cowl crest with the row of grey triangular teeth along its ridge.
-  const cowlMap=surface(1024,256,g=>{
-    g.fillStyle='#eef3f9';g.fillRect(0,0,1024,256)
-    for(let i=0;i<2600;i++){
-      g.fillStyle=Math.random()<.5?'rgba(255,255,255,.08)':'rgba(10,20,32,.04)'
-      g.fillRect(Math.random()*1024,Math.random()*256,1+Math.random()*2,1+Math.random()*2)
-    }
-    const cols=5,cw=1024/cols
-    for(let i=0;i<cols;i++){
-      const x=i*cw,cx=x+cw/2,tip=cx+(i%2?9:-9)
-      g.fillStyle=i%2?'#c6d0dc':'#b4c1d0'
-      g.beginPath();g.moveTo(x+12,76);g.lineTo(x+cw-12,76);g.lineTo(tip,15);g.closePath();g.fill()
-      g.strokeStyle='rgba(255,255,255,.4)';g.lineWidth=2;g.stroke()
-    }
-    g.fillStyle='rgba(16,28,42,.16)';g.fillRect(0,0,1024,8)
-  })
-  cowlMap.anisotropy=8
-  const cowlPaint=new T.MeshBasicMaterial({color:0xffffff,map:cowlMap,side:T.DoubleSide,toneMapped:false})
-  // White shoulder consoles: dark lettering along the inner edge and a cyan
-  // band on the outer edge, drawn along the panel's length (u = across, v = length).
-  const shoulderPaint=side=>{
-    const map=surface(512,1024,g=>{
-      g.fillStyle='#eaf0f7';g.fillRect(0,0,512,1024)
-      for(let i=0;i<3800;i++){
-        g.fillStyle=Math.random()<.5?'rgba(255,255,255,.085)':'rgba(10,20,32,.045)'
-        g.fillRect(Math.random()*512,Math.random()*1024,1+Math.random()*2,1+Math.random()*2)
-      }
-      // Outer cyan/navy band along the visible edge of the console.
-      g.fillStyle='#0a1522';g.fillRect(310,0,52,1024)
-      g.fillStyle='#009aab';g.fillRect(318,0,42,1024)
-      g.fillStyle='#00cbdb';g.fillRect(318,0,10,1024)
-      g.fillStyle='#f4f8fc';g.fillRect(302,0,6,1024)
-      g.fillStyle='rgba(12,24,38,.2)';g.fillRect(300,0,2,1024)
-      g.translate(180,550);g.rotate(side*Math.PI/2)
-      g.fillStyle='#162332';g.textAlign='center';g.textBaseline='middle'
-      g.font='italic 900 142px Arial,sans-serif';g.fillText('TRIPLE A',0,0,810)
-    })
-    map.anisotropy=8
-    return new T.MeshBasicMaterial({color:0xffffff,map,side:T.DoubleSide,toneMapped:false})
+  const cowlPaint=carbon.clone(),shoulderL=carbon.clone(),shoulderR=carbon.clone()
+  for(const panel of [cowlPaint,shoulderL,shoulderR]){
+    panel.side=T.DoubleSide;panel.clearcoat=.88;panel.clearcoatRoughness=.13
+    panel.map=carbon.map.clone();panel.map.wrapS=panel.map.wrapT=T.RepeatWrapping;panel.map.repeat.set(5,4);panel.map.needsUpdate=true
   }
-  const shoulderL=shoulderPaint(-1),shoulderR=shoulderPaint(1)
   // Matte black canopy underside. Pure black and unlit, so the top of the
   // viewport stays dark like the helmet/halo surround in the photo.
   const shell=new T.MeshBasicMaterial({color:0x000000,side:T.DoubleSide,fog:false,toneMapped:false})
@@ -194,33 +158,33 @@ function tub(group,m){
   const {carbon,dashMat,gold,visor,halo,podMat,cowlPaint,shoulderL,shoulderR,shell}=m
   // Halo geometry: the overhead hoop dips toward the centre pillar and sweeps
   // up toward both sides, leaving the tall opening seen in the reference view.
-  const Y_H=x=>1.065+.224*(1-Math.exp(-Math.pow(Math.abs(x)/.51,1.7)))-.012*Math.max(0,Math.abs(x)-1.05)
+  const Y_H=x=>1.022+.175*(1-Math.exp(-Math.pow(Math.abs(x)/.51,1.7)))-.055*Math.max(0,Math.abs(x)-.62)
   const Z_H=x=>-.82+.38*Math.pow(Math.min(Math.abs(x),1.05),1.65)+.32*Math.max(0,Math.abs(x)-1.05)
   const arch=[]
   for(let i=-14;i<=14;i++){
     const x=i/14*1.8
     arch.push([x,Y_H(x),Z_H(x)])
   }
-  tube(halo,arch,.024,52,18)
+  tube(halo,arch,.034,52,18)
   // Matte black canopy underside fills the top of the view above the halo.
   group.add(new T.Mesh(grid(32,9,(u,v)=>{
-    const x=-2.6+5.2*u,zf=Z_H(x)+.02,yf=Y_H(x)+.012,yb=2.8,zb=.55
+    const x=-2.6+5.2*u,zf=Z_H(x)+.02,yf=Y_H(x)+.012,yb=yf+.261+.41*x*x,zb=zf+.075
     return [x,yf+(yb-yf)*Math.pow(v,.9),zf+(zb-zf)*v]
   }),shell))
   // Centre pillar flares into the arch at the top and widens into the cowl at
   // its base, with the small oval recess just below the arch junction.
   skin(halo,[
-    [0,.835,-.565,.031,.029],
-    [0,.866,-.578,.025,.025],
+    [0,.835,-.565,.024,.029],
+    [0,.866,-.578,.016,.025],
     [0,.909,-.600,.014,.021],
     [0,.96,-.635,.014,.021],
-    [0,1.003,-.690,.019,.024],
-    [0,1.035,-.742,.036,.03],
-    [0,1.065,-.800,.071,.044],
+    [0,.991,-.690,.034,.024],
+    [0,1.013,-.742,.058,.03],
+    [0,1.027,-.800,.105,.044],
   ],36,true)
-  block(halo,[0,1.026,-.706],.042,.059,.008,.012)
-  block(shell,[0,1.026,-.700],.026,.038,.006,.009)
-  // White cowl brow: a smooth dome in front of the wheel with sawtooth teeth
+  block(halo,[0,1.005,-.706],.042,.059,.008,.012)
+  block(shell,[0,1.005,-.700],.026,.038,.006,.009)
+  // Carbon cowl brow: a smooth dome in front of the wheel with sawtooth teeth
   // along its top ridge. The aft edge meets the top of the dark binnacle.
   add(cowlPaint,grid(28,16,(u,v)=>{
     const e=(u-.5)*2
@@ -241,7 +205,7 @@ function tub(group,m){
   block(dashMat,[0,.335,-.74],.80,.55,.40,.06)
   // Steering column behind the wheel.
   tube(carbon,[[0,.69,-.67],[0,.69,-.46]],.021,12,12)
-  // White shoulder consoles sweep from the cowl sides to the lower frame edges.
+  // Carbon shoulder consoles sweep from the cowl sides to the lower frame edges.
   for(const side of [-1,1]){
     const shoulder=side>0?shoulderR:shoulderL
     add(shoulder,grid(18,22,(u,v)=>{
@@ -251,12 +215,12 @@ function tub(group,m){
       const z=-.665+.62*v
       return [side*x,y,z]
     },side>0))
-    // Thin wing-mirror blade, mounted ahead of the cowl rather than beside
-    // the driver's eye. The moving front tyre is visible beneath it.
-    tube(halo,[[side*.43,.643,-.81],[side*.64,.742,-.95],[side*.76,.765,-1.01]],.014,16,10)
-    block(podMat,[side*.865,.776,-1.025],.40,.037,.074,.016,side*.025)
-    block(visor,[side*.891,.778,-.986],.28,.024,.004,.004)
-    block(gold,[side*.694,.774,-.986],.022,.013,.004,.003)
+    tube(carbon,[[side*.38,.65,-.81],[side*.54,.753,-.95],[side*.98,.752,-1]],.029,16,12)
+    block(m.teal,[side*1.092,.807,-1.01],.284,.133,.123,.046,side*.07)
+    block(visor,[side*1.092,.809,-.948],.247,.092,.01,.023,side*.07)
+    block(m.teal,[side*.655,.753,-.959],.108,.017,.04,.008)
+    for(const y of [.28,.455])for(const z of [-1.12,-1.83])tube(carbon,[[side*.19,y,z],[side*.68,.372,-1.54]],.018,2,8)
+    for(let n=1;n<=3;n++)block(m.metal,[side*n*.044,.794-.006*n,-.547],.009,.009,.006,.003)
   }
   finish()
 }
@@ -360,7 +324,7 @@ function driver(wheel,cabin,m){
     g.fillStyle='#c1bdbc';for(let i=0;i<128;i+=4)for(let j=0;j<128;j+=4)g.fillRect(j+(i%8?1:0),i,2,1)
   })
   fabric.wrapS=fabric.wrapT=T.RepeatWrapping;fabric.repeat.set(4,1.5)
-  const glove=material(0xffcd0e,.84,.04,{map:fabric,bumpMap:fabric,bumpScale:.00023,emissive:0xee9500,emissiveIntensity:.055})
+  const glove=material(0xf6f6f3,.84,.04,{map:fabric,bumpMap:fabric,bumpScale:.00023,emissive:0xb9c2ca,emissiveIntensity:.055})
   const stitch=material(0xf8c21f,.72,.02)
   const arms=[]
   for(const sign of [-1,1]){
@@ -406,7 +370,7 @@ export function makeCockpit(){
   const cabin=new T.Group(),wheel=new T.Group(),m=finishes()
   tub(cabin,m);cabin.add(wheel)
   const updateDisplay=controls(wheel,m),moveArms=driver(wheel,cabin,m)
-  wheel.position.set(0,.68,-.45);wheel.scale.setScalar(.97);wheel.rotation.order='XZY';wheel.rotation.x=-.21
+  wheel.position.set(0,.701,-.45);wheel.scale.setScalar(1.06);wheel.rotation.order='XZY';wheel.rotation.x=-.21
   function animate(car,gear){
     wheel.rotation.z=-car.steer*.8
     moveArms();updateDisplay(car,gear)

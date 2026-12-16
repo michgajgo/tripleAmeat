@@ -70,10 +70,10 @@ export async function createGame(view,options,events){
     const dpr=devicePixelRatio||1
     const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(dpr,coarse?1.6:1.75)*res:options.quality==='high'?Math.min(Math.max(dpr,1.5),2.25):.92
     dirty=true
-    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
+    renderer.setPixelRatio(software&&options.quality==='auto'?Math.min(ratio,Math.sqrt(420000/(w*h))):ratio);renderer.setSize(w,h,false)
     camera.aspect=w/h;camera.far=options.quality==='low'?425:775;camera.updateProjectionMatrix()
     view.fps.hidden=!options.meter
-    renderer.shadowMap.enabled=preview||options.quality!=='low'
+    renderer.shadowMap.enabled=options.quality==='high'||(!software&&(preview||options.quality!=='low'))
     const radius=preview?10:options.quality==='high'?38:25
     Object.assign(sun.shadow.camera,{left:-radius,right:radius,bottom:-radius,top:radius})
     sun.shadow.camera.updateProjectionMatrix()
@@ -268,10 +268,15 @@ export async function createGame(view,options,events){
     if(gridTime<6.5)gridTime+=delta
     const [gridRed,gridGreen]=startLightState(gridTime)
     const nextLights=gridRed*10+gridGreen
-    if(nextLights!==lights){dirty=true;lights=nextLights}
+    if(nextLights!==lights){
+      dirty=true;lights=nextLights
+      const row=view.root.querySelector('#gridSignal')
+      row.hidden=!gridRed
+      for(let i=0;i<5;i++)row.children[i].className=gridGreen?'go':i<gridRed?'red':''
+    }
     chunks(s,options.quality==='low'||software&&options.quality!=='high'?3:5,preview||serviceApron||Math.abs(c.yaw)>.42,Math.floor(lights/10),lights%10)
     guide(c,!preview&&options.line)
-    garage.visible=s>6750&&s<6900
+    garage.visible=s>pitStart-108&&s<pitStart+42
     const shade=clamp((x-(17+WIDEN))/4,0,1)
     lightVector.set(env.sunDir[0],Math.max(env.sunDir[1],.18),env.sunDir[2]).multiplyScalar(54)
     sun.color.setRGB(env.sunColor[0],env.sunColor[1],env.sunColor[2],T.SRGBColorSpace)
@@ -306,8 +311,10 @@ export async function createGame(view,options,events){
     const lean=reduced?0:clamp(c.load*.022,-.026,.026)
     aim.copy(front)
     lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
-    roll+=(lean-roll)*amount;zoom+=(v*.042-zoom)*amount
-    const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-v*.042)>.002
+    roll+=(lean-roll)*amount
+    const spread=reduced?0:9*Math.pow(clamp(v/99,0,1),1.32)
+    zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.31:.19)):1)
+    const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002
     drivingView=smoothMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
@@ -326,7 +333,7 @@ export async function createGame(view,options,events){
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // Raise the eye line so the road opens beneath the halo and the wheel
       // sits at the lower edge. Taper on short screens to retain the LCD.
-      const eyePitch=clamp(.106-Math.max(0,camera.aspect-1.95)*.095,.035,.106)
+      const eyePitch=clamp(.038-Math.max(0,camera.aspect-2)*.044,.008,.038)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
@@ -339,15 +346,15 @@ export async function createGame(view,options,events){
       camera.lookAt(focus.copy(p).addScaledVector(direction,24).addScaledVector(up,.52))
       camera.rotateZ(roll*.36);camera.rotateX(jolt*.6+shake*.08)
     }else{
-      const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.16
+      const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.105
       camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake*1.7+jolt)
       camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
       camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
     }
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
-    else if(inside)camera.fov=2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
-    else if(viewMode==='tcam')camera.fov=58+zoom*.22+Math.max(0,1.25-camera.aspect)*20
-    else if(viewMode==='hood')camera.fov=64+zoom*.28+Math.max(0,1.25-camera.aspect)*20
+    else if(inside)camera.fov=2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.83
+    else if(viewMode==='tcam')camera.fov=58+zoom*.72+Math.max(0,1.25-camera.aspect)*20
+    else if(viewMode==='hood')camera.fov=64+zoom*.9+Math.max(0,1.25-camera.aspect)*20
     else camera.fov=47+zoom+Math.max(0,1.25-camera.aspect)*24
     camera.updateProjectionMatrix()
     atmosphere.update(env,camera.position,delta,!preview,software||options.quality==='low'?0:1,inside?1:.55)
@@ -365,11 +372,12 @@ export async function createGame(view,options,events){
       }
     }else smokeAcc=Math.min(smokeAcc,1)
     smoke.update(delta,renderer.domElement.height,.34+.5*clamp(env.lightLevel,0,1))
-    const envKey=`${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
+    const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     if(dirty||moving||v!==0||env.rain>.02||env.cloud>.01||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       const shadowEvery=options.quality==='high'&&!software?1:2
       shadowTick=(shadowTick+1)%shadowEvery
       if(!running||dirty||shadowTick===0)renderer.shadowMap.needsUpdate=true
+      chunks.reflect(renderer,camera,s,options.quality)
       renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
     }
     view.root.classList.toggle('cockpit',inside)
@@ -427,7 +435,7 @@ export async function createGame(view,options,events){
     readInput(input);simulate((t-cursor)/1000)
     if(c.service){serviceTime=performance.now();events.service();return}
     surfaceFeedback()
-    motor(c);draw(delta)
+    motor(c,conditions.env);draw(delta)
     if(!c.speed){if(view.fps.textContent)view.fps.textContent='';frames=0;period=0}
     else {frames++;period+=delta}
     if(period>=1.25){

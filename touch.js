@@ -63,9 +63,9 @@ export function steerCurve(value,sensitivity=1){
 // outer rim still gives full lock for slow corners.
 export function wheelSteerCurve(value,sensitivity=1){
   const x=Math.max(-1,Math.min(1,Number(value)||0))
-  const dead=.075
+  const dead=.027
   const n=Math.max(0,(Math.abs(x)-dead)/(1-dead))
-  return Math.sign(x)*steerCurve(Math.pow(n,1.5),sensitivity)
+  return Math.sign(x)*steerCurve(Math.pow(n,1.22),sensitivity)
 }
 
 export function bindPads(root,onChange,options={}){
@@ -87,11 +87,23 @@ export function bindPads(root,onChange,options={}){
     }
     onChange()
   }
-  function steerFrom(clientX){
-    if(!wheel)return
-    const r=wheelRect||(wheelRect=wheel.getBoundingClientRect())
-    const dx=clamp((clientX-(r.left+r.width*.5))/Math.max(1,r.width*.5),-1,1)
-    wheelSteer=wheelSteerCurve(dx,sensitivity())
+  let originX,lastAngle,rotation,radial
+  function steerFrom(clientX,clientY){
+    const r=wheelRect||wheel.getBoundingClientRect()
+    const x=clientX-r.left-r.width/2,y=clientY-r.top-r.height/2
+    const angle=Math.atan2(y,x),radius=Math.hypot(x,y)
+    if(!wheelRect){
+      wheelRect=r;originX=clientX;rotation=0;lastAngle=angle;radial=radius>r.width*.26
+    }
+    if(radial){
+      if(radius<r.width*.11){lastAngle=null;return}
+      if(lastAngle!==null){
+        const d=angle-lastAngle
+        rotation=clamp(rotation+Math.atan2(Math.sin(d),Math.cos(d)),-1.48,1.48)
+      }
+      lastAngle=angle
+    }
+    wheelSteer=wheelSteerCurve(radial?rotation/1.48:(clientX-originX)/(r.width*.45),sensitivity())
   }
   function releaseWheel(){wheelPointer=null;wheelTouch=null;wheelRect=null;wheelSteer=0;paint()}
   if(wheel){
@@ -99,11 +111,11 @@ export function bindPads(root,onChange,options={}){
       if(e.pointerType==='touch')return
       cancel(e);wheelPointer=e.pointerId;wheelRect=null
       try{wheel.setPointerCapture(e.pointerId)}catch{}
-      steerFrom(e.clientX);paint()
+      steerFrom(e.clientX,e.clientY);paint()
     })
     wheel.addEventListener('pointermove',e=>{
       if(e.pointerId!==wheelPointer)return
-      steerFrom(e.clientX);paint()
+      steerFrom(e.clientX,e.clientY);paint()
     })
     for(const type of ['pointerup','pointercancel','lostpointercapture'])
       wheel.addEventListener(type,e=>{if(e.pointerId===wheelPointer)releaseWheel()})
@@ -119,16 +131,20 @@ export function bindPads(root,onChange,options={}){
     if(tiltState===next)return
     tiltState=next;paint()
   }
+  let lastRelative=-Infinity,range=19
   function onOrientation(e){
     if(!tiltOn)return
     const beta=Number.isFinite(e.beta)?e.beta:null,gamma=Number.isFinite(e.gamma)?e.gamma:null
-    if(beta===null&&gamma===null)return
+    if(beta===null||gamma===null)return
+    const stamp=performance.now()
+    if(e.type==='deviceorientationabsolute'&&stamp-lastRelative<350)return
+    if(e.type==='deviceorientation')lastRelative=stamp
     if(tiltState!=='active'){
       clearTimeout(tiltTimer);tiltState='active';paint()
     }
     const angle=currentAngle()
     if(angle!==tiltAngle){
-      tiltAngle=angle;resetTilt()
+      tiltAngle=angle;tiltLastEvent=stamp;resetTilt()
       tiltBuffer.push(screenTiltDegrees(e.beta,e.gamma,angle));tiltCalStart=performance.now()
       return
     }
@@ -136,14 +152,16 @@ export function bindPads(root,onChange,options={}){
     if(!Number.isFinite(raw))return
     const now=performance.now()
     tiltRaw=raw;tiltLastEvent=now
+    const upright=Math.abs(angle%180?Math.sin(gamma*RAD)*Math.cos(beta*RAD):Math.sin(beta*RAD))
     if(tiltCenter===null){
       // Average the neutral hold for a short moment instead of trusting the
       // first noisy sensor event. The median rejects a single sudden spike.
       if(!tiltCalStart)tiltCalStart=now
       tiltBuffer.push(raw)
       if(tiltBuffer.length>32)tiltBuffer.shift()
-      if(now-tiltCalStart>=260||tiltBuffer.length>=18){
+      if(now-tiltCalStart>=185||tiltBuffer.length>=18){
         const sorted=[...tiltBuffer].sort((a,b)=>a-b)
+        range=15+6*upright
         tiltCenter=sorted[Math.floor(sorted.length/2)]
         tiltBuffer.length=0;tiltValue=0;tiltLastTime=now
       }
@@ -153,14 +171,14 @@ export function bindPads(root,onChange,options={}){
     if(Math.abs(delta)>70){
       resetTilt();tiltBuffer.push(raw);tiltCalStart=now;return
     }
-    const dead=1.5,range=21
+    const dead=.85
     const n=clamp((Math.abs(delta)-dead)/(range-dead),0,1)
-    const target=Math.sign(delta)*steerCurve(Math.pow(n,1.12),sensitivity())
+    const target=Math.sign(delta)*steerCurve(Math.pow(n,1.06),sensitivity())
     // Light smoothing removes sensor jitter; the car's steering filter adds
     // the rest so a small wrist movement never snaps the front wheels.
     const dt=clamp((now-(tiltLastTime||now-16))/1000,.008,.1)
     tiltLastTime=now
-    tiltValue+=(target-tiltValue)*(1-Math.exp(-dt/.05))
+    tiltValue+=(target-tiltValue)*(1-Math.exp(-dt/(Math.abs(target-tiltValue)>.09?.019:.042)))
   }
   function orientationChanged(){
     setTimeout(()=>{tiltAngle=currentAngle();resetTilt();paint()},140)
@@ -177,6 +195,9 @@ export function bindPads(root,onChange,options={}){
     tiltTimer=setTimeout(()=>{if(tiltOn&&tiltState==='waiting')setTiltState('unavailable')},2200)
   }
   function tiltInfo(){
+    if(tiltOn&&tiltState==='active'&&performance.now()-tiltLastEvent>2400){
+      resetTilt();setTiltState('unavailable')
+    }
     const ready=tiltOn&&tiltCenter!==null&&tiltState==='active'
     return {
       supported:orientationSupported,
@@ -256,7 +277,8 @@ export function bindPads(root,onChange,options={}){
   root.addEventListener('touchstart',e=>{
     for(const t of e.changedTouches){
       if(t.target.closest&&t.target.closest('#wheelSteer')){
-        wheelTouch=t.identifier;wheelRect=null;steerFrom(t.clientX);continue
+        if(wheelTouch!==null)continue
+        wheelTouch=t.identifier;wheelRect=null;steerFrom(t.clientX,t.clientY);continue
       }
       const pad=t.target.closest('[data-input]')
       if(pad)active.set('t'+t.identifier,pad)
@@ -265,7 +287,7 @@ export function bindPads(root,onChange,options={}){
   },{passive:true})
   root.addEventListener('touchmove',e=>{
     for(const t of e.changedTouches){
-      if(t.identifier===wheelTouch){steerFrom(t.clientX);paint();continue}
+      if(t.identifier===wheelTouch){steerFrom(t.clientX,t.clientY);paint();continue}
       move('t'+t.identifier,t.clientX,t.clientY)
     }
   },{passive:true})
@@ -277,7 +299,7 @@ export function bindPads(root,onChange,options={}){
   },{passive:true})
   return {
     pressed(name){for(const pad of active.values())if(pad.dataset.input===name)return true;return false},
-    clear(){active.clear();wheelPointer=null;wheelTouch=null;wheelSteer=0;resetTilt();paint()},
+    clear(){active.clear();wheelPointer=null;wheelTouch=null;wheelSteer=0;wheelRect=null;paint()},
     steer(){return wheelSteer},
     tilt(){return tiltOn?tiltValue:0},
     tiltInfo,prepareTilt,enableTilt,recenterTilt

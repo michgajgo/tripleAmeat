@@ -83,3 +83,30 @@ dialog{overflow:auto;touch-action:pan-y}
 @media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}#fitted{width:44px;height:44px;font-size:15px}}
 @media(orientation:portrait){#race.cockpit #minimap{bottom:49.5vh;width:min(25vw,14vh)}}
 @media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}
+#panel[data-kind=pause],#panel[data-kind=maps]{width:min(570px,94vw);background:linear-gradient(122deg,#181e27fa,#0c1017fa);word-break:keep-all}
+.paddock,.tracks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.paddock button,.paddock section,.tracks button,.pitActions button{background:#ffffff09;border:1px solid #ffffff1a;border-radius:11px;gap:10px;font-weight:700;min-height:44px}
+.paddock button{justify-content:flex-start;padding:16px 9%;min-height:clamp(72px,14vh,110px);text-align:left}
+.paddock button svg{color:#41e2d4;width:32px;height:32px}
+.paddock small,.tracks small,.mapnote,.paddock section div{display:block;font-size:13px;color:#b5bfcd;font-weight:500;line-height:1.65}
+.paddock section,.tracks button{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.paddock section{grid-area:1/2/3/3;background:radial-gradient(ellipse at top,#283445,transparent)}
+.paddock section svg{color:#ffcb6b;width:30px;height:30px}
+.paddock section div{width:85%;border-top:1px solid #ffffff20;padding-top:9px}
+.paddock strong{display:block;color:white;font:800 24px 'Barlow Condensed'}
+.pitActions{margin-top:14px;display:grid;grid-template-columns:1.3fr 1.2fr .8fr;gap:8px}
+.pitActions svg{width:17px}#continue{background:#e21731}.tracks svg{height:clamp(60px,19vh,142px);width:80%}.tracks button{padding:14px 3px}.tracks span{font:700 18px 'Barlow Condensed'}
+.tracks [aria-pressed=true]{border-color:#33dacc;color:#46e0cf;background:#15cdb411}.tracks :disabled{cursor:default}
+.mapnote{margin-top:16px}#pickMap strong{color:#51e0d0}#panel button:enabled:hover{filter:brightness(1.25);border-color:#ffffff70}
+@media(max-width:470px),(max-height:410px){#panel[data-kind=pause],#panel[data-kind=maps]{padding:10px 13px;font-size:14px;max-height:97dvh}.paddock button,.pitActions button{padding:6px;gap:5px}.paddock button{min-height:57px}.paddock section{gap:2px}.paddock section div{padding-top:2px}.paddock strong{font-size:18px}.paddock button svg,.paddock section svg{width:22px;height:22px}.pitActions{margin-top:7px;gap:5px}.tracks button{gap:5px;padding:8px 0}.mapnote{margin-top:6px}.paddock small{font-size:11px}}
+#race.cockpit #chase{--delta:15vw;font-size:clamp(15px,min(4.45vh,3.25vw),36px)}
+#race.cockpit :is(#chrono,#velocity){top:max(14%,58px);bottom:auto;height:fit-content}
+#race.cockpit #minimap{bottom:auto;top:0;left:22vw;width:min(17vh,15vw)}
+@media(max-aspect-ratio:1/1){#race.cockpit #chase{--delta:11vw}#race.cockpit #minimap{top:10vh;left:24vw}}
+@media(max-height:420px){#race.cockpit :is(#chrono,#velocity){top:49px}}
+#gridSignal{display:none}
+#race.cockpit #gridSignal{display:flex;gap:5px;position:absolute;top:12%;left:50%;transform:translateX(-50%);pointer-events:none;z-index:1;padding:5px 8px;background:#07090ec9;border-radius:6px}
+#gridSignal i{width:clamp(7px,1.6vh,16px);aspect-ratio:1;background:#31343b;border-radius:50%}
+#gridSignal .red{background:#ff2438;box-shadow:0 0 7px #ff183d}#gridSignal .go{background:#35ff91;box-shadow:0 0 7px #14d683}
+@media(max-height:460px),(max-width:620px){#race.cockpit #gridSignal{top:max(55px,10%)}}
+@media(max-aspect-ratio:3/4){#race.cockpit :is(#chrono,#velocity){top:36%}#race.cockpit #minimap{top:-8vh}#race.cockpit #gridSignal{top:30%}}

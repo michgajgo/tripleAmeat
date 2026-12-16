@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {at,wrap} from './track.js'
+import {at,wrap,length} from './track.js'
 import {gridLine} from './trajectory.js'
 
 // One short strip conforms to the road. Only advance the geometry at the
@@ -27,7 +27,7 @@ export function makeGuidance(scene){
         vec3 color=mix(vec3(.16,1.,.34),vec3(1.,.88,.095),smoothstep(.03,.46,warning));
         color=mix(color,vec3(1.,.115,.075),smoothstep(.45,.85,warning));
         // 1200 fixed chevrons per lap, including across the circuit seam.
-        float period=7004./1200.;
+        float period=${length.toFixed(1)}/${Math.round(length/5.837).toFixed(1)};
         float s=start+track.y+x*1.34;
         float y=abs(mod(s+period*.5,period)-period*.5);
         float edge=max(x-1.025,y-.61);
