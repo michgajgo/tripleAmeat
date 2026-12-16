@@ -8,6 +8,8 @@ import {advance,step,newCar,toggleDRS,fitTyres} from './drive.js'
 import {motor,quiet} from './engine.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
+import {createConditions} from './conditions.js'
+import {makeAtmosphere} from './atmosphere.js'
 
 export async function createGame(view,options,events){
   const renderer=new T.WebGLRenderer({antialias:options.quality!=='low',powerPreference:'high-performance',canvas:view.canvas})
@@ -16,7 +18,8 @@ export async function createGame(view,options,events){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const camera=new T.PerspectiveCamera(66,1,.08,810),scene=new T.Scene()
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
-  scene.add(new T.HemisphereLight(0xe0ecff,0x695e5a,.98),sun,sun.target)
+  const hemi=new T.HemisphereLight(0xe0ecff,0x695e5a,.98)
+  scene.add(hemi,sun,sun.target)
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
   sun.castShadow=true
   const mapSize=software||matchMedia('(pointer:coarse)').matches&&options.quality!=='high'?1024:2048
@@ -25,11 +28,14 @@ export async function createGame(view,options,events){
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
   let dirty=true,preview=false,serviceTime=0
   const chunks=await landscape(scene,software,()=>{dirty=true;if(preview)requestAnimationFrame(()=>{if(preview&&dirty)draw()})},gl.getContextAttributes().antialias)
+  const conditions=createConditions(),atmosphere=makeAtmosphere(scene,chunks.sky)
+  let env=conditions.advance(0)
   const garage=makeGarage();scene.add(garage)
   const guide=makeGuidance(scene)
   const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
+  const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
   drs.onclick=()=>{if(running)toggleDRS(c)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
   let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
@@ -123,7 +129,7 @@ export async function createGame(view,options,events){
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
   let cockpit,drivingView,roll=0,zoom=0,gridTime=0,lights=0,lastSteer=0
-  let mapS=-1,mapYaw=0
+  let mapS=-1,mapYaw=0,lastEnv=''
   function updateMap(s,x){
     const yaw=Math.atan2(direction.z,direction.x)
     if(Math.abs(mapS-s)<.22&&Math.abs(mapYaw-yaw)<.005)return
@@ -141,6 +147,8 @@ export async function createGame(view,options,events){
     view.dot.setAttribute('transform',`translate(${project(at(s,x))})`)
   }
   function draw(delta=0){
+    env=conditions.advance(delta)
+    chunks.setConditions(env)
     const s=c.s,x=c.x,v=Math.abs(c.speed),follow=preview||options.camera==='chase'
     const motion=reduced?0:Math.min(1,v/22)
     const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
@@ -154,8 +162,13 @@ export async function createGame(view,options,events){
     guide(c,!preview&&options.line)
     garage.visible=s>6750&&s<6900
     const shade=clamp((x-17)/4,0,1)
-    sun.intensity=2.5-1.26*shade
-    scene.environmentIntensity=.9-.53*shade
+    lightVector.set(env.sunDir[0],Math.max(env.sunDir[1],.18),env.sunDir[2]).multiplyScalar(54)
+    sun.color.setRGB(env.sunColor[0],env.sunColor[1],env.sunColor[2],T.SRGBColorSpace)
+    hemi.color.setRGB(env.hemiSky[0],env.hemiSky[1],env.hemiSky[2],T.SRGBColorSpace)
+    hemi.groundColor.setRGB(env.hemiGround[0],env.hemiGround[1],env.hemiGround[2],T.SRGBColorSpace)
+    sun.intensity=env.sunIntensity*(1-.504*shade)
+    hemi.intensity=env.hemiIntensity*(1-.45*shade)
+    scene.environmentIntensity=env.envIntensity*(1-.589*shade)
     const p=at(s,x,.028),yaw=heading(s)+c.yaw
     const grade=(at(s+3).y-at(s-3).y)/6
     front.set(Math.cos(yaw),grade*Math.cos(c.yaw),Math.sin(yaw)).normalize()
@@ -175,7 +188,7 @@ export async function createGame(view,options,events){
     drivingView=mode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
-    animateCar(c,delta,!follow)
+    animateCar(c,delta,!follow,env)
     if(!follow&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
     if(cockpit)cockpit.mesh.visible=!follow
     if(follow){
@@ -201,8 +214,10 @@ export async function createGame(view,options,events){
     camera.fov=follow?47+zoom+Math.max(0,1.25-camera.aspect)*24:2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
     if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
     camera.updateProjectionMatrix()
-    if(dirty||moving||v!==0||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
-      renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer
+    atmosphere.update(env,camera.position,delta,!preview)
+    const envKey=`${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}`
+    if(dirty||moving||v!==0||env.rain>.02||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+      renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
     }
     view.root.classList.toggle('cockpit',!follow)
     const speed=String(Math.round(Math.abs(v)*3.6))
@@ -213,6 +228,10 @@ export async function createGame(view,options,events){
     if(v||c.elapsed||view.timer.textContent!=='00:00.000')view.timer.textContent=events.format(c.elapsed)
     const lap=String(c.lap)
     if(view.lap.textContent!==lap)view.lap.textContent=lap
+    const hours=env.time*24,clockText=`${String(Math.floor(hours)).padStart(2,'0')}:${String(Math.floor(hours%1*60)).padStart(2,'0')}`
+    if(clockEl.textContent!==clockText)clockEl.textContent=clockText
+    if(weatherEl.textContent!==env.label)weatherEl.textContent=env.label
+    if(conditionsEl.dataset.weather!==env.weather)conditionsEl.dataset.weather=env.weather
     if(fitted.textContent!==c.tyre.code){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
       fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
