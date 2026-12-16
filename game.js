@@ -1,292 +1,196 @@
-import * as T from 'three'
-import {landscape} from './scenery.js'
-import {at,clamp,heading,wrap,pitStart,timingLine} from './track.js'
-import {makeCar} from './race-car.js'
-import {makeCockpit} from './cockpit.js'
-import {makeGuidance} from './guidance.js'
-import {advance,step,newCar,toggleDRS,fitTyres} from './drive.js'
-import {motor,quiet} from './engine.js'
-import {makeGarage} from './garage.js'
-import {bindPads} from './touch.js'
-import {createConditions} from './conditions.js'
+import * as THREE from 'three'
+import {keys,preview,options,loadOptions} from './input.js'
 import {makeAtmosphere} from './atmosphere.js'
+import {createConditions} from './conditions.js'
+import {newCar,advance,step,toggleDRS,fitTyres} from './drive.js'
+import {track,line,curvature} from './trajectory.js'
+import {tyres} from './tyres.js'
+import {makeScenery} from './scenery.js'
+import {makeVehicle} from './vehicle.js'
+import {makeDriver} from './driver.js'
+import {makeAudio} from './audio.js'
+import {createHud} from './hud.js'
+import {createPads} from './pads.js'
 
-export async function createGame(view,options,events){
-  const renderer=new T.WebGLRenderer({antialias:options.quality!=='low',powerPreference:'high-performance',canvas:view.canvas})
-  const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
-  const software=debug&&/SwiftShader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
-  const camera=new T.PerspectiveCamera(66,1,.08,810),scene=new T.Scene()
-  const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
-  const hemi=new T.HemisphereLight(0xe0ecff,0x695e5a,.98)
-  scene.add(hemi,sun,sun.target)
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
-  sun.castShadow=true
-  const mapSize=software||matchMedia('(pointer:coarse)').matches&&options.quality!=='high'?1024:2048
-  sun.shadow.mapSize.set(mapSize,mapSize)
-  Object.assign(sun.shadow.camera,{near:1,far:150})
-  sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
-  let dirty=true,preview=false,serviceTime=0
-  const chunks=await landscape(scene,software,()=>{dirty=true;if(preview)requestAnimationFrame(()=>{if(preview&&dirty)draw()})},gl.getContextAttributes().antialias)
-  const conditions=createConditions(),atmosphere=makeAtmosphere(scene,chunks.sky)
-  let env=conditions.advance(0)
-  const garage=makeGarage();scene.add(garage)
-  const guide=makeGuidance(scene)
-  const {mesh:car,animate:animateCar}=makeCar();scene.add(car)
-  car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
-  const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
-  const minimap=view.root.querySelector('#minimap')
-  const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
-  drs.onclick=()=>{if(running)toggleDRS(c)}
-  clockEl.onclick=()=>{conditions.randomizeTime();if(running)draw(0)}
-  weatherEl.onclick=()=>{conditions.randomizeWeather();if(running)draw(0)}
-  const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
-  let c,running=false,raf=0,previous=0,acc=0,frames=0,period=0,fps=0,res=1,gamepad,buttons=[],lastCamera,awaitPedals=false
-  const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
-  const changes=[]
-  const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
-  const reset=()=>{keys.clear();touches.clear();changes.length=0}
-  function resize(){
-    minimap.toggleAttribute('hidden',!options.mini)
-    const w=view.canvas.clientWidth,h=view.canvas.clientHeight
-    if(!w||!h)return
-    const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(devicePixelRatio,1.65)*res:options.quality==='high'?Math.min(Math.max(devicePixelRatio,1.35),2):.79
-    dirty=true
-    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false)
-    camera.aspect=w/h;camera.far=options.quality==='low'?425:775;camera.updateProjectionMatrix()
-    view.fps.hidden=!options.meter
-    renderer.shadowMap.enabled=preview||options.quality!=='low'
-    const radius=preview?10:options.quality==='high'?38:25
-    Object.assign(sun.shadow.camera,{left:-radius,right:radius,bottom:-radius,top:radius})
-    sun.shadow.camera.updateProjectionMatrix()
-    if(preview)draw()
+const $=s=>document.querySelector(s)
+
+// 3D circuit with a halo cockpit camera, chase camera and live timing HUD.
+export function createGame(trackData,skyTexture,renderer){
+  loadOptions()
+  const scene=new THREE.Scene()
+  const camera=new THREE.PerspectiveCamera(72,1,.1,1200)
+  const gl=renderer.getContext()
+  const software=/swiftshader|llvmpipe|software/i.test(gl.getParameter(gl.RENDERER)||'')
+  const atmosphere=makeAtmosphere(scene,skyTexture)
+  const scenery=makeScenery(scene,trackData,{software,quality:options.quality})
+  const vehicle=makeVehicle(scene,trackData)
+  const driver=makeDriver(scene)
+  const audio=makeAudio()
+  const conditions=createConditions()
+  const env=conditions.advance(0)
+  const car=newCar()
+  const hud=createHud(trackData,conditions)
+  const pads=createPads()
+  const minimap=$('#minimap'),mini=$('#mini'),raceEl=$('#race')
+  const weatherEl=$('#weather'),clockEl=$('#clock')
+  const chase=options.camera==='chase'
+  let running=false,runningSince=0,timedOut=true,rainAt=0,last=0,raf=0,pausedAt=0
+  let cameraBank=0,cameraY=0,lastSpeed=0,shake=0,lightsOn=false
+
+  renderer.toneMapping=THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.08
+  renderer.outputColorSpace=THREE.SRGBColorSpace
+  renderer.shadowMap.enabled=!(software||options.quality==='low')
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap
+
+  const resize=()=>{
+    const w=innerWidth,h=innerHeight
+    const dpr=Math.min(devicePixelRatio||1,options.quality==='low'?1:1.75)
+    renderer.setPixelRatio(dpr)
+    renderer.setSize(w,h,false)
+    camera.aspect=w/h;camera.updateProjectionMatrix()
+    if(minimap)minimap.hidden=true
   }
-  function gamepadInput(){
-    try{gamepad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected)}catch{gamepad=null}
-    if(!gamepad)return
-    if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
-    if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
-    if(gamepad.buttons[5]?.pressed&&!buttons[5])toggleDRS(c)
-    buttons=gamepad.buttons.map(b=>b.pressed)
-  }
-  function readInput(target){
-    function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
-    const axis=gamepad?.axes[0]??0
-    target.steer=pressed('right')-pressed('left')||(Math.abs(axis)>.1?axis:0)
-    target.gas=Math.max(pressed('gas'),gamepad?.buttons[7]?.value||0,gamepad?.buttons[0]?.value||0)
-    target.brake=Math.max(pressed('brake'),gamepad?.buttons[6]?.value||0,gamepad?.buttons[1]?.value||0)
-    if(awaitPedals){
-      awaitPedals=!!gamepad&&(gamepad.buttons[7]?.pressed||gamepad.buttons[0]?.pressed)
-      target.gas=pressed('gas')
+  resize()
+  addEventListener('resize',resize)
+  const ro=new ResizeObserver(()=>{resize();if(!running)draw(0)})
+  ro.observe(raceEl)
+
+  // driving view and HUD
+  function draw(time){
+    const delta=Math.min(.05,(time-last)/1000||0);last=time
+    const speed=car.speed
+    if(running){
+      advance(car,keys,{precision:true},time=>{hud.lap(time);if(car.pit)hud.service()},()=>{},env)
+      conditions.advance(delta)
     }
-  }
-  function recordInput(){
-    if(!running)return
-    const next={time:performance.now()};readInput(next);changes.push(next)
-  }
-  let vibration=0,priority=0
-  function pulse(force,duration){
-    const now=performance.now()
-    if(!options.haptic||now<vibration&&force<=priority)return
-    vibration=now+duration+48;priority=force
-    try{
-      const rumble=gamepad?.vibrationActuator
-      if(rumble?.playEffect)rumble.playEffect('dual-rumble',{duration,strongMagnitude:force*force,weakMagnitude:force}).catch(()=>{})
-      else navigator.vibrate?.(duration)
-    }catch{/* Some embedded browsers restrict vibration. */}
-  }
-  function surfaceFeedback(){
-    const v=Math.abs(c.speed)
-    if(v<4||!options.haptic||performance.now()<vibration)return
-    if(c.kerb)pulse(.61,Math.round(clamp(1600/v,13,42)))
-    else if(c.rough)pulse(.5,35)
-    else if(c.skid>.32||c.brake>.66)pulse(.26+.26*Math.max(c.brake,c.skid),21)
-    else if(v>47){
-      const load=Math.min(1,Math.abs(c.load))
-      pulse(.09+.15*load+v*.0007,Math.round(9+load*9))
-      vibration+=Math.max(40,245-v*1.4-load*74)
+    const e=conditions.env
+    hud.update(car,e,conditions)
+    if(minimap)minimap.hidden=false
+    vehicle.update(car,e,conditions,delta)
+    driver.update(car,camera,chase,delta)
+    if(running){
+      audio.update(car,e.rain,conditions.wet,delta)
+      const wetness=conditions.wet
+      scenery.setConditions(e,delta)
+      const active=Math.abs(car.steer)>.05
+      cameraBank+=(active?-car.steer*.05:0-cameraBank)*Math.min(1,delta*7)
+      cameraY+=(car.speed*.00035-cameraY)*Math.min(1,delta*4)
+      const bob=Math.sin(time*.001*Math.min(1,car.speed/30))*car.speed*.000018
+      const shakeAmt=Math.min(1,car.speed/90)*(.05+wetness*.25)*(Math.abs(car.steer)*.6+.4)
+      shake+=((Math.random()-.5)*shakeAmt-shake)*Math.min(1,delta*12)
+      camera.position.set(car.x+shake*.06,1.12+cameraY+bob+shake*.03,car.z+shake*.05)
+      camera.rotation.set(-.055-cameraY*.22+shake*.012,-car.yaw+cameraBank,car.steer*.02+cameraBank*.7,'YXZ')
     }
-  }
-  window.addEventListener('keydown',e=>{
-    if(running&&e.code==='KeyE'&&!e.repeat)toggleDRS(c)
-    if(!running||!action[e.code])return
-    if(e.code==='Space'&&e.target.closest('button'))return
-    e.preventDefault()
-    if(e.repeat)return
-    keys.add(action[e.code]);recordInput()
-  })
-  window.addEventListener('keyup',e=>{if(keys.delete(action[e.code]))recordInput()})
-  // Don't change the drawing buffer during the browser's size notification pass.
-  let sizing=0
-  function scheduleResize(){
-    cancelAnimationFrame(sizing)
-    sizing=requestAnimationFrame(resize)
-  }
-  window.addEventListener('resize',scheduleResize)
-  window.visualViewport?.addEventListener('resize',scheduleResize)
-  document.addEventListener('fullscreenchange',scheduleResize)
-  document.addEventListener('webkitfullscreenchange',scheduleResize)
-  document.fonts.ready.then(scheduleResize)
-  view.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(running)events.pause()})
-  view.canvas.addEventListener('webglcontextrestored',resize)
-  const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
-  const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
-  let cockpit,drivingView,roll=0,zoom=0,gridTime=0,lights=0,lastSteer=0
-  let mapS=-1,mapYaw=0,lastEnv=''
-  function updateMap(s,x){
-    const yaw=Math.atan2(direction.z,direction.x)
-    if(Math.abs(mapS-s)<.22&&Math.abs(mapYaw-yaw)<.005)return
-    mapS=s;mapYaw=yaw
-    const center=at(s),dx=Math.cos(yaw),dz=Math.sin(yaw)
-    const project=pt=>{
-      const a=pt.x-center.x,b=pt.z-center.z
-      return `${((b*dx-a*dz)*.405).toFixed(1)},${(-(a*dx+b*dz)*.405).toFixed(1)}`
+    if(camera.position.y<.2)camera.position.y=.2
+    atmosphere.update(e,camera.position,delta,!preview,software||options.quality==='low'?0:1)
+    if(scenery.weather)scenery.weather.update(e,camera.position,delta,!preview,software)
+    if(!preview){
+      if(e.rain>.02&&running)spawnRain(camera,e,delta)
+      if(!running)updateIdle()
     }
-    let path='M'
-    for(let d=-115;d<442;d+=6)path+=project(at(s+d))+' '
-    view.route.setAttribute('d',path)
-    const distance=wrap(timingLine-s+115)-115
-    view.line.setAttribute('d',distance<442?`M${project(at(timingLine,-37))} L${project(at(timingLine,37))}`:'')
-    view.dot.setAttribute('transform',`translate(${project(at(s,x))})`)
+    renderer.render(scene,camera)
+    if(running&&!preview){raf=requestAnimationFrame(draw)}
   }
-  function draw(delta=0){
-    env=conditions.advance(delta)
-    chunks.setConditions(env,delta)
-    if(minimap.hidden===options.mini)minimap.hidden=!options.mini
-    const s=c.s,x=c.x,v=Math.abs(c.speed),follow=preview||options.camera==='chase'
-    const motion=reduced?0:Math.min(1,v/22)
-    const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
-    const shake=road*(.0005+v*.000018+c.skid*.003+(c.kerb?.008:c.rough?.005:0))+(reduced?0:c.impact*.039*Math.sin(c.impact*82))
-    const jolt=reduced?0:c.shift*Math.sin(c.shift*72)*.023
-    const serviceApron=c.pit&&s>=pitStart&&s<pitStart+45
-    if(c.release&&!c.pit)gridTime+=delta
-    const nextLights=c.release&&!c.pit?Math.min(5,1+Math.floor(gridTime/.28)):0
-    if(nextLights!==lights){dirty=true;lights=nextLights}
-    chunks(s,options.quality==='low'||software&&options.quality!=='high'?3:5,preview||serviceApron||Math.abs(c.yaw)>.42,lights)
-    guide(c,!preview&&options.line)
-    garage.visible=s>6750&&s<6900
-    const shade=clamp((x-17)/4,0,1)
-    lightVector.set(env.sunDir[0],Math.max(env.sunDir[1],.18),env.sunDir[2]).multiplyScalar(54)
-    sun.color.setRGB(env.sunColor[0],env.sunColor[1],env.sunColor[2],T.SRGBColorSpace)
-    hemi.color.setRGB(env.hemiSky[0],env.hemiSky[1],env.hemiSky[2],T.SRGBColorSpace)
-    hemi.groundColor.setRGB(env.hemiGround[0],env.hemiGround[1],env.hemiGround[2],T.SRGBColorSpace)
-    sun.intensity=env.sunIntensity*(1-.504*shade)
-    hemi.intensity=env.hemiIntensity*(1-.45*shade)
-    scene.environmentIntensity=env.envIntensity*(1-.589*shade)
-    const p=at(s,x,.028),yaw=heading(s)+c.yaw
-    const grade=(at(s+3).y-at(s-3).y)/6
-    front.set(Math.cos(yaw),grade*Math.cos(c.yaw),Math.sin(yaw)).normalize()
-    side.crossVectors(front,up).normalize()
-    sun.target.position.copy(p).addScaledVector(front,preview?0:9)
-    sun.position.copy(sun.target.position).add(lightVector)
-    // Two low-pass stages on a unit boom. Looking along the car's actual
-    // heading rather than a point down the circuit prevents hairpin snaps.
-    const mode=preview?null:options.camera
-    const settle=mode!==null&&mode===drivingView
-    const dt=Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(follow?.099:.047)):1
-    const lean=reduced?0:clamp(c.load*.022,-.026,.026)
-    aim.copy(front)
-    lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
-    roll+=(lean-roll)*amount;zoom+=(v*.042-zoom)*amount
-    const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-v*.042)>.002
-    drivingView=mode
-    car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
-    const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
-    animateCar(c,delta,!follow,env)
-    if(!follow&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
-    if(cockpit)cockpit.mesh.visible=!follow
-    if(follow){
-      const distance=7.12+Math.max(0,1.52-camera.aspect)*1.72+zoom*.16
-      if(preview){
-        const wide=camera.aspect>2.7
-        camera.position.copy(p).addScaledVector(front,-(c.service?4.5:4.08)).addScaledVector(side,c.service?-4.6:4.65)
-        camera.position.y=p.y+(wide?1.12:1.42)
-        focus.copy(p).addScaledVector(front,.03);focus.y+=wide?.56:.63
-        camera.lookAt(focus)
-      }else{
-        camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.32+shake*1.7+jolt)
-        camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
-        camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
-      }
-    }else{
-      cockpit.animate(c,gear)
-      camera.position.copy(p).addScaledVector(front,-.105+motion*c.brake*.008).addScaledVector(bank,.91+shake).addScaledVector(side,roll*.32)
-      camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.44))
-      const eyePitch=clamp((camera.aspect-1)*.132,-.075,.12)
-      camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
-    }
-    camera.fov=follow?47+zoom+Math.max(0,1.25-camera.aspect)*24:2*Math.atan(clamp(.976/camera.aspect,.563,1.48))*180/Math.PI+zoom*.5
-    if(preview)camera.fov=2*Math.atan(Math.max(.24,.565/camera.aspect))*180/Math.PI
-    camera.updateProjectionMatrix()
-    atmosphere.update(env,camera.position,delta,!preview)
-    const envKey=`${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}`
-    if(dirty||moving||v!==0||env.rain>.02||env.cloud>.01||envKey!==lastEnv||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
-      renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
-    }
-    view.root.classList.toggle('cockpit',!follow)
-    const speed=String(Math.round(Math.abs(v)*3.6))
-    if(view.speed.textContent!==speed)view.speed.textContent=speed
-    if(view.gear.textContent!==gear)view.gear.textContent=gear
-    const pedal=c.gear<0?'후진':'제동'
-    if(brakeLabel.textContent!==pedal)brakeLabel.textContent=pedal
-    if(v||c.elapsed||view.timer.textContent!=='00:00.000')view.timer.textContent=events.format(c.elapsed)
-    const lap=String(c.lap)
-    if(view.lap.textContent!==lap)view.lap.textContent=lap
-    const hours=env.time*24,clockText=`${String(Math.floor(hours)).padStart(2,'0')}:${String(Math.floor(hours%1*60)).padStart(2,'0')}`
-    if(clockEl.textContent!==clockText)clockEl.textContent=clockText
-    if(weatherEl.textContent!==env.label)weatherEl.textContent=env.label
-    if(conditionsEl.dataset.weather!==env.weather)conditionsEl.dataset.weather=env.weather
-    if(fitted.textContent!==c.tyre.code){
-      fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
-      fitted.title=`${c.tyre.name} 타이어`;fitted.setAttribute('aria-label',fitted.title)
-    }
-    pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
-    pitLimit.hidden=!c.limiter;drs.hidden=!c.eligible
-    if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
-    if(!preview&&options.mini)updateMap(s,x)
+  function updateIdle(){
+    const t=performance.now()*.0002
+    if(!chase){camera.position.set(car.x,1.2,car.z);camera.rotation.set(-.06,-car.yaw,0,'YXZ')}
+    else{camera.position.set(car.x-Math.sin(car.yaw)*9,3.2,car.z-Math.cos(car.yaw)*9);camera.lookAt(car.x,1.05,car.z)}
   }
-  function simulate(duration){
-    acc+=duration
-    while(acc>=step){advance(c,input,options,events.lap,pulse);acc-=step}
+
+  // rain streaks around the camera
+  const rainGeo=new THREE.BufferGeometry()
+  const drops=software?260:520
+  const positions=new Float32Array(drops*6)
+  for(let i=0;i<drops;i++){
+    const x=(Math.random()-.5)*110,y=Math.random()*42-6,z=(Math.random()-.5)*110,len=.7+Math.random()*1.3
+    positions.set([x,y,z,x-.22,y-len,z],i*6)
   }
-  function tick(){
-    if(!running)return
-    const t=performance.now(),delta=(t-previous)/1000
-    gamepadInput();if(!running)return
-    // Account for short steering taps even if both edges fall between frames.
-    let cursor=Math.max(previous,t-85)
-    for(const change of changes){
-      const end=clamp(change.time,cursor,t)
-      simulate((end-cursor)/1000);cursor=end
-      input.steer=change.steer;input.gas=change.gas;input.brake=change.brake
-    }
-    changes.length=0;previous=t
-    readInput(input);simulate((t-cursor)/1000)
-    if(c.service){serviceTime=performance.now();events.service();return}
-    surfaceFeedback()
-    motor(c);draw(delta)
-    if(!c.speed){if(view.fps.textContent)view.fps.textContent='';frames=0;period=0}
-    else {frames++;period+=delta}
-    if(period>=1.25){
-      fps=Math.round(frames/period);view.fps.textContent=`${fps} FPS`;frames=0;period=0
-      if(options.quality==='auto'){
-        const next=clamp(res+(fps<50?-.1:fps>=116?.04:0),software?.66:.81,1)
-        if(next!==res){res=next;resize()}
+  rainGeo.setAttribute('position',new THREE.BufferAttribute(positions,3))
+  const rainMat=new THREE.LineBasicMaterial({color:0xb8d4ee,transparent:true,opacity:.5,depthWrite:false})
+  const rain=new THREE.LineSegments(rainGeo,rainMat);rain.visible=false;rain.frustumCulled=false;scene.add(rain)
+  function spawnRain(cam,e,delta){
+    rain.visible=e.rain>.02
+    if(!rain.visible)return
+    const p=rainGeo.attributes.position.array,fall=delta*(26+e.rain*22)
+    for(let i=0;i<drops;i++){
+      p[i*6+1]-=fall;p[i*6+4]-=fall
+      if(p[i*6+4]<-8){
+        const y=34+Math.random()*10,x=(Math.random()-.5)*110,z=(Math.random()-.5)*110,len=.7+Math.random()*1.3
+        p[i*6]=x;p[i*6+1]=y;p[i*6+2]=z;p[i*6+3]=x-.22;p[i*6+4]=y-len;p[i*6+5]=z
       }
     }
-    raf=requestAnimationFrame(tick)
+    rainGeo.attributes.position.needsUpdate=true
+    rainMat.opacity=.3+e.rain*.35
+    rain.position.set(cam.position.x,0,cam.position.z)
   }
-  return {
-    garage(){if(c.service){preview=true;resize()}},
-    start(fresh,tyre){
-      if(running)return
-      preview=false
-      if(!fresh&&tyre&&c.service){fitTyres(c,tyre,(performance.now()-serviceTime)/1000);acc=0;awaitPedals=true}
-      if(fresh){c=newCar();gridTime=0;drivingView=null;acc=0;res=software?.92:1;view.fps.textContent=''}
-      reset();readInput(input);resize();draw();previous=performance.now();running=true;period=0;frames=0;raf=requestAnimationFrame(tick)
-    },
-    stop(){running=false;cancelAnimationFrame(raf);reset();quiet()},
-    blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
-    get running(){return running}
+
+  function showAgo(sel,ms){
+    const el=$(sel);if(!el)return
+    if(ms==null||!isFinite(ms)){el.hidden=true;return}
+    el.hidden=false
+    el.textContent='+'+(ms/1000).toFixed(3)
+    el.dataset.sign=ms>=0?'minus':'plus'
   }
+  function formatTime(ms){const s=ms/1000;return Math.floor(s/60)+':'+(s%60).toFixed(3).padStart(6,'0')}
+
+  function updateHudClock(){
+    const e=conditions.env
+    hud.update(car,e,conditions)
+    clockEl.textContent=e.clock
+    weatherEl.textContent=e.label
+    const w=$('#conditions');if(w)w.dataset.weather=e.weather
+    const lapEl=$('#lap');if(lapEl)lapEl.hidden=!running
+    const bestEl=$('#best');if(bestEl)bestEl.hidden=!(running&&conditions.best)
+    const deltaEl=$('#delta');if(deltaEl)deltaEl.hidden=!running||!conditions.lastDelta
+  }
+  updateHudClock()
+
+  const tap=(el,fn)=>{if(el)el.addEventListener('click',ev=>{ev.preventDefault();fn();if(running)draw(0)})}
+  tap(clockEl,()=>conditions.randomizeTime())
+  tap(weatherEl,()=>conditions.randomizeWeather())
+
+  const lightBtn=$('#lights'),drsBtn=$('#drs'),camBtn=$('#camera'),pauseBtn=$('#pause')
+  if(lightBtn)lightBtn.addEventListener('click',()=>{options.lights=!options.lights;lightBtn.classList.toggle('on',options.lights);draw(0)})
+  if(drsBtn){drsBtn.disabled=!running;drsBtn.addEventListener('click',()=>{if(!drsBtn.disabled)toggleDRS(car);draw(0)})}
+  if(camBtn)camBtn.addEventListener('click',()=>{options.camera=chase?'cockpit':'chase';saveOptions();location.reload()})
+  if(pauseBtn)pauseBtn.addEventListener('click',()=>{if(window.pauseGame)window.pauseGame()})
+
+  function start(){
+    running=true;timedOut=false;runningSince=performance.now();last=0
+    if(drsBtn)drsBtn.disabled=false
+    updateHudClock()
+    draw(0)
+    last=performance.now()
+    if(!preview)raf=requestAnimationFrame(draw)
+  }
+  function stop(){
+    running=false;cancelAnimationFrame(raf)
+    if(drsBtn)drsBtn.disabled=true
+    updateHudClock()
+    draw(0)
+  }
+  function reset(){
+    cancelAnimationFrame(raf)
+    restore(car)
+    conditions.resetClock()
+    updateHudClock()
+  }
+  function restore(car){
+    const fresh=newCar()
+    Object.assign(car,fresh,{tyre:fresh.tyre})
+    car.tyre=fresh.tyre
+    car.launch=true
+  }
+  window.__game={start,stop,reset,draw,conditions,car,env:()=>conditions.env}
+  // expose pause hook
+  window.gamePause=()=>{if(running){stop();if(window.onPause)window.onPause()}}
+  window.gameResume=()=>{reset();running=false;if(window.onResume)window.onResume()}
+  window.gameStart=()=>{start()}
+  window.gameStop=()=>{stop()}
+  // register atmospheric hooks for refresh
+  window.__atmo=atmosphere
+  function spawnRainFallback(){}
+  if(!preview)draw(0)
+  return {start,stop,reset,draw,conditions,car,updateHudClock,scene,camera,renderer}
 }
