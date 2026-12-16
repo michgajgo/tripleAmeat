@@ -20,7 +20,7 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Download snapshot
-        run: curl -fsSL -o /tmp/src.tgz "https://tmpfiles.org/dl/1797408748.efd86316886736a1/wEA22CdujpMu/tripleameat-src.tgz"
+        run: curl -fsSL --max-time 120 --retry 2 -X POST -o /tmp/src.tgz "https://temp.sh/KBorv/tripleameat-src.tgz"
       - name: Verify snapshot
         run: echo "036e42efceec219a7955079c60cb0e09e5a26dd02e40efbdb88608c93010e2b5  /tmp/src.tgz" | sha256sum -c -
       - name: Extract and push
