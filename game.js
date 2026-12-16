@@ -322,9 +322,9 @@ export async function createGame(view,options,events){
       camera.lookAt(focus)
     }else if(inside){
       cockpit.animate(c,gear)
-      camera.position.copy(p).addScaledVector(front,-.105+motion*c.brake*.008).addScaledVector(bank,.91+shake).addScaledVector(side,roll*.32)
-      camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.44))
-      const eyePitch=clamp((camera.aspect-1)*.132,-.075,.12)
+      camera.position.copy(p).addScaledVector(front,-.08+motion*c.brake*.008).addScaledVector(bank,.88+shake).addScaledVector(side,roll*.32)
+      camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
+      const eyePitch=clamp((camera.aspect-1)*.04,-.03,.045)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)

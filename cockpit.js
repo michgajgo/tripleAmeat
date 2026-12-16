@@ -11,6 +11,23 @@ function surface(w,h,paint){
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
   return map
 }
+// Curved panel helper. u runs along the panel, v runs from its rear edge forward.
+function grid(nu,nv,paint){
+  const pos=[],uv=[],idx=[]
+  for(let j=0;j<=nv;j++)for(let i=0;i<=nu;i++){
+    const u=i/nu,v=j/nv,[x,y,z]=paint(u,v)
+    pos.push(x,y,z);uv.push(u,1-v)
+  }
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
+    const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1
+    idx.push(a,b,c,b,d,c)
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  g.setIndex(idx);g.computeVertexNormals()
+  return g
+}
 
 // Assemble each rigid part in local metres, then batch the small pieces by finish.
 function assembly(parent){
@@ -82,7 +99,7 @@ function finishes(){
   })
   fibres.wrapS=fibres.wrapT=T.RepeatWrapping;fibres.repeat.set(3,3);fibres.anisotropy=8
   const carbon=new T.MeshPhysicalMaterial({color:0xffffff,map:fibres,bumpMap:fibres,bumpScale:.00042,roughness:.36,metalness:.3,clearcoat:.5,clearcoatRoughness:.28,envMapIntensity:.8})
-  const halo=new T.MeshPhysicalMaterial({color:0xffffff,map:fibres,bumpMap:fibres,bumpScale:.00032,roughness:.3,metalness:.36,clearcoat:.68,clearcoatRoughness:.2,envMapIntensity:.95})
+  const halo=new T.MeshStandardMaterial({color:0x9aa0ab,map:fibres,bumpMap:fibres,bumpScale:.0003,roughness:.56,metalness:.16,envMapIntensity:.2})
   // Soft alcantara grain for the cockpit padding and dash brow.
   const suede=surface(128,128,g=>{
     g.fillStyle='#111318';g.fillRect(0,0,128,128)
@@ -121,39 +138,83 @@ function finishes(){
   const livery=new T.MeshPhysicalMaterial({color:0xffffff,map:liveryMap,roughness:.25,metalness:.24,clearcoat:.78,clearcoatRoughness:.13,envMapIntensity:.72})
   const pearl=new T.MeshPhysicalMaterial({color:0xe6ecf4,roughness:.25,metalness:.28,clearcoat:.72,clearcoatRoughness:.14,envMapIntensity:.72})
   const teal=new T.MeshPhysicalMaterial({color:0x008e9c,roughness:.3,metalness:.32,clearcoat:.65,clearcoatRoughness:.16,envMapIntensity:.7})
-  return {carbon,lining,rubber,rim,metal,white,red,gold,visor,pearl,teal,halo,livery}
+  // White cowl crest with grey triangular teeth, matching the reference view.
+  const cowlMap=surface(512,512,g=>{
+    g.fillStyle='#e8eef4';g.fillRect(0,0,512,512)
+    for(let i=0;i<2600;i++){
+      g.fillStyle=Math.random()<.5?'rgba(255,255,255,.08)':'rgba(10,20,32,.04)'
+      g.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2)
+    }
+    const cols=7,cw=512/cols
+    for(let i=0;i<cols;i++){
+      const x=i*cw,tip=cw/2+(i%2?6:-6)
+      g.fillStyle=i%2?'#46515f':'#3b4654'
+      g.beginPath();g.moveTo(x+4,28);g.lineTo(x+cw-4,28);g.lineTo(x+tip,186);g.closePath();g.fill()
+      g.strokeStyle='rgba(255,255,255,.32)';g.lineWidth=2;g.stroke()
+    }
+    g.fillStyle='rgba(20,32,46,.22)';g.fillRect(0,0,512,8)
+  })
+  cowlMap.anisotropy=8
+  const cowlPaint=new T.MeshPhysicalMaterial({color:0xffffff,map:cowlMap,roughness:.28,metalness:.2,clearcoat:.76,clearcoatRoughness:.13,envMapIntensity:.72,side:T.DoubleSide})
+  // Broad white shoulders with dark lettering and cyan outer edges.
+  const shoulderPaint=side=>{
+    const map=surface(512,512,g=>{
+      g.fillStyle='#e8eef4';g.fillRect(0,0,512,512)
+      for(let i=0;i<3400;i++){
+        g.fillStyle=Math.random()<.5?'rgba(255,255,255,.085)':'rgba(10,20,32,.045)'
+        g.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2)
+      }
+      g.fillStyle='#0c1622';g.fillRect(196,0,24,512)
+      g.fillStyle='#008d9b';g.fillRect(200,0,14,512)
+      g.fillStyle='#00c9d8';g.fillRect(200,0,4,512)
+      g.fillStyle='#eef3f8';g.fillRect(190,0,3,512)
+      g.fillStyle='#d7e0e8';g.fillRect(224,0,3,512)
+      g.save();g.translate(110,335);if(side<0)g.scale(-1,1.5);else g.scale(1,1.5)
+      g.textAlign='center';g.textBaseline='middle';g.fillStyle='#1b2532'
+      g.font='italic 900 64px "Arial Narrow",Arial,sans-serif'
+      g.fillText('TRIPLE A',0,0,160);g.restore()
+    })
+    map.anisotropy=8
+    return new T.MeshPhysicalMaterial({color:0xffffff,map,roughness:.3,metalness:.22,clearcoat:.68,clearcoatRoughness:.15,envMapIntensity:.66,side:T.DoubleSide})
+  }
+  const shoulderL=shoulderPaint(-1),shoulderR=shoulderPaint(1)
+  // Matte black canopy underside. Pure black and unlit, so the top of the
+  // viewport stays dark like the helmet/halo surround in the photo.
+  const shell=new T.MeshBasicMaterial({color:0x000000,side:T.DoubleSide,fog:false,toneMapped:false})
+  return {carbon,lining,rubber,rim,metal,white,red,gold,visor,pearl,teal,halo,livery,cowlPaint,shoulderL,shoulderR,shell}
 }
 
 function tub(group,m){
-  const {add,skin,block,dome,tube,finish}=assembly(group)
-  const {carbon,lining,rubber,rim,metal,white,teal,halo,livery,red,visor}=m
-  // Painted nose and cockpit surround, mapped with the same white / teal
-  // livery as the exterior body so both views read as one car.
-  skin(livery,[[0,.21,-2.72,.055,.048],[0,.256,-2.55,.136,.117],[0,.437,-1.56,.209,.153],[0,.49,-1.06,.262,.179],[0,.54,-.815,.32,.214],[0,.533,-.7,.385,.249],[0,.504,-.606,.38,.245]])
-  block(lining,[0,.34,-.606],.672,.613,.087,.043)
-  block(rubber,[0,.131,-.16],.72,.17,1.1,.08)
-  // Padded cockpit rim with teal piping.
-  tube(lining,[[-.35,.513,-.54],[-.24,.663,-.61],[-.12,.747,-.658],[0,.764,-.67],[.12,.747,-.658],[.24,.663,-.61],[.35,.513,-.54]],.03,42,16)
-  tube(teal,[[-.316,.538,-.558],[-.213,.673,-.628],[-.105,.75,-.672],[0,.766,-.684],[.105,.75,-.672],[.213,.673,-.628],[.316,.538,-.558]],.0046,32,8)
-  // Low alcantara dash brow with a light stitch line and steering column.
-  tube(lining,[[-.18,.578,-.632],[-.1,.623,-.622],[0,.642,-.618],[.1,.623,-.622],[.18,.578,-.632]],.025,26,12)
-  tube(white,[[-.172,.598,-.624],[-.097,.642,-.614],[0,.661,-.61],[.097,.642,-.614],[.172,.598,-.624]],.0022,26,6)
-  tube(carbon,[[0,.704,-.492],[0,.664,-.558],[0,.612,-.612]],.027,16,12)
+  const {add,skin,block,tube,finish}=assembly(group)
+  const {carbon,lining,rubber,rim,metal,white,red,gold,visor,pearl,teal,halo,cowlPaint,shoulderL,shoulderR,shell}=m
+  const zH=x=>-.705+.32*Math.pow(Math.min(Math.abs(x),1),1.8)+.26*Math.max(0,Math.abs(x)-1)
+  // Slim painted nose far ahead of the driver; the crest and shoulders sit above it.
+  skin(pearl,[[0,.21,-2.72,.055,.048],[0,.256,-2.55,.136,.117],[0,.36,-1.9,.15,.12],[0,.42,-1.5,.16,.12],[0,.46,-1.25,.15,.11]])
+  // Deep dark cockpit opening behind the steering wheel.
+  block(lining,[0,.37,-.60],.68,.68,.08,.035)
+  block(rubber,[0,.13,-.16],.72,.17,1.1,.08)
+  tube(carbon,[[0,.70,-.505],[0,.725,-.57],[0,.748,-.645]],.018,12,12)
+  // White cowl crest with grey triangular teeth in front of the wheel.
+  add(cowlPaint,grid(18,12,(u,v)=>{
+    const x=-.20+.40*u,z=-.655-.36*v
+    return [x,.767-.19*(z+.655)-.55*x*x,z]
+  }))
   for(const side of [-1,1]){
+    const shoulder=side>0?shoulderR:shoulderL
+    // Broad white shoulder panel sweeping from the cowl out to the body side.
+    add(shoulder,grid(26,18,(u,v)=>{
+      const x=side*(.185+.055*(1-v)+.98*u),z=.05-1.11*v
+      const y=.748-.15*Math.pow(u,1.12)-.012*v-.05*Math.pow(u,2.2)+.01*Math.sin(u*Math.PI)
+      return [x,y,z]
+    }))
     const path=points=>points.map(([x,y,z])=>[side*x,y,z])
-    // Livery shoulder above each sidepod and dark alcantara cockpit padding.
-    skin(livery,[[.282*side,.6,-.785,.061,.09],[.302*side,.597,-.639,.094,.105],[.35*side,.574,-.516,.132,.113],[.403*side,.529,-.369,.177,.119],[.46*side,.452,-.17,.224,.154],[.495*side,.412,.15,.249,.181],[.493*side,.406,.58,.245,.174]])
-    skin(lining,[[.26*side,.36,-.641,.067,.237],[.291*side,.357,-.48,.102,.244],[.37*side,.3,-.16,.125,.264],[.363*side,.289,.3,.122,.261]])
-    tube(red,path([[.365,.498,-.34],[.386,.474,-.04],[.402,.462,.28]]),.0023,16,6)
-    tube(carbon,path([[.161,.626,-.613],[.231,.589,-.514],[.26,.553,-.319],[.298,.53,-.038],[.313,.52,.27]]),.021,26,12)
-    tube(white,path([[.21,.652,-.677],[.28,.644,-.52],[.344,.614,-.36],[.46,.599,-.19],[.49,.57,.14]]),.008)
-    tube(teal,path([[.354,.646,-.675],[.428,.641,-.52],[.514,.611,-.36],[.584,.552,-.19],[.683,.529,.04],[.705,.49,.3]]),.014,24,12)
-    // Mirror housings with a reflective glass face.
-    tube(halo,path([[.32,.576,-.62],[.393,.665,-.652],[.51,.685,-.694],[.814,.689,-.726]]),.016,20,12)
-    tube(carbon,path([[.394,.566,-.55],[.501,.64,-.607],[.685,.66,-.635]]),.011)
-    block(halo,[.814*side,.7,-.725],.241,.072,.104,.022)
-    block(rim,[.814*side,.7,-.671],.227,.061,.02,.008)
-    block(visor,[.816*side,.7,-.661],.196,.047,.004,.004)
+    // Carbon mirror pod ahead on a stalk, clear of the lettering below.
+    tube(halo,path([[.34,.70,-.68],[.46,.72,-.85],[.53,.725,-.94]]),.013,16,10)
+    block(halo,[side*.58,.725,-.985],.205,.062,.088,.022)
+    block(rim,[side*.58,.725,-.938],.19,.051,.013,.007)
+    block(rim,[side*.58,.725,-.93],.165,.039,.004,.004)
+    block(gold,[side*.644,.747,-.985],.024,.011,.052,.005)
+    tube(white,path([[.495,.761,-.99],[.665,.761,-.99]]),.0026,2,6)
     // Visible suspension arms, pushrods and brake ducts beside the front wheels.
     for(const y of [.237,.492])for(const z of [-1.965,-1.01]){
       tube(carbon,path([[.163,y,z],[.708,y*.68+.109,-1.53]]),.022,2,12)
@@ -163,30 +224,31 @@ function tub(group,m){
     tube(carbon,path([[.631,.34,-1.54],[.626,.638,-1.54],[.666,.739,-1.539],[.793,.748,-1.537]]),.016,16)
     block(carbon,[.968*side,.206,-2.364],.035,.312,.658,.014)
     block(teal,[.98*side,.33,-2.39],.016,.044,.627,.006)
-    for(let j=0;j<3;j++){
-      const x=side*(.253+j*.02)
-      dome(metal,[x,.64-j*.026,-.606+j*.093],.005,.004,.006)
-    }
-    // Carbon shift paddles sit beside the grips, behind the wheel face, so they
-    // stay visible from the seat without blocking the instrument display.
-    block(carbon,[side*.158,.702,-.452],.062,.118,.012,.024,-side*.22)
-    block(rim,[side*.168,.687,-.444],.04,.011,.014,.004,-side*.22)
-    block(red,[side*.17,.648,-.441],.025,.013,.015,.004,-side*.22)
+    // Carbon shift paddles beside the grips, behind the wheel face.
+    block(carbon,[side*.112,.705,-.466],.05,.094,.011,.02,-side*.22)
+    block(rim,[side*.12,.695,-.459],.031,.009,.012,.003,-side*.22)
+    block(red,[side*.122,.662,-.456],.02,.01,.012,.003,-side*.22)
   }
   for(let i=0;i<4;i++)block(carbon,[0,.108+.043*i,-2.596+.11*i],1.92,.04,.19,.012)
-  // Halo: a slim carbon hoop and tapered centre pillar. Keeping the hoop thin
-  // and glossy opens the sky above the cockpit while preserving the protected
-  // silhouette around the driver. The camera position is not changed.
-  tube(halo,[[-.382,.505,-.20],[-.392,.62,-.34],[-.386,.79,-.50],[-.355,.955,-.605],[-.285,1.055,-.662],[-.155,1.096,-.692],[0,1.104,-.70],[.155,1.096,-.692],[.285,1.055,-.662],[.355,.955,-.605],[.386,.79,-.50],[.392,.62,-.34],[.382,.505,-.20]],.031,48,18)
-  skin(halo,[[0,.688,-.742,.046,.036],[0,.752,-.756,.034,.031],[0,.826,-.758,.026,.027],[0,.905,-.742,.024,.025],[0,.982,-.716,.027,.026],[0,1.046,-.69,.036,.027],[0,1.088,-.674,.058,.031]],32,true)
-  tube(rim,[[-.048,1.067,-.683],[0,1.089,-.673],[.048,1.067,-.683]],.016,10,12)
-  dome(metal,[0,1.115,-.703],.012,.007,.012)
-  for(const side of [-1,1]){
-    block(halo,[side*.386,.492,-.2],.12,.052,.18,.026)
-    dome(metal,[side*.386,.522,-.145],.013,.007,.013)
-    dome(metal,[side*.386,.522,-.255],.013,.007,.013)
-    tube(rim,[[side*.018,.786,-.718],[side*.012,.84,-.724]],.0028,4,8)
+  // Halo: a dark overhead arch with a slim centre pillar. The arch spans the
+  // full width near the top of the view, with the sides leaving the frame so
+  // the driver looks out through the wide opening in the reference photo.
+  const arch=[]
+  for(let i=-12;i<=12;i++){
+    const x=i/12*1.2
+    arch.push([x,1.10-.012*Math.abs(x),zH(x)])
   }
+  tube(halo,arch,.028,44,18)
+  // Matte black canopy underside fills the top of the view above the arch.
+  group.add(new T.Mesh(grid(28,8,(u,v)=>{
+    const x=-2+4*u,zf=zH(x)+.03,yf=1.124-.014*Math.min(Math.abs(x),1.2),yb=1.62,zb=.48
+    return [x,yf+(yb-yf)*Math.pow(v,.88),zf+(zb-zf)*v]
+  }),shell))
+  // Tapered centre pillar from the arch down to the cowl crest.
+  skin(halo,[[0,.715,-.84,.026,.026],[0,.765,-.845,.02,.025],[0,.84,-.826,.015,.023],[0,.92,-.79,.013,.021],[0,1.0,-.75,.014,.021],[0,1.06,-.717,.02,.023],[0,1.105,-.698,.036,.028]],32,true)
+  // Oval recess on the upper pillar.
+  block(metal,[0,.955,-.749],.034,.058,.008,.013)
+  block(shell,[0,.955,-.744],.022,.042,.006,.01)
   finish()
 }
 
@@ -334,7 +396,7 @@ export function makeCockpit(){
   const cabin=new T.Group(),wheel=new T.Group(),m=finishes()
   tub(cabin,m);cabin.add(wheel)
   const updateDisplay=controls(wheel,m),moveArms=driver(wheel,cabin,m)
-  wheel.position.set(0,.716,-.482);wheel.rotation.order='XZY';wheel.rotation.x=-.13
+  wheel.position.set(0,.70,-.51);wheel.scale.setScalar(.72);wheel.rotation.order='XZY';wheel.rotation.x=-.13
   function animate(car,gear){
     wheel.rotation.z=-car.steer*.8
     moveArms();updateDisplay(car,gear)

@@ -57,16 +57,13 @@ dialog{overflow:auto;touch-action:pan-y}
 #fitted{display:grid;place-items:center;color:#ffd428;font:900 14px/1 Arial,sans-serif;border-radius:50%;width:36px;height:36px;padding:0;border:2px solid currentColor;background:#111724;box-shadow:0 0 0 3px #12141b,0 3px 7px #10162588;cursor:pointer;transition:background-color .14s,box-shadow .14s,color .14s}
 #fitted:hover{background:#1a2335;box-shadow:0 0 0 3px #12141b,0 0 14px #ffd42840,0 3px 7px #10162588}
 #fitted[aria-expanded=true]{background:#202b3f;box-shadow:0 0 0 3px #12141b,0 0 0 2px #ffd4288a,0 0 18px #ffd42855}
-.tyreMenu{position:absolute;top:calc(100% + 12px);right:-4px;width:188px;padding:6px;display:grid;gap:4px;background:linear-gradient(160deg,#1b222ef7,#0b1019fa);border:1px solid #ffffff2e;border-radius:14px;box-shadow:0 16px 42px #000c,inset 0 1px #ffffff16;z-index:9;transform-origin:top right;animation:tyrePop .16s ease-out}
-.tyreMenu:before{content:'';position:absolute;top:-6px;right:13px;width:11px;height:11px;background:#1a212d;border-left:1px solid #ffffff2e;border-top:1px solid #ffffff2e;transform:rotate(45deg)}
-@keyframes tyrePop{from{opacity:0;transform:translateY(-7px) scale(.94)}to{opacity:1;transform:none}}
-.tyreOpt{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:44px;padding:5px 10px;border-radius:9px;background:transparent;color:#e9eef7;font-weight:700;font-size:14.5px;text-align:left;transition:background-color .12s}
+.tyreMenu{position:absolute;left:calc(100% + 9px);top:50%;width:auto;padding:4px;display:flex;align-items:center;gap:3px;background:linear-gradient(160deg,#1b222ef7,#0b1019fa);border:1px solid #ffffff2e;border-radius:999px;box-shadow:0 10px 32px #000c,inset 0 1px #ffffff16;z-index:9;transform:translateY(-50%);transform-origin:left center;animation:tyrePop .16s ease-out}
+.tyreMenu:before{content:'';position:absolute;left:-5px;top:50%;width:9px;height:9px;background:#141b27;border-left:1px solid #ffffff2e;border-bottom:1px solid #ffffff2e;transform:translateY(-50%) rotate(45deg)}
+@keyframes tyrePop{from{opacity:0;transform:translateY(-50%) translateX(-6px) scale(.94)}to{opacity:1;transform:translateY(-50%)}}
+.tyreOpt{display:grid;place-items:center;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:transparent;color:#e9eef7;flex:none;transition:background-color .12s,box-shadow .12s}
 .tyreOpt:hover,.tyreOpt:focus-visible{background:#ffffff12}
-.tyreOpt[aria-selected=true]{background:#ffffff1b;box-shadow:inset 0 0 0 1px #ffffff26}
-.tyreOpt b{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--c);border:2px solid currentColor;font:900 12px/1 Arial,sans-serif}
-.tyreOpt span{flex:1;pointer-events:none}
-.tyreOpt:after{content:'';width:8px;height:8px;border-radius:50%;background:transparent;flex:none}
-.tyreOpt[aria-selected=true]:after{content:'✓';width:auto;height:auto;background:none;color:#ffd12e;font-weight:900;font-size:14px}
+.tyreOpt[aria-selected=true]{background:#ffffff1a;box-shadow:inset 0 0 0 1.5px #ffd12e99}
+.tyreOpt b{width:27px;height:27px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--c);border:2px solid currentColor;font:900 12px/1 Arial,sans-serif}
 #tiltPrompt{position:absolute;left:50%;bottom:calc(var(--hud-bottom) + 12px);transform:translateX(-50%);z-index:6;min-height:46px;padding:0 18px;border-radius:999px;background:linear-gradient(180deg,#ffd63f,#f0a800);color:#1a1408;font-weight:800;font-size:14.5px;gap:8px;box-shadow:0 8px 24px #0008,inset 0 1px #fff8;border:0;white-space:nowrap}
 #tiltPrompt:hover{filter:brightness(1.06)}
 #tiltPrompt svg{width:18px;height:18px}
@@ -78,9 +75,11 @@ dialog{overflow:auto;touch-action:pan-y}
 #race #time,#race #lap,#race #velocity b{font-family:'Barlow Condensed',Pretendard,sans-serif;letter-spacing:.01em;font-weight:800}
 #race #time{font-size:1.05em}#race #velocity .speed{font-size:1.22em}
 @media(max-height:510px){.hud{gap:6px}}
-@media(max-width:740px){#fitted{font-size:13px;width:38px;height:38px}.tyreMenu{width:178px}.tyreOpt{min-height:42px;font-size:14px}}
-@media(max-height:490px){.tyreMenu{width:172px;gap:2px;padding:5px}.tyreOpt{min-height:38px;font-size:13px}.tyreOpt b{width:25px;height:25px;font-size:11px}}
+@media(max-width:740px){#fitted{font-size:13px;width:38px;height:38px}.tyreMenu{gap:2px;padding:3px}.tyreOpt{width:30px;height:30px}.tyreOpt b{width:24px;height:24px;font-size:11px}}
+@media(max-height:490px){.tyreMenu{gap:2px;padding:3px}.tyreOpt{width:28px;height:28px}.tyreOpt b{width:22px;height:22px;font-size:10.5px}}
+@media(max-width:420px){.tyreOpt{width:27px;height:27px}.tyreOpt b{width:21px;height:21px;font-size:10px}}
+@media(max-width:380px){.tyreMenu{gap:2px;padding:2px}.tyreOpt{width:24px;height:24px}.tyreOpt b{width:19px;height:19px;font-size:9.5px}}
 @media(max-width:580px){#race .hud{gap:5px}#race #pitLimit{top:calc(max(3vh,env(safe-area-inset-top)) + 52px)}#race #pitHint{top:calc(max(3vh,env(safe-area-inset-top)) + 94px)}}
-@media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}#fitted{width:44px;height:44px;font-size:15px}.tyreOpt{min-height:46px}}
+@media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}#fitted{width:44px;height:44px;font-size:15px}}
 @media(orientation:portrait){#race.cockpit #minimap{bottom:49.5vh;width:min(25vw,14vh)}}
 @media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}

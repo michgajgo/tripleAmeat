@@ -29,7 +29,7 @@ const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 /* HUD tyre switcher ---------------------------------------------------- */
 const tyreBox=$('#tyreBox'),fitted=$('#fitted'),tyreMenu=$('#tyreMenu')
 if(tyreMenu){
-  tyreMenu.innerHTML=tyres.map((t,i)=>`<button type="button" class="tyreOpt" role="option" data-tyre="${i}" aria-selected="${i===1}"><b style="--c:${t.color}">${t.code}</b><span>${t.name}</span></button>`).join('')
+  tyreMenu.innerHTML=tyres.map((t,i)=>`<button type="button" class="tyreOpt" role="option" data-tyre="${i}" aria-label="${t.name} 타이어" aria-selected="${i===1}"><b style="--c:${t.color}">${t.code}</b></button>`).join('')
   const optionsList=[...tyreMenu.querySelectorAll('.tyreOpt')]
   for(const btn of optionsList)btn.onclick=e=>{
     e.stopPropagation()
@@ -310,7 +310,7 @@ function help(){
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. 4번과 19번 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 오른쪽에 크게 표시되고 왼쪽 페달로 가속·제동해요. 핸들은 가운데에서 조금 움직여도 부드럽게 반응하고, 끝까지 밀면 최대한 꺾여요. 설정의 컨트롤러 민감도는 버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요. 기울기는 처음 잠깐의 중앙 자세를 기준으로 태블릿의 좌우 기울기에 맞춰 방향을 잡아요. 아이폰·아이패드는 설정이나 주행 화면의 센서 허용 버튼을 한 번 눌러 권한을 허용해 주세요. 자세가 바뀌면 중앙 보정을 다시 누르세요.</p>
-   <p>주행 중 위쪽의 타이어 표시를 누르면 소프트·미디엄·하드·인터미디어트·웨트 목록이 버튼 아래에 열려요. 원하는 타이어를 누르면 바로 바뀌어요.</p>
+   <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
    <p>밤이나 비가 오면 서킷의 조명등이 켜지고 차량 뒤의 빨간 불빛이 보여요. 차량 앞쪽에는 전조등이 없어요. 뒷불은 번지지 않고 또렷하게 보여요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
    <p>설정의 멀티플레이에서 방을 만들면 6자리 코드가 나와요. 같은 Wi-Fi 기기가 그 코드를 입력하면 함께 달릴 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>

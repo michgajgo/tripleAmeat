@@ -137,7 +137,7 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 @media(max-width:430px){.mpCards{grid-template-columns:1fr}.mpCards section{padding:12px}.mpCodeCard{padding:13px 10px 12px}}
 
 /* Track */
-#race{background:#20232b;touch-action:none;--pad-size:clamp(88px,13vw,158px);--gas-h:clamp(102px,15vw,176px);--wheel-size:clamp(154px,35vh,286px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
+#race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--wheel-size:clamp(140px,31vh,244px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
 #race[data-control=wheel]{--steer-h:var(--wheel-size);--hud-bottom:calc(var(--pad-bottom) + var(--wheel-size) + 14px)}
 #race[data-control=tilt]{--steer-h:0px}
 #world{width:100%;height:100%;display:block}
@@ -189,14 +189,14 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
   #race[data-control=wheel] #wheelSteer{display:block}
 }
 @media(orientation:portrait){
-  #race{--pad-size:clamp(68px,21.5vw,130px);--gas-h:clamp(90px,25vw,148px);--wheel-size:clamp(158px,42vw,250px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
+  #race{--pad-size:clamp(62px,19vw,114px);--gas-h:clamp(82px,22.5vw,132px);--wheel-size:clamp(142px,38vw,220px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
   #minimap{width:27vw}.hud{gap:6px}#chrono{gap:8px}#fps{font-size:11px;padding:5px}
   #chase{--delta:21vw;font-size:clamp(18px,4.2vw,30px)}
   #race.cockpit #chase{--delta:21vw}
   #pitLimit{top:3.5%}
 }
 @media(max-width:620px) and (orientation:landscape){
-  #race{--pad-size:clamp(68px,21vh,90px);--gas-h:clamp(80px,25vh,110px);--wheel-size:clamp(120px,42vh,178px);--pad-gap:1.4vw}
+  #race{--pad-size:clamp(60px,18.5vh,80px);--gas-h:clamp(72px,22vh,98px);--wheel-size:clamp(106px,36vh,156px);--pad-gap:1.4vw}
   #chase{--delta:24vw;font-size:16px}
   .pads button{font-size:14px}
 }
