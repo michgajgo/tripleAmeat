@@ -5,7 +5,7 @@ import {clamp} from './track.js'
 function paintedTexture(w,h,paint){
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h
   paint(canvas.getContext('2d'))
-  const t=new T.CanvasTexture(canvas);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4
+  const t=new T.CanvasTexture(canvas);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8
   return t
 }
 
@@ -36,8 +36,8 @@ function wheels(){
       g.lineWidth=wet?8:5;g.strokeStyle='#121315';g.stroke();g.lineWidth=2;g.strokeStyle='#050506';g.stroke()
     }
   }))]
-  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.71,metalness:.08,bumpMap:tread,bumpScale:.0024,envMapIntensity:.65})
-  const hub=new T.MeshStandardMaterial({color:0x454954,metalness:.77,roughness:.34})
+  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.8,metalness:.04,bumpMap:tread,bumpScale:.0028,envMapIntensity:.8})
+  const hub=new T.MeshStandardMaterial({color:0x3f434e,metalness:.86,roughness:.28,envMapIntensity:.9})
   const alloy=paintedTexture(512,512,g=>{
     g.translate(256,256)
     const disc=(r,color)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=color;g.fill()}
@@ -52,7 +52,7 @@ function wheels(){
       g.rotate(Math.PI/5);g.fillStyle='#979aa1';g.fillRect(-4,62,8,7)
     }
   })
-  const face=new T.MeshStandardMaterial({map:alloy,metalness:.62,roughness:.4})
+  const face=new T.MeshStandardMaterial({map:alloy,metalness:.72,roughness:.3,envMapIntensity:1})
   const marking=paintedTexture(768,768,g=>{
     g.translate(384,384);g.strokeStyle='white';g.fillStyle='white';g.textAlign='center';g.font='italic 900 46px Arial'
     for(const text of ['TRIPLE A','RACING']){
@@ -96,13 +96,15 @@ function wheels(){
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
 export function makeCar(){
   const root=new T.Group(),car=new T.Group(),parts=new Map()
-  const paint=new T.MeshPhysicalMaterial({color:0xe0e8f3,metalness:.35,roughness:.26,clearcoat:.38,clearcoatRoughness:.153,envMapIntensity:.26})
-  const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.4,roughness:.47,envMapIntensity:.36})
-  const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.71,roughness:.35,envMapIntensity:.72})
-  const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.17,roughness:.26})
-  const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.38,roughness:.21})
-  const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.82,roughness:.13})
-  const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.38,metalness:.72})
+  // Clear-coated paint, satin carbon and polished metal react to the track
+  // environment and floodlights, giving the car a deeper, more physical finish.
+  const paint=new T.MeshPhysicalMaterial({color:0xe9eff7,metalness:.5,roughness:.2,clearcoat:.72,clearcoatRoughness:.07,envMapIntensity:.85})
+  const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.42,roughness:.4,envMapIntensity:.55})
+  const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.8,roughness:.28,envMapIntensity:1})
+  const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.2,roughness:.22,envMapIntensity:.8})
+  const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.55,roughness:.2,envMapIntensity:1})
+  const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.9,roughness:.08,envMapIntensity:1})
+  const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.3,metalness:.82,envMapIntensity:1})
   const wheelGroup=wheels();root.add(car,wheelGroup.mesh)
   const glow=new T.MeshBasicMaterial({color:0xff1827})
   // Rear lamp meshes use the glow material. Record their 3D centres for halos.
@@ -250,6 +252,28 @@ export function makeCar(){
   const lip=new T.Mesh(new T.BoxGeometry(1.198,.052,.214),weave)
   lip.rotation.x=-.27;lip.position.set(0,.686,2.12);car.add(lip)
   for(const [mat,arr] of parts){car.add(new T.Mesh(mergeGeometries(arr),mat));arr.forEach(g=>g.dispose())}
+  // Shared templates make lightweight translucent rival cars. They never enter
+  // the local physics, so multiplayer ghosts cannot collide with any car.
+  const ghostChassis=car.clone(true),ghostWheels=wheelGroup.mesh.clone(true)
+  function makeGhost(color){
+    const group=new T.Group()
+    const material=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
+    const chassis=ghostChassis.clone(true),wheels=ghostWheels.clone(true)
+    for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){o.material=material;o.castShadow=false;o.receiveShadow=false;o.renderOrder=4}})
+    group.add(chassis,wheels)
+    const wheelList=wheels.children.slice(),base=.42
+    let spin=0
+    function animate(dt,speed,steer,braking=false){
+      spin=(spin-speed*dt/.364)%(Math.PI*2)
+      for(const w of wheelList){
+        w.rotation.order='YXZ'
+        w.rotation.y=w.position.z<0?-steer*.34:0
+        w.rotation.x=spin
+      }
+      material.emissiveIntensity=base+(braking?1.05:0)
+    }
+    return {group,animate,material}
+  }
   // Soft red halo at each rear lamp, a light pool behind the car and a red point
   // light that reaches the garage and nearby bodywork. All are dark in daylight.
   const haloCanvas=document.createElement('canvas');haloCanvas.width=haloCanvas.height=128
@@ -261,15 +285,6 @@ export function makeCar(){
     const material=new T.SpriteMaterial({map:haloTex,color:0xff2a2a,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
     const sprite=new T.Sprite(material);sprite.position.set(x,y,z);sprite.scale.setScalar(size);sprite.renderOrder=6;car.add(sprite)
     return {material,sprite,size}
-  })
-  const headCanvas=document.createElement('canvas');headCanvas.width=headCanvas.height=64
-  const hg=headCanvas.getContext('2d'),hgrad=hg.createRadialGradient(32,32,0,32,32,32)
-  hgrad.addColorStop(0,'rgba(255,255,255,1)');hgrad.addColorStop(.35,'rgba(255,246,220,.72)');hgrad.addColorStop(1,'rgba(255,240,200,0)')
-  hg.fillStyle=hgrad;hg.fillRect(0,0,64,64)
-  const headTex=new T.CanvasTexture(headCanvas);headTex.colorSpace=T.SRGBColorSpace
-  const headMat=new T.SpriteMaterial({map:headTex,color:0xfff4dc,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
-  const headSprites=[-1,1].map(side=>{
-    const s=new T.Sprite(headMat);s.position.set(side*.44,.62,-2.38);s.scale.setScalar(.95);s.renderOrder=6;s.visible=false;car.add(s);return s
   })
   const roadLight=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:haloTex,color:0xff241f,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}))
   roadLight.rotation.x=-Math.PI/2;roadLight.position.set(0,.055,3.15);roadLight.scale.set(3.8,5.6,1);roadLight.renderOrder=2;car.add(roadLight)
@@ -295,12 +310,9 @@ export function makeCar(){
     roadLight.material.opacity=level*(braking?.62:.4)
     tailLamp.intensity=level*(braking?6.4:4.4)
     tailLamp.visible=!inside&&level>.02
-    const head=inside?0:clamp(env?.lamp??0,0,1)
-    headMat.opacity=head*.95
-    for(const s of headSprites)s.visible=head>.02
     const angle=c.drs?1.43:.32
     wing.rotation.x+= (angle-wing.rotation.x)*(1-Math.exp(-delta*15))
     if(!delta)wing.rotation.x=angle
   }
-  return {mesh:root,animate}
+  return {mesh:root,animate,makeGhost}
 }

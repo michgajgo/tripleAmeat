@@ -1,4 +1,4 @@
-import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta} from './track.js'
+import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 
@@ -29,8 +29,14 @@ export function fitTyres(c,tyre,seconds){
 function steering(c,input,options,v,pulse){
   // Progressive digital input and fast release; the reference line is visual only.
   const direction=clamp(input.steer,-1,1)
-  const rise=options.precision?.102+.00123*v:.067+.0006*v
-  c.axis=approach(c.axis,direction,Math.abs(direction)<.02?.042:rise)
+  const sensitivity=clamp(options.sensitivity??1,.5,2)
+  const analog=options.control==='wheel'||options.control==='tilt'
+  // Analog steering is already smoothed by touch.js, so it answers faster while
+  // a sensitivity setting gives finger-tapped buttons a quicker or calmer ramp.
+  const baseRise=analog?.048+.00055*v:(options.precision?.102+.00123*v:.067+.0006*v)
+  const rise=baseRise/(.62+.38*sensitivity)
+  const release=.032+.00035*v
+  c.axis=approach(c.axis,direction,Math.abs(direction)<.02?release:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
   const range=clamp(.4/(1+v*v*.00095),.045,.4)
   c.steer=approach(c.steer,manual,.027)
@@ -49,8 +55,8 @@ function steering(c,input,options,v,pulse){
   c.slip=c.speed*Math.sin(c.yaw-slipAngle)
   c.x+=c.slip*step
   const divided=pitWall(c.s)
-  const left=divided&&c.pit?9.65:-12.15
-  const right=divided&&!c.pit?7.1:c.s>=pitEntry||c.s<370?pitOuter(c.s)-1.14:12.15
+  const left=divided&&c.pit?9.65+WIDEN:-12.15-WIDEN
+  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<370?pitOuter(c.s)-1.14:12.15+WIDEN
   if(c.x<left||c.x>right){
     const side=c.x<left?-1:1
     if(c.impact<=0){
@@ -121,7 +127,7 @@ function powertrain(c,input,i,v,off,pulse){
 function pitLane(c,input){
   // Track coordinates are shared with the painted lane and divider. No steering,
   // heading changes or snapping to a pit path are applied here.
-  c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65
+  c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
   if(c.pit){c.drs=false;c.eligible=false}
   if(!c.pit||!inPitBox(c.s,c.x)){c.boxServed=false;return}
@@ -134,14 +140,14 @@ export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
   selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
-  const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<370)&&c.x>=6.17
-  const off=!c.pit&&!apron&&Math.abs(c.x)>7.23
+  const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<370)&&c.x>=roadHalf
+  const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
   c.grip=c.dryGrip*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>6.13&&!off&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>6.13+WIDEN&&!off&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
   const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,1-k*c.x)

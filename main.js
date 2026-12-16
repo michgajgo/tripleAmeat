@@ -1,34 +1,40 @@
-import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight} from 'lucide'
+import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
+import {createMultiplayer,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
-const $ = s=>document.querySelector(s)
-const icons = ()=>createIcons({attrs:{'aria-hidden':'true'},icons:{Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight}})
+const $=s=>document.querySelector(s)
+const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
+const icons=()=>createIcons({attrs:{'aria-hidden':'true'},icons:iconSet})
 icons()
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',control:'buttons',quality:'auto',version:6}
-const CAMERAS=['cockpit','tcam','hood','chase'],CONTROLS=['buttons','wheel','tilt']
-let best=0,game,loading=true,timer,servicing=false
+const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',control:'buttons',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:7}
+const CAMERAS=['cockpit','tcam','hood','chase'],CONTROLS=['buttons','wheel','tilt'],QUALITIES=['auto','high','low']
+let best=0,game,loading=true,timer,servicing=false,joinDraft='',tiltError=false
+const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['precision','line','haptic','meter','mini','quality'])if(key in prefs)options[key]=prefs[key]
+  for(const key of ['precision','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   if(CONTROLS.includes(prefs.control))options.control=prefs.control
-  if(prefs.version!==6){
-    localStorage.setItem('triple-settings',JSON.stringify(options))
-  }
+  if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
+  if(prefs.version!==options.version)save()
   best=Number(localStorage.getItem('spa-best'))
 }catch{}
-const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 const panel=$('#panel'),menu=$('#menu'),race=$('#race')
+
 function applyControl(){
   race.dataset.control=options.control
   if(options.control==='tilt'){
     try{
-      const r=game?.enableTilt?.()
-      return r&&typeof r.then==='function'?r:Promise.resolve(r!==false)
-    }catch{return Promise.resolve(false)}
+      const result=game?.enableTilt?.()
+      return Promise.resolve(result).then(ok=>{tiltError=!ok;return !!ok}).catch(()=>{tiltError=true;return false})
+    }catch{tiltError=true;return Promise.resolve(false)}
   }
+  tiltError=false
   return Promise.resolve(true)
 }
 const pad=(n,k=2)=>String(n).padStart(k,'0')
@@ -64,9 +70,10 @@ $('#expand').onclick=$('#raceExpand').onclick=async()=>{
   }
   fullscreen()
 }
+const heading=title=>`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" type="button" aria-label="닫기"><i data-lucide="x"></i></button></div>`
 function show(title,body,kind='info'){
   panel.dataset.kind=kind
-  panel.innerHTML=`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" aria-label="닫기"><i data-lucide="x"></i></button></div>${body}`
+  panel.innerHTML=`${heading(title)}${body}`
   panel.setAttribute('aria-labelledby','panelTitle');icons()
   if(!panel.open)panel.showModal()
   else $('#close').focus({preventScroll:true})
@@ -74,12 +81,144 @@ function show(title,body,kind='info'){
   $('#close').onclick=back
 }
 function back(){
+  const kind=panel.dataset.kind
+  if(kind==='multi'){settings();return}
   if(race.hidden)panel.close()
-  else if(panel.dataset.kind==='pause')resume()
+  else if(kind==='pause')resume()
   else pause()
 }
 panel.oncancel=e=>{e.preventDefault();back()}
 panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)back()}
+
+/* Multiplayer ---------------------------------------------------------- */
+const multi=createMultiplayer({
+  onChange(state){
+    if(game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId)
+    if(panel.open&&panel.dataset.kind==='multi')paintMulti(state)
+    else{
+      const summary=$('#multiSummary');if(summary)summary.textContent=multiSummary(state)
+    }
+  },
+  onStart:env=>beginRaceFresh(env),
+  onEnv:env=>{game?.syncConditions?.(env)},
+  onState:(id,state)=>{game?.peerState?.(id,state)},
+  onLeave(reason){
+    game?.setGhosts?.([],null)
+    game?.setFixedConditions?.()
+    if(panel.open&&panel.dataset.kind==='multi')paintMulti(multi.getState())
+    else if((reason==='host-left'||reason==='host-gone')&&!race.hidden){
+      const notice=$('#notice');notice.hidden=false
+      notice.textContent=reason==='host-left'?'방장이 방을 닫았어요. 이제 혼자 달려요.':'방장과의 연결이 끊겼어요. 이제 혼자 달려요.'
+      clearTimeout(timer);timer=setTimeout(()=>notice.hidden=true,4300)
+    }
+  }
+})
+function multiSummary(state=multi.getState()){
+  if(state.role==='host')return `방 코드 ${state.code} · ${state.players.length}명`
+  if(state.role==='guest')return `참가 중 · 방 코드 ${state.code}`
+  if(state.status==='creating')return '방을 만드는 중…'
+  if(state.status==='joining')return '방에 참가하는 중…'
+  return '방 만들기 · 코드로 참가'
+}
+function openMulti(){
+  panel.dataset.kind='multi'
+  paintMulti(multi.getState())
+  if(!panel.open)panel.showModal()
+  panel.scrollTop=0
+}
+function multiMarkup(state){
+  const {status,role,error,code,players,selfId}=state,isHost=role==='host'
+  let body=''
+  if(status==='creating'||status==='joining'){
+    body=`<div class="mpLoading"><i data-lucide="loader-circle" class="spin"></i><b>${status==='creating'?'방을 만드는 중…':'방에 참가하는 중…'}</b><span>${status==='creating'?'같은 Wi-Fi인지 확인하고 방 코드를 만들고 있어요.':'같은 Wi-Fi인지 확인하고 방을 찾고 있어요.'}</span><button type="button" class="ghostBtn" id="mpCancel">취소</button></div>`
+  }else if(role&&(status==='hosting'||status==='joined')){
+    body=`<div class="mpRoom">
+      <div class="mpCodeCard">
+        <span>${isHost?'이 방 코드를 같은 Wi-Fi 기기에 알려 주세요':'함께 달리는 방'}</span>
+        <div class="mpCode" id="mpCode" aria-label="방 코드 ${code}">${code}</div>
+        ${isHost?'<button type="button" class="copyBtn" id="mpCopy"><i data-lucide="copy"></i><span>코드 복사</span></button>':''}
+      </div>
+      <div class="mpPlayersHead"><span><i data-lucide="users"></i> 접속한 기기</span><b>${players.length} / ${state.max}명</b></div>
+      <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
+      ${isHost
+        ?`<div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button><button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
+          <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 다른 차는 반투명 고스트로 보이고 서로 부딪히지 않아요.</p>`
+        :`<div class="mpWaiting"><i data-lucide="wifi"></i><span>방장이 게임을 시작하면 자동으로 함께 출발해요.</span></div>
+          <div class="mpActions"><button type="button" class="ghostBtn" id="mpLeave"><i data-lucide="log-out"></i>방 나가기</button></div>
+          <p class="hint">다른 차는 반투명 고스트로 보이고 서로 부딪히지 않아요.</p>`}
+    </div>`
+  }else{
+    body=`<div class="mpLobby">
+      <p class="mpLead">같은 Wi-Fi에 연결된 기기끼리 방 코드로 만나 함께 달려요. 다른 차는 <b>고스트</b>로 표시되어 서로 부딪히지 않아요.</p>
+      ${error?`<div class="mpError" role="alert"><i data-lucide="wifi"></i><span>${escapeHtml(error)}</span></div>`:''}
+      <div class="mpCards">
+        <section>
+          <div class="mpCardIcon"><i data-lucide="door-open"></i></div>
+          <h3>방 만들기</h3><p>방장이 되어 6자리 코드를 만들고 친구를 기다려요.</p>
+          <button type="button" class="primaryBtn" id="mpHost"><i data-lucide="plus"></i>방 만들기</button>
+        </section>
+        <section>
+          <div class="mpCardIcon"><i data-lucide="user-plus"></i></div>
+          <h3>코드로 참가</h3><p>방장에게 받은 6자리 코드를 입력해요.</p>
+          <div class="mpJoin"><input id="mpCodeInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="방 코드 6자리" aria-label="방 코드" value="${code||joinDraft}"><button type="button" class="primaryBtn" id="mpJoinBtn" ${(code||joinDraft).length===CODE_LENGTH?'':'disabled'}><i data-lucide="user-plus"></i>참가</button></div>
+        </section>
+      </div>
+      <p class="hint">같은 Wi-Fi가 아니면 참가할 수 없어요. 인터넷 연결이 필요하고, 게임 데이터는 기기끼리 직접 오가요.</p>
+    </div>`
+  }
+  return `${heading('멀티플레이')}${body}`
+}
+async function copyCode(code,btn){
+  let ok=false
+  try{await navigator.clipboard.writeText(code);ok=true}catch{
+    try{
+      const input=document.createElement('textarea');input.value=code;input.style.position='fixed';input.style.opacity='0'
+      document.body.appendChild(input);input.select();ok=document.execCommand('copy');input.remove()
+    }catch{}
+  }
+  if(ok){
+    btn.innerHTML='<i data-lucide="check"></i><span>복사됨</span>';icons()
+    setTimeout(()=>{const b=$('#mpCopy');if(b){b.innerHTML='<i data-lucide="copy"></i><span>코드 복사</span>';icons()}},1800)
+  }else{const label=btn.querySelector('span');if(label)label.textContent='길게 눌러 복사하세요'}
+}
+function wireMulti(state){
+  $('#close').onclick=back
+  const cancel=$('#mpCancel');if(cancel)cancel.onclick=()=>multi.leave()
+  const leave=$('#mpLeave');if(leave)leave.onclick=()=>{joinDraft='';multi.leave()}
+  const hostBtn=$('#mpHost');if(hostBtn)hostBtn.onclick=()=>{multi.clearError();multi.host()}
+  const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
+  const start=$('#mpStart');if(start)start.onclick=()=>{
+    if(!multi.connected||!game)return
+    const env=game.conditionsState();multi.startRace(env);beginRaceFresh(env)
+  }
+  if(!state.role){
+    const input=$('#mpCodeInput'),join=$('#mpJoinBtn')
+    const sync=()=>{input.value=normalizeCode(input.value);joinDraft=input.value;join.disabled=input.value.length!==CODE_LENGTH}
+    input.oninput=sync
+    const submit=()=>{const value=normalizeCode(input.value);if(value.length!==CODE_LENGTH)return;joinDraft=value;multi.clearError();multi.join(value)}
+    join.onclick=submit
+    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}}
+  }
+}
+function paintMulti(state=multi.getState()){
+  panel.dataset.kind='multi'
+  panel.innerHTML=multiMarkup(state)
+  panel.setAttribute('aria-labelledby','panelTitle');icons()
+  if(!panel.open)panel.showModal()
+  panel.scrollTop=0
+  wireMulti(state)
+}
+function beginRaceFresh(env){
+  if(panel.open)panel.close()
+  $('#notice').hidden=true
+  if(game.running)game.stop()
+  race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
+  menu.hidden=true;race.hidden=false;servicing=false
+  $('#compoundList').replaceChildren()
+  game.start(true,undefined,env)
+}
+
+/* Help & settings ------------------------------------------------------ */
 function help(){
   show('조작법',`<div class="guide">
    <div><b>가속 · 제동</b><span>↑ ↓ &nbsp; / &nbsp; W S</span></div><div><b>좌우 조향</b><span>← → &nbsp; / &nbsp; A D</span></div>
@@ -87,38 +226,86 @@ function help(){
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
    <p>미디엄 타이어를 장착한 상태에서 가속하면 출발해요. 코너에 빠르게 접근하면 차가 조금 미리 감속해요. 방향은 직접 조작하고, 필요하면 브레이크를 더 밟으세요.</p>
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
+   <p>출발 신호등은 빨간불이 차례로 들어온 뒤 초록불로 바뀌고, 초록불이 켜진 지 5초 뒤에 꺼져요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
    <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 인터미디어트와 웨트는 마른 노면에서 더 느려요.</p>
-   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 어두워지거나 비가 오면 차량 뒷부분의 불빛이 켜져요. 오른쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요.</p>
+   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 오른쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>타이어를 교체하려면 마지막 시케인에서 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. 4번과 19번 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
-   <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 좌우로 밀어서 조향하고, 기울기는 기기를 좌우로 기울여 조향해요. 오른쪽 페달로 가속·제동해요. 가로 화면에서 더 넓게 볼 수 있어요.</p>
-   <p>밤이나 비가 오면 차의 전조등이 앞을 비춰요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
+   <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 오른쪽에 크게 표시되고 왼쪽 페달로 가속·제동해요. 설정의 컨트롤러 민감도는 버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요. 기울기는 처음 잠깐의 중앙 자세를 기준으로 태블릿의 좌우 기울기에 맞춰 정확하게 방향을 잡아요.</p>
+   <p>밤이나 비가 오면 서킷의 조명등이 켜지고 차량 뒤의 빨간 불빛이 보여요. 차량 앞쪽에는 전조등이 없어요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
+   <p>설정의 멀티플레이에서 방을 만들면 6자리 코드가 나와요. 같은 Wi-Fi 기기가 그 코드를 입력하면 함께 달릴 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
 }
 function settings(){
-  const toggle=(key,label)=>`<div><span id="label-${key}">${label}</span><button role="switch" aria-labelledby="label-${key}" data-toggle="${key}" aria-checked="${options[key]}"></button></div>`
+  const st=multi.getState(),guestEnv=st.role==='guest'&&st.env?st.env:null,envLocked=!!guestEnv
+  const fixTime=guestEnv?!!guestEnv.fixedTime:!!options.fixTime,fixWeather=guestEnv?!!guestEnv.fixedWeather:!!options.fixWeather
+  const flip=(key,label,checked,disabled=false)=>`<div class="prefRow"><span id="label-${key}">${label}</span><button type="button" role="switch" aria-labelledby="label-${key}" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}></button></div>`
   show('설정',`<div class="prefs">
-    <div><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
-    <div><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
-    <div><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
-    ${toggle('line','바닥 안내 화살표')}${toggle('precision','미세 조향')}${toggle('haptic','햅틱 진동')}${toggle('mini','미니맵')}${toggle('meter','프레임 수 표시')}
-    </div><p id="tiltWarn" hidden>기기 기울기 센서를 쓸 수 없어요. 권한을 허용하거나 다른 조이스틱을 고르세요.</p><p>바닥 안내 화살표는 안내만 해요. 미세 조향을 켜면 짧게 눌렀을 때 조향 감도가 낮아져요.</p><p>진동을 지원하는 기기에서는 변속, 급제동, 연석과 노면에 따라 진동이 달라져요.</p>`)
+    <section class="prefGroup">
+      <h3>조작</h3>
+      <div class="prefRow"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
+      <div class="rangeRow">
+        <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
+        <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
+        <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
+      </div>
+      <p class="hint" id="sensHint">버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요.</p>
+      <p id="tiltWarn" class="warn" role="status" ${tiltError&&options.control==='tilt'?'':'hidden'}>기기 기울기 센서를 쓸 수 없어요. 권한을 허용하거나 다른 조이스틱을 고르세요.</p>
+      ${flip('precision','미세 조향',options.precision)}
+      ${flip('line','바닥 안내 화살표',options.line)}
+      ${flip('haptic','햅틱 진동',options.haptic)}
+    </section>
+    <section class="prefGroup">
+      <h3>날씨 · 시간</h3>
+      ${flip('fixTime','시간 고정 <small>낮 12:00 · 맑은 햇살</small>',fixTime,envLocked)}
+      ${flip('fixWeather','날씨 고정 <small>맑음</small>',fixWeather,envLocked)}
+      <p class="hint">${envLocked?'멀티플레이에서는 방장이 정한 날씨와 시간을 따라요.':'고정을 끄면 지금 시각과 날씨에서 원래 흐름이 다시 이어져요.'}</p>
+    </section>
+    <section class="prefGroup">
+      <h3>화면 · 성능</h3>
+      <div class="prefRow"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
+      <div class="prefRow"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
+      ${flip('mini','미니맵',options.mini)}
+      ${flip('meter','프레임 수 표시',options.meter)}
+      <p class="hint">자동 품질은 프레임이 떨어지면 해상도를 스스로 조절해요.</p>
+    </section>
+    <section class="prefGroup">
+      <h3>멀티플레이</h3>
+      <button type="button" class="wideBtn" id="openMulti"><i data-lucide="users"></i><span id="multiSummary">${multiSummary(st)}</span><i data-lucide="chevron-right"></i></button>
+      <p class="hint">같은 Wi-Fi 기기끼리 방 코드로 만나요. 다른 차는 고스트로 달리고 서로 부딪히지 않아요.</p>
+    </section>
+  </div>`,'settings')
   for(const [key,id] of [['quality','#quality'],['camera','#perspective'],['control','#control']]){
-    $(id).value=options[key]
-    $(id).onchange=e=>{
+    const el=$(id);el.value=options[key]
+    el.onchange=e=>{
       options[key]=e.target.value;save()
+      if(key==='quality')game?.refreshOptions?.()
       if(key==='control'){
-        const warn=$('#tiltWarn')
-        applyControl().then(ok=>{if(warn)warn.hidden=ok||options.control!=='tilt'})
+        applyControl().then(ok=>{const warn=$('#tiltWarn');if(warn&&options.control==='tilt')warn.hidden=ok})
       }
     }
   }
-  for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{
-    const key=b.dataset.toggle;options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
+  const sens=$('#sensitivity'),sensValue=$('#sensitivityValue')
+  sens.oninput=()=>{
+    options.sensitivity=clamp(Number(sens.value)||1,.5,2)
+    sensValue.textContent=`${options.sensitivity.toFixed(2)}×`;save()
   }
+  for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{
+    if(b.disabled)return
+    const key=b.dataset.toggle
+    if(key==='fixTime'||key==='fixWeather'){
+      if(envLocked)return
+      options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
+      const state=game?.setFixedConditions?.()
+      if(state&&multi.role==='host')multi.broadcastEnv(state)
+    }else{
+      options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
+    }
+  }
+  $('#openMulti').onclick=openMulti
 }
 $('#help').onclick=help;$('#settings').onclick=settings
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
@@ -127,7 +314,11 @@ function pause(){
   game.stop()
   show('일시 정지',`<div class="pauseList"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="prefs"><i data-lucide="settings"></i>설정</button><button id="guide"><i data-lucide="gamepad-2"></i>조작법</button></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div>`,'pause')
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
-  $('#restart').onclick=()=>{panel.close();start()}
+  $('#restart').onclick=()=>{
+    panel.close()
+    if(multi.connected&&multi.role==='host'){const env=game.conditionsState();multi.startRace(env);beginRaceFresh(env)}
+    else start()
+  }
 }
 function resume(){panel.close();unlock();game.start(false)}
 function recover(){if(game?.running&&!audible())unlock()}
@@ -173,8 +364,9 @@ async function prepare(){
   $('#retry').hidden=true;$('#prepare').textContent='서킷 준비 중…'
   try{
     const {createGame}=await import('./game.js')
-    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage})
+    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv(env)})
     applyControl()
+    const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
     start();loading=false;$('#loading').hidden=true
   }catch(error){
     console.error(error)
@@ -188,7 +380,10 @@ function start(tyre){
   $('#notice').hidden=true
   race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
   menu.hidden=true;race.hidden=false
-  game.start(!servicing,tyre);servicing=false
+  const fresh=!servicing
+  let env
+  if(fresh&&multi.connected&&multi.role==='host'){env=game.conditionsState();multi.startRace(env)}
+  game.start(fresh,tyre,env);servicing=false
   $('#compoundList').replaceChildren()
 }
 document.addEventListener('keydown',e=>{

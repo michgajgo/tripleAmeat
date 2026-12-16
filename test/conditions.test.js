@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER} from '../conditions.js'
+import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER,FIXED_TIME} from '../conditions.js'
 
 function seeded(seed=42){return()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 
@@ -54,4 +54,33 @@ test('Rear lights switch on in the dark or in rain and stay off in clear daytime
   const storm=createConditions({time:12/24,weather:'storm'}).advance(0)
   assert.equal(storm.lightsOn,true)
   assert.ok(day.lightLevel>night.lightLevel*4)
+})
+
+test('Fixing weather and time gives sunny noon; unlocking resumes the normal flow',()=>{
+  const c=createConditions({random:seeded(5),time:23/24,weather:'storm'})
+  const fixed=c.setFixed({time:true,weather:true})
+  assert.equal(fixed.time,FIXED_TIME)
+  assert.equal(fixed.weather,'clear')
+  assert.equal(fixed.rain,0)
+  assert.equal(fixed.fixedTime,true)
+  assert.equal(fixed.fixedWeather,true)
+  const held=c.advance(180)
+  assert.equal(held.time,FIXED_TIME)
+  assert.equal(held.weather,'clear')
+  assert.ok(held.sunElevation>.5&&held.lightLevel>.8)
+  const snap=c.snapshot()
+  const copy=createConditions()
+  const restored=copy.applySnapshot(JSON.parse(JSON.stringify(snap)))
+  assert.equal(restored.time,FIXED_TIME)
+  assert.equal(copy.fixedTime,true)
+  assert.equal(copy.fixedWeather,true)
+  const unlocked=c.setFixed({time:false,weather:false})
+  assert.equal(unlocked.fixedTime,false)
+  assert.equal(unlocked.fixedWeather,false)
+  assert.equal(unlocked.time,FIXED_TIME)
+  const later=c.advance(120)
+  assert.ok(Math.abs(later.time-(FIXED_TIME+120/DAY_SECONDS))<1e-9)
+  let changed=false
+  for(let t=0;t<WEATHER_MAX+1;t+=1){if(c.advance(1).weather!=='clear'){changed=true;break}}
+  assert.ok(changed,'weather should start changing again after unlock')
 })

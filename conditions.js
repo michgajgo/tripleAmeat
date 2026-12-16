@@ -1,8 +1,11 @@
 // World clock and weather. A full day lasts DAY_SECONDS of real driving time.
 // Weather holds for a random WEATHER_MIN..WEATHER_MAX seconds, then changes.
+// Settings can lock time to sunny noon or lock weather to clear; unlocking
+// resumes the normal flow from that exact moment.
 export const DAY_SECONDS=1200
 export const WEATHER_MIN=180
 export const WEATHER_MAX=300
+export const FIXED_TIME=.5
 export const WEATHER={
   clear:{label:'맑음',cloud:.15,rain:0,wind:.18},
   cloudy:{label:'흐림',cloud:.62,rain:0,wind:.34},
@@ -15,11 +18,14 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 const mix3=(a,b,t)=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)]
 
-export function createConditions({random=Math.random,time=8/24,weather='clear'}={}){
+export function createConditions({random=Math.random,time=8/24,weather='clear',fixedTime=false,fixedWeather=false}={}){
   time=((time%1)+1)%1
-  let current=weather in WEATHER?weather:'clear'
+  let timeLocked=!!fixedTime,weatherLocked=!!fixedWeather
+  if(timeLocked)time=FIXED_TIME
+  let current=weather in WEATHER&&!weatherLocked?weather:'clear'
   let from={...WEATHER[current]},to={...WEATHER[current]},blend=1
-  let elapsed=0,duration=WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
+  const rollDuration=()=>WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
+  let elapsed=0,duration=rollDuration()
   let wet=0,env
   function pick(exclude){
     const options=ORDER.filter(k=>k!==exclude),weights=options.map(k=>WEIGHTS[ORDER.indexOf(k)])
@@ -56,28 +62,35 @@ export function createConditions({random=Math.random,time=8/24,weather='clear'}=
       fogColor,fogFactor:1+.35*cloud+1.5*rain,
       sunPower:day*(1-.7*cloud)*(1-.2*rain),
       lamp,lightsOn:lamp>.04,
+      fixedTime:timeLocked,fixedWeather:weatherLocked,
     }
   }
   env=measure()
   function advance(dt=0){
     if(dt>0){
-      time=(time+dt/DAY_SECONDS)%1
-      elapsed+=dt
-      blend=Math.min(1,blend+dt/6)
-      if(elapsed>=duration){
-        from={cloud:env.cloud,rain:env.rain,wind:env.wind}
-        current=pick(current);to={...WEATHER[current]}
-        blend=0;elapsed=0;duration=WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
+      if(!timeLocked)time=(time+dt/DAY_SECONDS)%1
+      if(weatherLocked){
+        elapsed=0
+        wet+=(0-wet)*(1-Math.exp(-dt/24))
+      }else{
+        elapsed+=dt
+        blend=Math.min(1,blend+dt/6)
+        if(elapsed>=duration){
+          from={cloud:env.cloud,rain:env.rain,wind:env.wind}
+          current=pick(current);to={...WEATHER[current]}
+          blend=0;elapsed=0;duration=rollDuration()
+        }
+        const targetRain=to.rain>0.08?1:0
+        const targetWet=targetRain?1:to.cloud>.75?.25:0
+        wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?7:24)))
       }
-      const targetRain=to.rain>0.08?1:0
-      const targetWet=targetRain?1:to.cloud>.75?.25:0
-      wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?7:24)))
     }
     env=measure()
     return env
   }
   // Jump the clock to a clearly different random time. Time keeps flowing afterwards.
   function randomizeTime(){
+    if(timeLocked)return env
     let next=random()
     for(let i=0;i<10;i++){
       const gap=Math.abs(next-time)
@@ -92,11 +105,46 @@ export function createConditions({random=Math.random,time=8/24,weather='clear'}=
   }
   // Start a fresh random weather state at once, then hold it for a new 3-5 min turn.
   function randomizeWeather(){
+    if(weatherLocked)return env
     from={cloud:env.cloud,rain:env.rain,wind:env.wind}
     current=pick(current);to={...WEATHER[current]}
-    blend=0;elapsed=0;duration=WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
+    blend=0;elapsed=0;duration=rollDuration()
     env=measure()
     return env
   }
-  return {advance,randomizeTime,randomizeWeather,get env(){return env}}
+  // Fixed means sunny noon and clear skies. Turning a lock off lets the normal
+  // clock and weather cycle continue from the current state without a jump.
+  function setFixed({time:lockTime=timeLocked,weather:lockWeather=weatherLocked}={}){
+    const wasTime=timeLocked,wasWeather=weatherLocked
+    timeLocked=!!lockTime;weatherLocked=!!lockWeather
+    if(timeLocked&&!wasTime)time=FIXED_TIME
+    if(weatherLocked){
+      if(!wasWeather||current!=='clear'||to.rain>0||blend<1){
+        current='clear';from={...WEATHER.clear};to={...WEATHER.clear};blend=1;elapsed=0;duration=rollDuration();wet=0
+      }
+    }else if(wasWeather){
+      from={cloud:env.cloud,rain:env.rain,wind:env.wind}
+      current='clear';to={...WEATHER.clear};blend=1;elapsed=0;duration=rollDuration()
+    }
+    env=measure()
+    return env
+  }
+  function snapshot(){
+    return {time,current,from:{...from},to:{...to},blend,elapsed,duration,wet,fixedTime:timeLocked,fixedWeather:weatherLocked}
+  }
+  function applySnapshot(state){
+    if(!state||typeof state!=='object')return env
+    if(Number.isFinite(state.time))time=((state.time%1)+1)%1
+    if(state.current in WEATHER)current=state.current
+    if(state.from)from={cloud:+state.from.cloud||0,rain:+state.from.rain||0,wind:+state.from.wind||0}
+    if(state.to)to={cloud:+state.to.cloud||0,rain:+state.to.rain||0,wind:+state.to.wind||0}
+    if(Number.isFinite(state.blend))blend=clamp(state.blend,0,1)
+    if(Number.isFinite(state.elapsed))elapsed=Math.max(0,state.elapsed)
+    if(Number.isFinite(state.duration))duration=clamp(state.duration,WEATHER_MIN,WEATHER_MAX)
+    if(Number.isFinite(state.wet))wet=clamp(state.wet,0,1)
+    timeLocked=!!state.fixedTime;weatherLocked=!!state.fixedWeather
+    env=measure()
+    return env
+  }
+  return {advance,randomizeTime,randomizeWeather,setFixed,snapshot,applySnapshot,get env(){return env},get fixedTime(){return timeLocked},get fixedWeather(){return weatherLocked}}
 }

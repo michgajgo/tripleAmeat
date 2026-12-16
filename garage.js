@@ -1,12 +1,12 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {at,pitStart} from './track.js'
+import {at,pitStart,WIDEN} from './track.js'
 
 // Local +X goes into the garage, -Z runs down pit lane. The opening is 12 m wide.
 export function makeGarage(){
   const room=new T.Group(),groups=new Map()
-  room.position.copy(at(pitStart,24.7))
-  const side=at(pitStart,25.7).sub(room.position).normalize()
+  room.position.copy(at(pitStart,24.7+WIDEN))
+  const side=at(pitStart,25.7+WIDEN).sub(room.position).normalize()
   room.rotation.y=Math.atan2(-side.z,side.x)
   const dark=0x181b22,steel=0x646b78,red=0xd00821,black=0x090a0e,white=0xe9edf6
   function add(geo,color,x,y,z,light=false){
