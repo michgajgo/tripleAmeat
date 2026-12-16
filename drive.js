@@ -82,10 +82,10 @@ function selectDirection(c,input){
 
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
-  const lead=Math.max(3,Math.round(v*.27)),target=c.limit[wrap(i+lead)]
-  if(v<target-6)return 0
-  const decel=clamp((c.limit[i]-target)*v/lead,0,27)
-  return clamp((decel*.88+(v-target+.6)*3.8)/(34*c.dryGrip),0,.96)
+  const lead=Math.max(3,Math.round(v*.25)),target=c.limit[wrap(i+lead)]
+  if(v<target-8)return 0
+  const decel=clamp((c.limit[i]-target)*v/lead,0,24)
+  return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.dryGrip),0,.9)
 }
 
 function powertrain(c,input,i,v,off,pulse){
@@ -100,11 +100,11 @@ function powertrain(c,input,i,v,off,pulse){
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
   const drag=(c.drs?.000875:.001025)*v*v*c.tyre.drag+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
-  const force=reverse?5.7:Math.min(11.75*c.grip+.072*v,950/Math.max(25,v))
+  const force=reverse?5.7:Math.min(12*c.grip+.074*v,1080/Math.max(25,v))
   const thrust=force*c.gas*(c.shift>.043?.32:1)
   const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   c.accel=approach(c.accel,direction*(thrust-braking-drag)-hill[i]*9.81,.042)
-  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?355:345)/3.6
+  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?372:360)/3.6
   c.speed=direction*clamp(Math.abs(c.speed)+direction*c.accel*step,0,cap)
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
