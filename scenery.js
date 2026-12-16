@@ -106,12 +106,62 @@ const frag=`
 #include <common>
 #include <packing>
 #include <shadowmap_pars_fragment>
-uniform sampler2D asphalt,grass,sand,trees,labels,media;
-uniform float haze,gridLights,coverage,wet,fogScale,lightLevel,sunPower;
+uniform sampler2D asphalt,grass,sand,trees,labels,media,sky;
+uniform float haze,gridLights,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud;
 uniform vec3 sunDir,fogColor,skyTint;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
+float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise2(vec2 p){
+  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  float a=hash21(i),b=hash21(i+vec2(1.,0.)),c=hash21(i+vec2(0.,1.)),d=hash21(i+vec2(1.,1.));
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+}
+vec3 skyReflection(vec3 d){
+  d.y=max(d.y,.03);
+  vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);
+  vec3 s=pow(max(texture2D(sky,uv).rgb,0.),vec3(.4545));
+  float g=dot(s,vec3(.3,.59,.11));
+  s=mix(s,g*vec3(.80,.86,.94)+.04,clamp(uCloud*.85+uRain*.35,0.,1.));
+  s=mix(s,vec3(.27,.32,.39),uRain*.4);
+  return s*skyTint*lightLevel*1.35;
+}
+float puddleField(vec2 p){
+  return (noise2(p*.19)+.55*noise2(p*.47+vec2(7.3,2.1))+.3*noise2(p*1.35+vec2(2.1,5.7)))/1.85;
+}
+float ripples(vec2 p,float t){
+  float total=0.;
+  for(int i=0;i<2;i++){
+    float fi=float(i);
+    vec2 g=(p+fi*4.1)*(.78+fi*.42);
+    vec2 id=floor(g),f=fract(g)-.5;
+    float h=hash21(id+2.3+fi*11.);
+    vec2 c=(vec2(hash21(id+6.1),hash21(id+9.7))-.5)*.42;
+    float phase=fract(t*(.65+.55*h)+h*13.);
+    float d=length(f-c);
+    total+=smoothstep(.03,0.,abs(d-phase*.34))*(1.-phase);
+  }
+  return total;
+}
+float splashes(vec2 p,float t){
+  float total=0.;
+  for(int i=0;i<2;i++){
+    float fi=float(i);
+    vec2 g=(p+fi*13.7)*(1.9+fi*1.15);
+    vec2 id=floor(g),f=fract(g)-.5;
+    float h=hash21(id+fi*5.3);
+    float phase=fract(t*(1.15+h*.9)+h*17.);
+    vec2 c=(vec2(hash21(id+1.7),hash21(id+8.3))-.5)*.66;
+    float d=length(f-c);
+    float life=(1.-smoothstep(0.,.32,phase))*smoothstep(0.,.04,phase);
+    float rad=.025+.19*phase;
+    float core=1.-smoothstep(rad*.35,rad,d);
+    float ring=smoothstep(rad*.6,rad*.85,d)*(1.-smoothstep(rad*.9,rad*1.12,d));
+    total+=(core+ring*.8)*life;
+  }
+  return total;
+}
 void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
@@ -191,6 +241,28 @@ void main(){
       col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
+  // Wet road: puddles mirror the sky, drops ripple the surface and rain splashes on it.
+  if(wet>.001&&(id==1||id==2||id==3)){
+    float amount=smoothstep(.03,.55,wet);
+    bool road=id==1;
+    vec2 q=road?p:world.xz*.9;
+    vec3 V=-dir;
+    float field=puddleField(q);
+    float puddle=road?smoothstep(.58-.14*wet,.70-.14*wet,field)*smoothstep(.15,.55,wet):0.;
+    float rip=(road&&uRain>.02&&puddle>.001)?ripples(q,uTime)*uRain:0.;
+    vec3 N=normalize(vec3(.05*(noise2(q*3.1+uTime*.8)-.5)+rip*.22,1.,.05*(noise2(q*3.7-uTime*.7+vec2(5.2,1.3))-.5)+rip*.22));
+    vec3 R=reflect(dir,N);
+    float F=pow(1.-max(dot(V,N),0.),3.);
+    float k=(.08+.46*F)*amount*(road?1.:.35);
+    k=mix(k,.70+.26*F,puddle);
+    col=mix(col,col*.45+skyReflection(R)*1.05,k);
+    col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.14+.55*puddle):.05);
+    col+=vec3(.62,.72,.84)*rip*puddle*.85;
+    if(uRain>.02&&road){
+      float sp=splashes(q,uTime);
+      col+=vec3(.74,.84,.96)*sp*uRain*(1.-smoothstep(6.,34.,dist))*amount*1.15;
+    }
+  }
   float fog=1.-exp(-dist*dist*haze*fogScale);
   col=mix(col,fogColor+vec3(.2,.12,.06)*pow(sun,5.)*sunPower,fog);
   col+=vec3(1.,.76,.5)*pow(sun,25.)*.12*sunPower;
@@ -511,7 +583,7 @@ export async function landscape(scene,software,invalidate,coverage){
   sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   mat.uniforms.coverage={value:Number(coverage)}
@@ -572,12 +644,13 @@ export async function landscape(scene,software,invalidate,coverage){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
-  update.setConditions=env=>{
+  update.setConditions=(env,dt=0)=>{
     const u=mat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
     u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
+    u.uRain.value=env.rain;u.uCloud.value=env.cloud;u.uTime.value+=dt
   }
   update.sky=sky
   update(pitStart,3)
