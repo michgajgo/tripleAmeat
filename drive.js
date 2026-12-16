@@ -16,7 +16,8 @@ export function newCar(){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
     service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,axis:0,slip:0,
-    pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0}
+    pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
+    wet:0,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   refreshTyres(c);return c
 }
 export function toggleDRS(c){if(c.eligible)c.drs=!c.drs}
@@ -92,10 +93,31 @@ function selectDirection(c,input){
 
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
-  const lead=Math.max(3,Math.round(v*.25)),target=c.limit[wrap(i+lead)]
+  const lead=Math.max(3,Math.round(v*(.25+.17*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
   if(v<target-8)return 0
-  const decel=clamp((c.limit[i]-target)*v/lead,0,24)
-  return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.dryGrip),0,.9)
+  const decel=clamp((c.limit[i]*c.gripScale-target)*v/lead,0,24)
+  return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)
+}
+
+// Water film reduces a slick's contact patch, especially at high speed.
+// Intermediates peak on a damp track; deeper grooves clear standing water.
+function contact(c,v){
+  if(!c.wet)return 1
+  const w=c.wet,fast=clamp((v-30)/62,0,1)
+  if(c.tyre.code==='W')return 1+w*(.13-.018*fast)
+  if(c.tyre.code==='I')return 1+.26*w-(.32+.05*fast)*w*w
+  return 1-w*(.31+.12*fast)
+}
+
+// Integrate the sprung mass at the fixed physics step. The wheels themselves
+// follow the road; kerbs excite the chassis, not the whole camera rig.
+function suspension(c,v){
+  const bump=c.rough?Math.min(1,v/13)*(c.kerb?.023*Math.sin(c.s*3.14):.014*Math.sin(c.s*1.73)):0
+  const ride=bump-.018*Math.min(1,v*v/9000)
+  c.heaveRate+=((ride-c.heave)*1440-44*c.heaveRate)*step
+  c.heave+=c.heaveRate*step
+  c.pitch=approach(c.pitch,clamp(c.accel*.00048,-.014,.008),.088)
+  c.bodyRoll=approach(c.bodyRoll,clamp(c.load,-1,1)*.021,.094)
 }
 
 function powertrain(c,input,i,v,off,pulse){
@@ -146,13 +168,16 @@ export function advance(c,input,options,lapCompleted,pulse){
   const i=Math.floor(c.s),v=Math.abs(c.speed)
   const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<apronEnd)&&c.x>=roadHalf
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
-  c.grip=c.dryGrip*(off?(runoff(i)?.48:.64):1)
+  const patch=contact(c,v)
+  c.gripScale=Math.sqrt(patch)
+  c.grip=c.dryGrip*patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
   c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
+  suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
   const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,1-k*c.x)
   c.s=wrap(c.s+ds);c.progress+=ds

@@ -106,6 +106,14 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #gridSignal .red{background:#ff2438;box-shadow:0 0 7px #ff183d}#gridSignal .go{background:#35ff91;box-shadow:0 0 7px #14d683}
 @media(max-height:460px),(max-width:620px){#race.cockpit #gridSignal{top:max(55px,10%)}}
 @media(max-aspect-ratio:3/4){#race.cockpit :is(#chrono,#velocity){top:36%}#race.cockpit #minimap{top:-8vh}#race.cockpit #gridSignal{top:30%}}
+@media(orientation:landscape) and (max-height:300px){
+  #race{--pad-size:clamp(51px,29vh,77px);--gas-h:clamp(60px,34vh,92px)}
+  #race #drs{width:calc(2 * var(--pad-size) + var(--pad-gap));min-height:36px;bottom:calc(var(--pad-bottom) + var(--steer-h) + 5px)}
+  #race #chase,#race.cockpit #chase{--delta:12vw;font-size:14px}
+  #race :is(#chrono,#velocity){top:51px;bottom:auto}
+  #race.cockpit #gridSignal{top:max(12px,6%)}
+  #race #minimap{display:none}
+}
 #panel[data-kind=maps]{width:min(700px,96vw)}
 .tracks{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,1.4vw,12px)}
 .tracks button{min-width:0;word-break:keep-all;font-variant-numeric:tabular-nums}

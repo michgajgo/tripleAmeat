@@ -112,7 +112,7 @@ const frag=`
 uniform sampler2D roadMirror;
 uniform mat4 mirrorVP;
 uniform float mirrorPass,mirrorMix;
-uniform sampler2D asphalt,grass,sand,trees,labels,media,sky;
+uniform sampler2D asphalt,grass,sand,trees,labels,media,sky,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
 uniform vec3 uLampPos[20];
@@ -133,6 +133,15 @@ vec3 skyReflection(vec3 d){
   s=mix(s,g*vec3(.80,.86,.94)+.04,clamp(uCloud*.85+uRain*.35,0.,1.));
   s=mix(s,vec3(.27,.32,.39),uRain*.4);
   return s*skyTint*lightLevel*1.05;
+}
+// The nearby glass uses the course panorama, with slightly misaligned panes.
+// Derivatives give the face normal without another vertex stream for the city.
+vec3 glazing(vec3 ray,float seed){
+  vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+  vec3 d=reflect(ray,n);
+  vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,.518+d.y*.19+.009*(seed-.5));
+  vec3 reflected=texture2D(sky,uv,1.).rgb;
+  return reflected*vec3(.67,.81,.94)*skyTint*lightLevel*(.65+.36*seed);
 }
 float puddleField(vec2 p){
   return (noise2(p*.19)+.55*noise2(p*.47+vec2(7.3,2.1))+.3*noise2(p*1.35+vec2(2.1,5.7)))/1.85;
@@ -181,7 +190,16 @@ void main(){
     float rubber=smoothstep(.06,1.47,dx);
     float streak=texture2D(asphalt,vec2(p.x*.81,p.y*.008)).r;
     float marbles=smoothstep(${(EDGE-2.37).toFixed(2)},${(EDGE-.02).toFixed(2)},abs(p.x));
-    col*=(.64*tex+.68*grit)*mix(.82,1.,rubber)*(.79+.64*streak);
+    col*=(.64*tex+.68*grit)*mix(.77,1.,rubber)*(.79+.64*streak);
+    // XY normal and roughness share a single filtered sample. Fade the
+    // aggregate at grazing distances rather than shimmering at high speed.
+    if(dist<48.){
+      vec3 chip=texture2D(aggregate,p*.215).rgb;
+      float detail=(1.-smoothstep(9.,48.,dist))*(1.-wet*.58);
+      float relief=dot(chip.rg-.5,sunDir.xz);
+      col*=1.+detail*(relief*.77*sunPower+(chip.b-.77)*.34);
+      col+=vec3(.085,.092,.105)*pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunDir)),14.)*sunPower*detail*(1.-chip.b);
+    }
     col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
     col-=.145*marbles*smoothstep(.36,.56,grit);
     col*=mix(1.,.57,wet);
@@ -207,14 +225,30 @@ void main(){
   else if(id==7){float w=sin(p.y*24.);
     col*=.73+.26*w+.27*pow(abs(w),6.)+.13*sun+.12*texture2D(asphalt,p*.31).r;}
   else if(id==8){
-    float f=fract(p.y);
-    col*=.22+.73*f+.06*sin(p.x*1.65);
-    col+=vec3(.14,.17,.21)*pow(1.-abs(dir.y),5.)*step(.44,f);
-    if(fract(p.x*.53)<.036||f<.042)col=vec3(.085,.096,.113);
-    if(f>.97)col=vec3(.42,.48,.53);
+    vec2 panel=p*vec2(.5,1.);
+    vec2 tile=fract(panel);
+    float seed=noise2(floor(panel)+.376);
+    float aa=clamp(fwidth(panel.x),.004,.28);
+    float glass=smoothstep(.018-aa,.021+aa,min(tile.x,1.-tile.x))*smoothstep(.014,.04,tile.y);
+    vec3 inside=col*(.42+.34*tile.y)+vec3(.53,.39,.23)*uLamp*step(.56,seed);
+    inside+=vec3(.74,.81,.89)*step(.875,tile.y)*step(tile.y,.906)*(.12+.63*uLamp);
+    vec3 pane=mix(inside,glazing(dir,seed),.57+.24*tile.y);
+    pane*=1.-.3*smoothstep(.81,1.,tile.y);
+    col=mix(vec3(.075,.09,.12),pane,glass);
+    if(tile.y>.97)col=vec3(.49,.54,.61);
+    if(tile.x<.015)col+=.19*sunPower;
   }
   else if(id==9){col*=.86+.3*texture2D(asphalt,p*.38).r;}
-  else if(id==10){col*=.55+.89*texture2D(asphalt,p/3.).r;}
+  else if(id==10){col*=.72+.7*texture2D(pitSurface,p/5.).r;}
+  else if(id==20){
+    vec2 tile=fract(p*vec2(.167,1.));
+    col*=(.78+.32*texture2D(concrete,p*.34).r)*(.74+.26*smoothstep(.0,.23,tile.y));
+    if(tile.x<.008)col*=.54;
+  }else if(id==21){
+    float rib=fract(p.x*3.);
+    col*=.7+.18*texture2D(concrete,p*.31).r+.16*smoothstep(0.,.28,rib);
+    col+=vec3(.69,.77,.87)*step(.94,rib)*(.09+uLamp*.41);
+  }
   else if(id==11){
     vec2 cell=vec2(p.x*5.,p.y*2.);
     vec2 offset=fract(cell)-.5;float d=length(offset);
@@ -247,17 +281,22 @@ void main(){
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
   }`:''}
   if(id==18){
-    float grain=texture2D(asphalt,world.xy*.23+world.z*.19).r;
+    float grain=texture2D(concrete,world.xy*.23+world.z*.19).r;
     float seam=step(.025,fract(p.x*.25));
     col=tone*(.44+.24*grain+.12*seam)*vec3(1.,.91,.79);
   }
   if(id==15){
     vec2 cell=fract(p);
-    float seed=noise2(floor(p));
-    float glass=step(.16,cell.x)*step(cell.x,.84)*step(.16,cell.y)*step(cell.y,.82);
-    vec3 pane=mix(vec3(.065,.12,.18),vec3(.44,.57,.66),cell.y*seed)*lightLevel;
-    pane+=vec3(.9,.68,.38)*uLamp*step(.51,seed);
-    col=mix(col*(.83+.16*cell.y),pane,glass*step(.025,abs(cell.x-.5)));
+    float seed=noise2(floor(p)+.658);
+    vec2 reveal=abs(cell-.5);
+    float frame=max(reveal.x,reveal.y);
+    vec3 pane=glazing(dir,seed)*(.58+.42*cell.y)+vec3(.03,.048,.059);
+    pane+=vec3(.9,.68,.38)*uLamp*step(.54,seed);
+    pane=mix(pane,col*(.55+.11*cos(cell.y*121.)),step(seed*.73+.53,cell.y));
+    float plaster=texture2D(concrete,p*.45).r;
+    col*=(.73+.36*plaster)*(1.-.26*smoothstep(.73,1.,cell.y));
+    if(frame<.368)col=cell.y<.164?col*1.18:col*.47;
+    if(frame<.33&&reveal.x>.015)col=pane;
   }
   if(id==19){
     vec2 uv=p*vec2(1.,.82);
@@ -303,13 +342,16 @@ void main(){
       pool+=exp(-r2*1.04)*(.86+.14*exp(-r2*.2));
     }
     float edge=1.-smoothstep(${(EDGE+13.).toFixed(2)},${(EDGE+24.).toFixed(2)},abs(p.x));
-    pool*=mix(.5,1.,edge);
+    // Overlapping pools are denser at Monaco. Let daylight set the exposure
+    // so that the onset of rain doesn't bleach the asphalt or racing line.
+    pool=min(1.,pool)*mix(.5,1.,edge);
+    float exposure=mix(1.,.22,smoothstep(.26,.78,lightLevel));
     vec3 lampCol=vec3(1.,.9,.77);
-    col+=(col*.8+tone*lampCol*.44)*(pool*.72)*uLamp*1.62;
+    col+=(col*.72+tone*lampCol*.38)*pool*uLamp*exposure;
   }
   // Wet road: puddles mirror the sky, drops ripple the surface and rain splashes on it.
   if(wet>.001&&(id==1||id==2||id==3)){
-    float amount=smoothstep(.03,.55,wet);
+    float amount=smoothstep(.03,.55,wet)*.74;
     bool road=id==1;
     vec2 q=road?p:world.xz*.9;
     vec3 V=-dir;
@@ -320,10 +362,10 @@ void main(){
     vec3 R=reflect(dir,N);
     float F=pow(1.-max(dot(V,N),0.),3.);
     float k=(.10+.42*F)*amount*(road?1.:.4);
-    k=mix(k,.61+.23*F,puddle);
+    k=mix(k,.43+.17*F,puddle);
     float sheen=pow(max(0.,1.-abs(dir.y)),5.)*amount;
     col+=vec3(.06,.08,.11)*sheen*(.6+.4*field);
-    col=mix(col,col*.5+skyReflection(R)*.85,k);
+    col=mix(col,col*.36+skyReflection(R)*.71,k);
     if(road&&mirrorMix>.0&&dist<285.){
       vec4 proj=mirrorVP*vec4(world,1.);
       vec2 st=proj.xy/max(.01,proj.w)*.5+.5+N.xz*vec2(.047,.132);
@@ -354,7 +396,7 @@ void main(){
       vec3 radiance=glint*uLamp*amount*(.4+.85*puddle+.16*sheen);
       col+=radiance/(1.+radiance*1.44);
     }
-    if(uRain>.02&&road){
+    if(uRain>.02&&road&&dist<34.){
       float sp=splashes(q,uTime);
       col+=vec3(.74,.84,.96)*sp*uRain*(1.-smoothstep(6.,34.,dist))*amount*1.15;
     }
@@ -446,12 +488,19 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,x,x-.85,y+.62,y+.62,0,0x64686a)
     }
     wall(s,t,-24.75-W,5,10.6,8,0x384251)
-    strip(s,t,-12.6-W,-25-W,11.7,10.4,0,0x373c45)
-    wall(s,t,-12.6-W,11.7,12.2,0,0xe0e1e3)
+    strip(s,t,-12.6-W,-25-W,11.7,10.4,21,0x464d5a)
+    wall(s,t,-12.6-W,11.7,12.2,20,0xe0e1e3)
     wall(s,t,-12.58-W,11.68,11.81,0,0xec1d34)
     wall(s,t,-14-W,10.9,11.06,0,0xa2a9b1)
 
     if(s%8===0){
+      // Sloped canopy, triangular bracing and a recessed leading beam.
+      for(let j=0;j<4;j++){
+        const x=-13-W-2.8*j,y=11.49-j*.294
+        const z=j%2?y-.56:y,Z=j%2?y-.294:y-.854
+        quad(at(s,x,z),at(s,x-2.8,Z),at(s,x-2.8,Z+.097),at(s,x,z+.097),0,0xb2bbc4)
+      }
+      strip(s,s+.16,-13-W,-24.2-W,10.93,9.76,0,0x7f8e9d)
       wall(s,s+.26,-17-W,1,11.25,0,0x95999e)
       across(s,-17-W,-16.8-W,2,11.14,0,0x393e46)
       quad(at(s,-24.8-W,9.43),at(s,-12.7-W,11.31),at(s,-12.7-W,11.7),at(s,-24.8-W,10.4),0,0x727982)
@@ -567,7 +616,9 @@ export function chunk(start,end,backdrop=false){
     if(backdrop){
       floor(0,d,-p.y,0,-w,w,0x93867d,10)
       floor(0,d,0,h,-w,w,color,15)
-      floor(2,7,h,h+1.6,-5,0,0x969397)
+      floor(2,7,h,h+1.6,-5,0,0x969397,20)
+      floor(-.14,d+.14,h,h+.24,-w-.14,w+.14,0xf1e6d2)
+      if(key%3===0)floor(1,3,h,h+.95,1,4,0x555e6c,21)
       return
     }
     if(offset>20)return
@@ -773,12 +824,16 @@ export function chunk(start,end,backdrop=false){
         }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
         if(s<pitWallEnd||s>=pitFace){
           const opening=s>=pitStart-6&&s<pitStart+6
-          wall(s,t,31.8+W,0,12.05,0,0x878e93)
+          wall(s,t,31.8+W,0,12.05,20,0x878e93)
           strip(s,t,23.9+W,31.8+W,12,12,0,0x77808b)
           if(!opening)wall(s,t,19.7+W,0,4.2,6,0xffffff,-s/48,0,-t/48,.249)
           wall(s,t,19.7+W,4.2,12,8,0x536676,s,.1,t,2.1)
-          for(const y of [4.2,8.1,12]){strip(s,t,16.8+W,24+W,y,y,0,0x343a40);wall(s,t,16.8+W,y,y+.52,0,0xd2d5db)}
-          wall(s,t,16.75+W,4.34,4.49,0,0xe12429)
+          for(const y of [4.2,8.1,12]){
+            strip(s,t,16.8+W,24+W,y,y,21,0x343a40);wall(s,t,16.8+W,y,y+.52,20,0xd2d5db)
+            strip(s,t,16.61+W,16.84+W,y+.51,y+.51,0,0xf3f5fa)
+            if(s%6===0&&y<12)quad(at(s,17+W,y+.49),at(s,17.19+W,y+.49),at(s,18.67+W,y+3.9),at(s,18.48+W,y+3.9),0,0xaebcc9)
+          }
+          wall(s,t,16.75+W,4.34,4.49,0,yas?0x00cbd2:0xe12429)
           for(const y of [8.63,12.55]){
             wall(s,t,16.85+W,y,y+.069,0,0x404953)
             wall(s,t,16.85+W,y+.59,y+.644,0,0x525d68)
@@ -863,14 +918,20 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0],[155,193,232,255]]
   const base=import.meta.env.BASE_URL
-  const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),asset(new HDRLoader(),base+'road-light.hdr')])
+  const [road,grass,sand,trees,sky,reflections,aggregate,concrete,pitSurface]=await Promise.all([
+    ...['road','grass','sand','forest',`horizon-${circuit}`].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),
+    asset(new HDRLoader(),base+'road-light.hdr'),asset(loader,base+'aggregate.webp',[128,128,196,255]),
+    asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255])
+  ])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(8,maxAniso)}
-  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace
+  for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(2,maxAniso)}
+  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;sky.wrapS=T.RepeatWrapping
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},sky:{value:sky},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uCloud:{value:0},uLamp:{value:0},uLampPos:{value:Array.from({length:20},()=>new T.Vector3())}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
+  Object.assign(mat.uniforms,{aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
   // Soft volumetric floodlight shafts. Each mast carries a wide outer cone
   // and a narrower hot inner cone. Density follows the viewing ray through the
@@ -1041,13 +1102,13 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   let target,frames=0
   update.reflect=(renderer,camera,s,quality,mode,force)=>{
     u.mirrorMix.value=0
-    if(quality==='low'||u.wet.value<.07){frames=0;return}
-    const width=quality==='high'?768:432
+    if(quality==='low'||u.wet.value<.07||software&&quality!=='high'){frames=0;return}
+    const width=quality==='high'?768:renderer.domElement.width<900?320:432
     if(!target||target.width!==width){
       target?.dispose();target=new T.WebGLRenderTarget(width,Math.round(width*.58));frames=0
     }
     u.mirrorMix.value=1
-    if(!force&&mode!=='chase'&&frames++%(quality==='high'?2:3))return
+    if(!force&&frames++%(quality==='high'?(mode==='chase'?1:2):mode==='chase'?2:3))return
     const origin=at(s),forward=at(s+3).sub(at(s-3))
     normal.crossVectors(at(s,1).sub(origin),forward).normalize()
     mirror.copy(camera,false);mirror.layers.set(1)

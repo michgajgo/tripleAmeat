@@ -44,12 +44,12 @@ export function makeGuidance(scene){
     if(!mesh.visible)return
     const start=Math.floor(c.s/2)*2
     uniforms.start.value=start;uniforms.car.value=c.s-start;uniforms.speed.value=c.speed
-    const key=`${start}/${c.launch}`
+    const key=`${start}/${c.launch}/${Math.round(c.gripScale*100)}`
     if(key===cached&&c.limit===lastPlan)return
     cached=key;lastPlan=c.limit
     for(let j=0;j<=intervals;j++){
       const distance=j*2,s=wrap(start+distance)
-      const x=gridLine(s,c.launch),speed=c.limit[s],fall=(speed-c.limit[wrap(s+10)])/3
+      const x=gridLine(s,c.launch),speed=c.limit[s]*c.gripScale,fall=(speed-c.limit[wrap(s+10)]*c.gripScale)/3
       for(let k=0;k<2;k++){
         const lateral=k?1.67:-1.67,p=at(s,x+lateral,.034)
         pos.setXYZ(j*2+k,p.x,p.y,p.z);guide.setXYZW(j*2+k,lateral,distance,speed,fall)

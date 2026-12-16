@@ -135,6 +135,8 @@ panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect
 
 /* Multiplayer ---------------------------------------------------------- */
 const multi=createMultiplayer({
+  circuit,
+  onCourse:joinCourse,
   onChange(state){
     if(game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId)
     if(panel.open&&panel.dataset.kind==='multi')paintMulti(state)
@@ -173,15 +175,15 @@ function multiMarkup(state){
   const {status,role,error,code,players,selfId}=state,isHost=role==='host'
   let body=''
   if(status==='creating'||status==='joining'){
-    body=`<div class="mpLoading"><i data-lucide="loader-circle" class="spin"></i><b>${status==='creating'?'방을 만드는 중…':'방에 참가하는 중…'}</b><span>${status==='creating'?'같은 Wi-Fi인지 확인하고 방 코드를 만들고 있어요.':'같은 Wi-Fi인지 확인하고 방을 찾고 있어요.'}</span><button type="button" class="ghostBtn" id="mpCancel">취소</button></div>`
+    body=`<div class="mpLoading" role="status"><i data-lucide="loader-circle" class="spin"></i><b>${status==='creating'?'방을 만드는 중…':'방에 참가하는 중…'}</b><span>${status==='creating'?`${courseName}에서 함께 달릴 방을 만들고 있어요.`:'방 코드를 확인하고 연결하고 있어요.'}</span><button type="button" class="ghostBtn" id="mpCancel">취소</button></div>`
   }else if(role&&(status==='hosting'||status==='joined')){
     body=`<div class="mpRoom">
       <div class="mpCodeCard">
-        <span>${isHost?'이 방 코드를 같은 Wi-Fi 기기에 알려 주세요':'함께 달리는 방'}</span>
-        <div class="mpCode" id="mpCode" aria-label="방 코드 ${code}">${code}</div>
+        <span>${courseName} · ${isHost?'친구에게 방 코드를 알려 주세요':'게스트로 참가했어요'}</span>
+        <div class="mpCode" id="mpCode" translate="no" aria-label="방 코드 ${code}">${code}</div>
         ${isHost?'<button type="button" class="copyBtn" id="mpCopy"><i data-lucide="copy"></i><span>코드 복사</span></button>':''}
       </div>
-      <div class="mpPlayersHead"><span><i data-lucide="users"></i> 접속한 기기</span><b>${players.length} / ${state.max}명</b></div>
+      <div class="mpPlayersHead" aria-live="polite"><span><i data-lucide="users"></i> 참가자</span><b>${players.length} / ${state.max}명</b></div>
       <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
       ${isHost
         ?`<div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button><button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
@@ -192,7 +194,7 @@ function multiMarkup(state){
     </div>`
   }else{
     body=`<div class="mpLobby">
-      <p class="mpLead">같은 Wi-Fi에 연결된 기기끼리 방 코드로 만나 함께 달려요. 다른 차는 <b>고스트</b>로 표시되어 서로 부딪히지 않아요.</p>
+      <p class="mpLead">서로 다른 Wi-Fi나 모바일 데이터에서도 <b>최대 8명</b>이 함께 달릴 수 있어요. 로그인 없이 방 코드로 참가하세요.</p>
       ${error?`<div class="mpError" role="alert"><i data-lucide="wifi"></i><span>${escapeHtml(error)}</span></div>`:''}
       <div class="mpCards">
         <section>
@@ -202,11 +204,12 @@ function multiMarkup(state){
         </section>
         <section>
           <div class="mpCardIcon"><i data-lucide="user-plus"></i></div>
-          <h3>코드로 참가</h3><p>방장에게 받은 6자리 코드를 입력해요.</p>
-          <div class="mpJoin"><input id="mpCodeInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="방 코드 6자리" aria-label="방 코드" value="${code||joinDraft}"><button type="button" class="primaryBtn" id="mpJoinBtn" ${(code||joinDraft).length===CODE_LENGTH?'':'disabled'}><i data-lucide="user-plus"></i>참가</button></div>
+          <h3>게스트로 참가</h3><p>6자리 코드를 입력하면 방장의 코스로 이동해요.</p>
+          <div class="mpJoin"><input id="mpCodeInput" name="roomCode" type="text" inputmode="text" enterkeyhint="go" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: A7BC23…" aria-label="방 코드 6자리" value="${code||joinDraft}"><button type="button" class="primaryBtn" id="mpJoinBtn"><i data-lucide="user-plus"></i>참가</button></div>
+          <span id="mpInvalid" role="alert" hidden>영문과 숫자로 된 6자리 방 코드를 입력해 주세요.</span>
         </section>
       </div>
-      <p class="hint">같은 Wi-Fi가 아니면 참가할 수 없어요. 인터넷 연결이 필요하고, 게임 데이터는 기기끼리 직접 오가요.</p>
+      <p class="hint">인터넷 연결이 필요해요. 기기 간 직접 연결이 어려우면 주행 정보를 암호화해 중계해요. 다른 차는 충돌하지 않는 고스트로 보여요.</p>
     </div>`
   }
   return `${heading('멀티플레이')}${body}`
@@ -232,13 +235,17 @@ function wireMulti(state){
   const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
   const start=$('#mpStart');if(start)start.onclick=()=>{
     if(!multi.connected||!game)return
-    const env={...game.conditionsState(),circuit};multi.startRace(env);beginRaceFresh(env)
+    beginRaceFresh(multi.startRace({...game.conditionsState(),circuit}))
   }
-  if(!state.role){
+  if(state.status==='idle'){
     const input=$('#mpCodeInput'),join=$('#mpJoinBtn')
-    const sync=()=>{input.value=normalizeCode(input.value);joinDraft=input.value;join.disabled=input.value.length!==CODE_LENGTH}
-    input.oninput=sync
-    const submit=()=>{const value=normalizeCode(input.value);if(value.length!==CODE_LENGTH)return;joinDraft=value;multi.clearError();multi.join(value)}
+    const invalid=$('#mpInvalid')
+    input.oninput=()=>{input.value=normalizeCode(input.value);joinDraft=input.value;invalid.hidden=true;input.removeAttribute('aria-invalid')}
+    const submit=()=>{
+      const value=normalizeCode(input.value)
+      if(value.length!==CODE_LENGTH){invalid.hidden=false;input.setAttribute('aria-invalid','true');input.focus();return}
+      joinDraft=value;multi.clearError();multi.join(value)
+    }
     join.onclick=submit
     input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submit()}}
   }
@@ -251,10 +258,13 @@ function paintMulti(state=multi.getState()){
   panel.scrollTop=0
   wireMulti(state)
 }
+function joinCourse(course,code){
+  try{sessionStorage.setItem('rejoin',code)}catch{}
+  switchCourse(course)
+}
 function beginRaceFresh(env){
   if(multi.role==='guest'&&['spa','monaco','yas'].includes(env?.circuit)&&env.circuit!==circuit){
-    try{sessionStorage.setItem('rejoin',multi.getState().code)}catch{}
-    switchCourse(env.circuit);return
+    joinCourse(env.circuit,multi.getState().code);return
   }
   closeTyreMenu()
   if(panel.open)panel.close()
@@ -264,6 +274,7 @@ function beginRaceFresh(env){
   menu.hidden=true;race.hidden=false;servicing=false
   $('#compoundList').replaceChildren()
   game.start(true,undefined,env)
+  syncTyreUI(tyres[1])
 }
 
 /* Help & settings ------------------------------------------------------ */
@@ -274,10 +285,10 @@ function help(){
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
    <p>미디엄 타이어를 장착한 상태에서 가속하면 출발해요. 코너에 빠르게 접근하면 차가 조금 미리 감속해요. 방향은 직접 조작하고, 필요하면 브레이크를 더 밟으세요.</p>
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
-   <p>출발 신호등은 빨간불이 차례로 들어온 뒤 초록불로 바뀌고, 초록불이 켜진 지 5초 뒤에 꺼져요.</p>
+   <p>빨간불이 1초에 한 칸씩 켜져요. 가속을 미리 누르고 있으면 5초 뒤 초록불과 함께 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
-   <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 인터미디어트와 웨트는 마른 노면에서 더 느려요.</p>
-   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 오른쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
+   <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 노면이 젖기 시작하면 인터미디어트, 물이 많이 고이면 웨트 타이어가 유리해요.</p>
+   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 왼쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>타이어를 교체하려면 마지막 코너를 지나 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${yas?'5번과 7번':monaco?'19번':'4번과 19번'} 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
@@ -285,7 +296,7 @@ function help(){
    <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
        <p>비가 오면 노면이 젖어 하늘과 조명이 반사되고 물보라와 파문이 생겨요. 밤이나 비가 오면 서킷의 조명등과 차량 뒤의 빨간 불빛이 켜지고, 뒤 불빛은 밝은 번짐과 함께 크게 보여요. 차량 앞쪽에는 전조등이 없어요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
-   <p>설정의 멀티플레이에서 방을 만들면 6자리 코드가 나와요. 같은 Wi-Fi 기기가 그 코드를 입력하면 함께 달릴 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
+   <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
 }
 function settings(){
@@ -323,7 +334,7 @@ function settings(){
     <section class="prefGroup">
       <h3>멀티플레이</h3>
       <button type="button" class="wideBtn" id="openMulti"><i data-lucide="users"></i><span id="multiSummary">${multiSummary(st)}</span><i data-lucide="chevron-right"></i></button>
-      <p class="hint">같은 Wi-Fi 기기끼리 방 코드로 만나요. 다른 차는 고스트로 달리고 서로 부딪히지 않아요.</p>
+      <p class="hint">다른 Wi-Fi에서도 방 코드로 최대 8명이 함께 달릴 수 있어요.</p>
     </section>
   </div>`,'settings')
   $('#pickMap').onclick=maps
@@ -377,7 +388,7 @@ function pause(){
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#restart').onclick=()=>{
     panel.close()
-    if(multi.connected&&multi.role==='host'){const env={...game.conditionsState(),circuit};multi.startRace(env);beginRaceFresh(env)}
+    if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit}))
     else start()
   }
 }
@@ -426,9 +437,9 @@ async function prepare(){
   $('#retry').hidden=true;$('#prepare').textContent='서킷 준비 중…'
   try{
     const {createGame}=await import('./game.js')
-    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
+    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,isGuest:()=>multi.role==='guest',sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
     const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
-    start();loading=false;$('#loading').hidden=true
+    start();await game.firstFrame();loading=false;$('#loading').hidden=true
     try{
       localStorage.setItem('triple-track',circuit)
       const url=new URL(location.href);url.searchParams.delete('circuit');history.replaceState(null,'',url)
@@ -453,7 +464,7 @@ function start(tyre){
   menu.hidden=true;race.hidden=false
   const fresh=!servicing
   let env
-  if(fresh&&multi.connected&&multi.role==='host'){env={...game.conditionsState(),circuit};multi.startRace(env)}
+  if(fresh&&multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit})
   game.start(fresh,tyre,env);servicing=false
   if(fresh)syncTyreUI(tyres[1])
   $('#compoundList').replaceChildren()
@@ -471,3 +482,4 @@ document.addEventListener('keydown',e=>{
 })
 document.addEventListener('visibilitychange',()=>{if(document.hidden)game?.blur()})
 window.addEventListener('blur',()=>game?.blur())
+window.addEventListener('pagehide',()=>{if(multi.connected)multi.leave()})
