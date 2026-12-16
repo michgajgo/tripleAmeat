@@ -107,13 +107,14 @@ const frag=`
 #include <packing>
 #include <shadowmap_pars_fragment>
 uniform sampler2D asphalt,grass,sand,trees,labels,media;
-uniform float haze,gridLights,coverage;
+uniform float haze,gridLights,coverage,wet,fogScale,lightLevel,sunPower;
+uniform vec3 sunDir,fogColor,skyTint;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
 void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
-  vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,normalize(vec3(-.94,1.05,.08))));
+  vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
@@ -125,7 +126,9 @@ void main(){
     col*=(.64*tex+.68*grit)*mix(.82,1.,rubber)*(.79+.64*streak);
     col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
     col-=.145*marbles*smoothstep(.36,.56,grit);
-    if(abs(p.x)>5.98) col=vec3(.99,.99,.98)*tone*(.89+grit*.48);
+    col*=mix(1.,.57,wet);
+    col+=vec3(.055,.07,.09)*wet*pow(1.-abs(dir.y),4.);
+    if(abs(p.x)>5.98) col=vec3(.99,.99,.98)*tone*(.89+grit*.48)*(1.-.25*wet);
   } else if(id==2){
     col*=texture2D(grass,p/6.).rgb*(1.14+.06*sin(p.x*1.4)+.09*sin(p.y*.16));
   } else if(id==3){col*=texture2D(sand,p/5.).rgb;}
@@ -178,18 +181,19 @@ void main(){
     float grain=fract((n.x+n.y)*n.z);
     col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
   }
+  col*=skyTint*lightLevel;
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if(id!=4&&id!=5&&id!=11&&dist<58.){
       DirectionalLightShadow sm=directionalLightShadows[0];
       vec4 sc=vDirectionalShadowCoord[0];
       float fade=1.-smoothstep(.39,.49,max(abs(sc.x-.5),abs(sc.y-.5)));
       float light=getShadow(directionalShadowMap[0],sm.shadowMapSize,sm.shadowIntensity,sm.shadowBias,sm.shadowRadius,sc);
-      col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light));
+      col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
-  float fog=1.-exp(-dist*dist*haze);
-  col=mix(col,vec3(.74,.813,.87)+vec3(.2,.12,.06)*pow(sun,5.),fog);
-  col+=vec3(1.,.76,.5)*pow(sun,25.)*.12;
+  float fog=1.-exp(-dist*dist*haze*fogScale);
+  col=mix(col,fogColor+vec3(.2,.12,.06)*pow(sun,5.)*sunPower,fog);
+  col+=vec3(1.,.76,.5)*pow(sun,25.)*.12*sunPower;
   gl_FragColor=vec4(col,alpha);
 }`
 
@@ -504,10 +508,10 @@ export async function landscape(scene,software,invalidate,coverage){
   const base=import.meta.env.BASE_URL
   const [road,grass,sand,trees,sky,reflections]=await Promise.all([...['road','grass','sand','forest','sky'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),asset(new HDRLoader(),base+'road-light.hdr')])
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:4}
-  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace;scene.background=sky;scene.backgroundIntensity=1.28
+  sky.mapping=T.EquirectangularReflectionMapping;sky.colorSpace=T.SRGBColorSpace
   if(reflections)reflections.mapping=T.EquirectangularReflectionMapping
   scene.environment=reflections||sky
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   mat.uniforms.coverage={value:Number(coverage)}
@@ -568,6 +572,14 @@ export async function landscape(scene,software,invalidate,coverage){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
+  update.setConditions=env=>{
+    const u=mat.uniforms
+    u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
+    u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
+    u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
+    u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
+  }
+  update.sky=sky
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)
   await initial;clearTimeout(timeout)
