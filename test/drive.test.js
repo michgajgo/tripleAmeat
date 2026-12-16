@@ -78,7 +78,7 @@ test('The car brakes itself before a corner and keeps the driver steering',()=>{
   assert.ok(car.speed>0)
 })
 
-test('Manual controls reach 270 on approach and about 340 on a long straight, with more speed under DRS',()=>{
+test('Manual controls reach 270 on approach and about 350 on a long straight, with more speed under DRS',()=>{
   for(const drs of [false,true]){
     const {drive,laps}=session({precision:false})
     let peak=0,approach=0,maxX=0,hairpin=Infinity
@@ -90,8 +90,8 @@ test('Manual controls reach 270 on approach and about 340 on a long straight, wi
       return c.lap===2
     })
     assert.ok(approach>=270&&hairpin<110)
-    assert.ok(drs?peak>=345&&peak<=355:peak>=335&&peak<=345,`Peak: ${peak} km/h (DRS: ${drs})`)
-    assert.ok(maxX<6.2);assert.equal(laps.length,1);assert.ok(laps[0]>100&&laps[0]<120)
+    assert.ok(drs?peak>=362&&peak<=374:peak>=348&&peak<=360,`Peak: ${peak} km/h (DRS: ${drs})`)
+    assert.ok(maxX<6.2);assert.equal(laps.length,1);assert.ok(laps[0]>95&&laps[0]<115)
   }
 })
 

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX} from '../conditions.js'
+import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER} from '../conditions.js'
 
 function seeded(seed=42){return()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 
@@ -25,6 +25,23 @@ test('Weather changes only after 3 to 5 minutes and never repeats the same type'
     }
   }
   assert.ok(changes>=10)
+})
+
+test('Tapping time or weather picks a new random state and time keeps flowing',()=>{
+  const c=createConditions({random:seeded(11),time:8/24,weather:'clear'})
+  const before=c.advance(0).time
+  c.randomizeTime()
+  const after=c.advance(0).time
+  const gap=Math.min(Math.abs(after-before),1-Math.abs(after-before))
+  assert.ok(gap>=.08,`time only moved ${gap}`)
+  const later=c.advance(15)
+  assert.ok(Math.abs(later.time-((after+15/DAY_SECONDS)%1))<1e-9)
+  const previous=c.env.weather
+  const next=c.randomizeWeather()
+  assert.notEqual(next.weather,previous)
+  assert.equal(next.label,WEATHER[next.weather].label)
+  const afterTick=c.advance(1)
+  assert.ok(Math.abs(afterTick.time-((next.time+1/DAY_SECONDS)%1))<1e-9)
 })
 
 test('Rear lights switch on in the dark or in rain and stay off in clear daytime',()=>{
