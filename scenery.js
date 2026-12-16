@@ -1,4 +1,5 @@
 import {circuit,monaco,yas} from './circuit.js'
+import {waterField} from './water.js'
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
@@ -119,12 +120,7 @@ uniform vec3 uLampPos[20];
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
-float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float noise2(vec2 p){
-  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  float a=hash21(i),b=hash21(i+vec2(1.,0.)),c=hash21(i+vec2(0.,1.)),d=hash21(i+vec2(1.,1.));
-  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
-}
+${waterField}
 vec3 skyReflection(vec3 d){
   d.y=max(d.y,.03);
   vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5);
@@ -143,20 +139,18 @@ vec3 glazing(vec3 ray,float seed){
   vec3 reflected=texture2D(sky,uv,1.).rgb;
   return reflected*vec3(.67,.81,.94)*skyTint*lightLevel*(.65+.36*seed);
 }
-float puddleField(vec2 p){
-  return (noise2(p*.19)+.55*noise2(p*.47+vec2(7.3,2.1))+.3*noise2(p*1.35+vec2(2.1,5.7)))/1.85;
-}
 float ripples(vec2 p,float t){
   float total=0.;
   for(int i=0;i<2;i++){
     float fi=float(i);
-    vec2 g=(p+fi*4.1)*(.78+fi*.42);
+    vec2 g=(p+fi*4.1)*(1.68+fi*.83);
     vec2 id=floor(g),f=fract(g)-.5;
     float h=hash21(id+2.3+fi*11.);
     vec2 c=(vec2(hash21(id+6.1),hash21(id+9.7))-.5)*.42;
     float phase=fract(t*(.65+.55*h)+h*13.);
     float d=length(f-c);
-    total+=smoothstep(.03,0.,abs(d-phase*.34))*(1.-phase);
+    float front=abs(d-phase*.31);
+    total+=(1.-smoothstep(.002,.035,front))*(1.-phase)*(.44+.56*h);
   }
   return total;
 }
@@ -356,8 +350,9 @@ void main(){
     vec2 q=road?p:world.xz*.9;
     vec3 V=-dir;
     float field=puddleField(q);
-    float puddle=road?smoothstep(.50-.14*wet,.64-.14*wet,field)*smoothstep(.08,.5,wet):0.;
-    float rip=(road&&uRain>.02&&puddle>.001)?ripples(q,uTime)*uRain:0.;
+    float puddle=road?standingWater(field,wet):0.;
+    float falling=uRain${monaco?'*(1.-smoothstep(1478.,1486.,q.y)* (1.-smoothstep(1894.,1902.,q.y)))':''};
+    float rip=(road&&falling>.02&&puddle>.001&&dist<34.)?ripples(q,uTime)*falling*(1.-smoothstep(9.,34.,dist)):0.;
     vec3 N=normalize(vec3(.07*(noise2(q*3.1+uTime*.8)-.5)+rip*.34,1.,.07*(noise2(q*3.7-uTime*.7+vec2(5.2,1.3))-.5)+rip*.34));
     vec3 R=reflect(dir,N);
     float F=pow(1.-max(dot(V,N),0.),3.);
@@ -376,7 +371,7 @@ void main(){
       col=mix(col,sampleColor.rgb,visibility*min(.91,.22+.32*F+.27*puddle+.28*nearCar));
     }
     col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.16+.55*puddle):.05);
-    col+=vec3(.66,.76,.88)*rip*puddle*1.15;
+    col+=vec3(.66,.76,.88)*rip*puddle*.55;
     // Longitudinal streaks narrow to bright points toward distant masts.
     if(road&&uLamp>.002){
       vec3 glint=vec3(0.);
@@ -396,9 +391,9 @@ void main(){
       vec3 radiance=glint*uLamp*amount*(.4+.85*puddle+.16*sheen);
       col+=radiance/(1.+radiance*1.44);
     }
-    if(uRain>.02&&road&&dist<34.){
+    if(falling>.02&&road&&dist<34.){
       float sp=splashes(q,uTime);
-      col+=vec3(.74,.84,.96)*sp*uRain*(1.-smoothstep(6.,34.,dist))*amount*1.15;
+      col+=vec3(.74,.84,.96)*sp*falling*(1.-smoothstep(6.,34.,dist))*amount*.56;
     }
   }
   float fog=1.-exp(-dist*dist*haze*fogScale);

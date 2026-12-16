@@ -1,6 +1,6 @@
 // Synthesis only. Both exhaust banks, gear mesh and intake follow crank speed;
 // road, shift and slip noise have independent envelopes.
-let ctx,master,load,wind,road,filter,tones,intake,scrub,shift,previousGear,overrun
+let ctx,master,load,wind,road,filter,tones,intake,scrub,shift,previousGear,overrun,tunnelSend
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
   try{
@@ -19,6 +19,7 @@ function init(){
   const Audio=window.AudioContext||window.webkitAudioContext
   if(!Audio)return
   ctx=new Audio({latencyHint:'interactive'})
+  tunnelSend=null
   master=ctx.createGain();master.gain.value=0
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-11;comp.knee.value=13;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.16
   comp.connect(ctx.destination);master.connect(comp)
@@ -54,20 +55,50 @@ function init(){
   ]
   function hiss(freq,q=1){
     const {gain,band}=noiseBand('bandpass',freq,q)
-    gain.connect(master);return {level:gain.gain,pitch:band.frequency}
+    gain.connect(master);return {node:gain,level:gain.gain,pitch:band.frequency}
   }
   wind=hiss(2650,.48);road=hiss(122,.75);intake=hiss(1420,1.55);scrub=hiss(840,3.1)
   shift=hiss(190,.73);overrun=hiss(410,1.67)
+}
+
+// The direct engine stays in the centre. Each ear hears the soffit, the
+// near and far walls and progressively more diffuse concrete reflections.
+// Build this path only on first entering the gallery, never on open courses.
+function makeTunnel(){
+  const send=ctx.createGain(),echo=ctx.createConvolver(),damp=ctx.createBiquadFilter()
+  send.gain.value=0
+  const rate=ctx.sampleRate,ir=ctx.createBuffer(2,Math.ceil(rate*1.08),rate)
+  const taps=[[.023,.025,.31],[.034,.041,.43],[.049,.046,.28],[.067,.079,.24],[.102,.094,.19],[.139,.151,.115],[.191,.177,.078]]
+  let seed=701
+  for(let ear=0;ear<2;ear++){
+    const samples=ir.getChannelData(ear)
+    for(const tap of taps)samples[Math.round(tap[ear]*rate)]+=tap[2]
+    // High frequencies die away faster with each bounce. Keep the total
+    // reflected energy comparable across different device sample rates.
+    let diffuse=0
+    for(let i=Math.floor(rate*.04);i<samples.length;i++){
+      const t=i/rate-.04
+      seed=seed*16807%2147483647
+      diffuse+=(seed/1073741824-1-diffuse)*(.5/(1+4*t))
+      samples[i]+=diffuse*Math.min(1,t*26)*Math.exp(-5.9*t)*Math.sqrt(35/rate)
+    }
+  }
+  echo.normalize=false;echo.buffer=ir
+  damp.type='lowpass';damp.frequency.value=4900;damp.Q.value=.62
+  for(const source of [filter,intake.node,shift.node,overrun.node])source.connect(send)
+  send.connect(echo);echo.connect(damp);damp.connect(master)
+  return send.gain
 }
 let playing=false
 export function quiet(){
   if(!ctx||!playing)return
   playing=false
   const t=ctx.currentTime
+  if(tunnelSend)tunnelSend.setTargetAtTime(0,t,.01)
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
 }
-export function motor(car,env){
+export function motor(car,env,tunnel=0){
   if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
@@ -75,6 +106,9 @@ export function motor(car,env){
   const rate=car.rpm/40*(1+.0017*Math.sin(t*45)+.004*(1-pedal)*Math.sin(t*27))
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
   if(!playing){playing=true;master.gain.cancelScheduledValues(t);set(master.gain,.78,.021)}
+  if(tunnel>0&&!tunnelSend)tunnelSend=makeTunnel()
+  // Fade the input, not the return: the last shift rings out past the exit.
+  if(tunnelSend)set(tunnelSend,.91*tunnel,.033)
   if(previousGear!==undefined&&previousGear!==car.gear){
     const down=previousGear>car.gear
     set(shift.pitch,down?285:157,.009)
@@ -91,7 +125,7 @@ export function motor(car,env){
   set(filter.frequency,870+rate*4.8+pedal*(cut?950:2600),.038)
   set(load.gain,(.43+pedal*.5)*(cut?.43:1),cut?.009:.034)
   set(intake.pitch,rate*5.45);set(intake.level,.061+.13*pedal)
-  set(wind.pitch,1050+v*16);set(wind.level,.009+v*v*.000023+(car.drs?.025:0),.071)
+  set(wind.pitch,1050+v*16);set(wind.level,(.009+v*v*.000023+(car.drs?.025:0))*(1-.38*tunnel),.071)
   set(road.pitch,car.kerb?74+v*1.4:112+v*.3)
   set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?.81:0)+car.impact*2.6,.028)
   set(scrub.pitch,513+v*6.3);set(scrub.level,car.skid*.6+car.brake*.17)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,fitTyres,newCar,step,toggleDRS} from '../drive.js'
+import {advance,fitTyres,newCar,step,toggleDRS,updateSurface} from '../drive.js'
 import {grid,timingLine,pitStart,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
 import {gridLine,line} from '../trajectory.js'
 import {tyres} from '../tyres.js'
@@ -45,6 +45,36 @@ test('Contact patch follows water depth and tyre choice; chassis settles after b
   assert.ok(response(tyres[1],0)>response(tyres[4],0))
   assert.ok(response(tyres[1],1)<response(tyres[4],1))
   assert.ok(response(tyres[3],.5)>response(tyres[4],.5))
+})
+
+test('Only a sharp pedal application on a dry moving car creates a front lock-up puff',()=>{
+  const lock=({wet=0,speed=36,feather=false}={})=>{
+    const {car,drive}=session()
+    Object.assign(car,{wet,speed,release:false})
+    const peaks=[]
+    for(let i=0;i<150;i++){
+      drive({...brake,brake:feather?Math.min(1,i/120):1},step)
+      peaks.push(car.lockSmoke)
+    }
+    return {peak:Math.max(...peaks),end:car.lockSmoke}
+  }
+  assert.deepEqual(lock(),{peak:1,end:0})
+  assert.equal(lock({wet:.75}).peak,0)
+  assert.equal(lock({speed:0}).peak,0)
+  assert.equal(lock({feather:true}).peak,0)
+})
+
+test('Rain immediately closes an open wing; clearing rain never reopens it automatically',()=>{
+  const {car,drive}=session()
+  drive(gas,1.2);assert.ok(car.eligible);toggleDRS(car);assert.ok(car.drs)
+  for(const [weather,rain] of [['rain',0],['storm',1],['cloudy',.35]]){
+    updateSurface(car,{weather,rain,wet:.6})
+    assert.ok(!car.drs&&!car.eligible)
+    drive(gas,.12);toggleDRS(car);assert.ok(!car.drs&&!car.eligible)
+  }
+  updateSurface(car,{weather:'clear',rain:0,wet:.38})
+  drive(gas,.06);assert.ok(car.eligible&&!car.drs)
+  toggleDRS(car);assert.ok(car.drs)
 })
 
 test('The grid holds on medium tyres and does not enter the pit lane on its own',()=>{
