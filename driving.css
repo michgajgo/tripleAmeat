@@ -3,7 +3,7 @@ dialog::-webkit-scrollbar{width:8px}dialog::-webkit-scrollbar-thumb{background:#
 dialog::backdrop,#loading{background:#050912b8;backdrop-filter:blur(12px)}
 .dialogTitle{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
 .dialogTitle h2{font-size:24px;font-weight:800;letter-spacing:-.02em}
-.dialogTitle button{height:42px;width:42px;border-radius:50%;margin-right:-8px;flex:none}
+.dialogTitle button{height:44px;width:44px;border-radius:50%;margin-right:-8px;flex:none}
 .dialogTitle button:hover{background:#ffffff26}
 .guide>div{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid #ffffff1a;font-weight:600}
 .guide div span{font-weight:700;color:#f0f3f8;text-align:right}
@@ -19,32 +19,47 @@ dialog .best{margin-top:18px;justify-content:center}
 .prefs{display:grid;gap:13px}
 .prefGroup{padding:14px 15px 12px;border:1px solid #ffffff14;border-radius:14px;background:linear-gradient(160deg,#ffffff09,#ffffff03)}
 .prefGroup h3{margin:0 0 4px;font-size:11.5px;font-weight:800;letter-spacing:.12em;color:#ffca3a}
-.prefRow{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;padding:9px 0;border-bottom:1px solid #ffffff10;font-weight:650;font-size:15px;line-height:1.35}
+.prefRow{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:54px;padding:10px 0;border:0;border-bottom:1px solid #ffffff10;background:none;font-weight:650;font-size:15px;line-height:1.35;text-align:left;color:inherit}
 .prefRow:last-of-type{border-bottom:0}
 .prefRow>span small{display:block;font-size:12px;font-weight:500;color:#9aa5b8;margin-top:3px}
-.prefs select{font:inherit;font-size:15px;background-color:#242c39;color:#fff;border:1px solid #ffffff26;border-radius:9px;padding:8px 32px 8px 11px;min-width:142px;min-height:40px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#aeb8c9 50%),linear-gradient(135deg,#aeb8c9 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
-.prefs button[role=switch]{position:relative;flex:none;background:#4d5562;width:50px;height:28px;border-radius:20px;padding:0;transition:background-color .18s}
-.prefs button[role=switch]:before{content:'';width:22px;height:22px;background:#fff;border-radius:50%;position:absolute;left:3px;top:3px;transition:transform .18s;box-shadow:0 1px 4px #0008}
-.prefs button[role=switch][aria-checked=true]{background:var(--red);box-shadow:0 0 16px #ff233754}
-.prefs button[role=switch][aria-checked=true]:before{transform:translateX(22px)}
-.prefs button[role=switch]:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+/* Whole rows toggle, so the target is the full width and at least 54px tall. */
+.prefToggle{cursor:pointer;position:relative;transition:background-color .12s;-webkit-tap-highlight-color:transparent}
+.prefToggle:hover{background:#ffffff08}
+.prefToggle:active{background:#ffffff12;transform:none}
+.prefs .prefRow:hover{filter:none}
+.prefToggle .switch{position:relative;flex:none;background:#4d5562;width:58px;height:34px;border-radius:20px;transition:background-color .18s;box-shadow:inset 0 1px 3px #0006;pointer-events:none}
+.prefToggle .switch:before{content:'';width:28px;height:28px;background:#fff;border-radius:50%;position:absolute;left:3px;top:3px;transition:transform .18s;box-shadow:0 1px 4px #0008}
+.prefToggle[aria-checked=true] .switch{background:var(--red);box-shadow:inset 0 1px 3px #0004,0 0 16px #ff233754}
+.prefToggle[aria-checked=true] .switch:before{transform:translateX(24px)}
+.prefToggle:disabled{opacity:.5;cursor:not-allowed}
+.prefToggle:disabled .switch{box-shadow:none}
+.prefToggle:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:9px}
+.prefSelect{cursor:pointer;transition:background-color .12s;-webkit-tap-highlight-color:transparent}
+.prefSelect:hover{background:#ffffff08}
+.prefSelect:active{background:#ffffff12}
+.prefSelect label{cursor:pointer;flex:1;pointer-events:none}
+.prefs select{flex:none;font:inherit;font-size:16px;background-color:#242c39;color:#fff;border:1px solid #ffffff26;border-radius:10px;padding:10px 36px 10px 13px;min-width:150px;min-height:46px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#aeb8c9 50%),linear-gradient(135deg,#aeb8c9 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;cursor:pointer}
+.prefSelect:active select{border-color:#ffffff5c;background-color:#2d3646}
 .prefs .hint{color:#9da9bb;font-size:12.5px;line-height:1.55;margin:5px 0 0}
 .prefs .warn{color:#ffd27a;font-size:12.5px;line-height:1.55;margin:6px 0 0}
 .rangeRow{padding:9px 0 2px}
 .rangeHead{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:650;font-size:15px;margin-bottom:5px}
 .rangeHead output{font:800 16px 'Barlow Condensed',Pretendard,sans-serif;color:#ffd12e;letter-spacing:.02em;background:#ffffff0d;border:1px solid #ffffff14;padding:2px 9px;border-radius:6px;min-width:56px;text-align:center}
-input[type=range]{display:block;width:100%;height:30px;margin:0;background:transparent;accent-color:#ff3347;cursor:pointer;appearance:none;-webkit-appearance:none;touch-action:pan-y}
+input[type=range]{display:block;width:100%;height:40px;margin:0;background:transparent;accent-color:#ff3347;cursor:pointer;appearance:none;-webkit-appearance:none;touch-action:none}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:linear-gradient(90deg,#ffb923,#ff3347)}
 input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:linear-gradient(90deg,#ffb923,#ff3347)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#fff;border:4px solid #ff3347;box-shadow:0 2px 8px #000a}
-input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid #ff3347;box-shadow:0 2px 8px #000a}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;border:4px solid #ff3347;box-shadow:0 2px 8px #000a}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:4px solid #ff3347;box-shadow:0 2px 8px #000a}
 input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border-radius:6px}
 .rangeScale{display:flex;justify-content:space-between;color:#8591a5;font-size:11px;font-weight:650;margin-top:-3px;padding:0 2px}
-.wideBtn{width:100%;min-height:48px;padding:0 14px;border-radius:11px;background:#ffffff0d;border:1px solid #ffffff1c;display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;text-align:left;transition:background-color .15s}
+.wideBtn{width:100%;min-height:52px;padding:0 14px;border-radius:11px;background:#ffffff0d;border:1px solid #ffffff1c;display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;text-align:left;transition:background-color .15s}
 .wideBtn:hover{background:#ffffff1a}
 .wideBtn span{flex:1;text-align:left}
 .wideBtn svg{width:19px;height:19px;color:#ffd12e}
 .wideBtn svg:last-child{color:#8f9bb0}
+
+/* Rain beads on the visor */
+.rain-glass{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;transition:opacity .5s linear}
 
 /* Multiplayer */
 .mpLobby,.mpRoom{display:grid;gap:13px}
@@ -102,7 +117,7 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 
 #loading{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;font-weight:700;z-index:20}
 #loading img{width:66px}
-@media(max-height:490px){dialog{padding:14px 18px 16px}.dialogTitle{margin-bottom:8px}.dialogTitle h2{font-size:20px}.pauseList{grid-template-columns:1fr 1fr}.pauseList button{padding:9px 4px}.prefGroup{padding:10px 12px 9px}.prefRow{min-height:40px;padding:6px 0}.prefs{gap:9px}}
+@media(max-height:490px){dialog{padding:14px 18px 16px}.dialogTitle{margin-bottom:8px}.dialogTitle h2{font-size:20px}.pauseList{grid-template-columns:1fr 1fr}.pauseList button{padding:9px 4px}.prefGroup{padding:10px 12px 9px}.prefRow{min-height:50px;padding:8px 0}.prefs{gap:9px}.prefToggle .switch{width:54px;height:32px}.prefToggle .switch:before{width:26px;height:26px}.prefToggle[aria-checked=true] .switch:before{transform:translateX(22px)}}
 @media(max-width:430px){.mpCards{grid-template-columns:1fr}.mpCards section{padding:12px}.mpCodeCard{padding:13px 10px 12px}}
 
 /* Track */

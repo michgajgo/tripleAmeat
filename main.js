@@ -242,11 +242,11 @@ function help(){
 function settings(){
   const st=multi.getState(),guestEnv=st.role==='guest'&&st.env?st.env:null,envLocked=!!guestEnv
   const fixTime=guestEnv?!!guestEnv.fixedTime:!!options.fixTime,fixWeather=guestEnv?!!guestEnv.fixedWeather:!!options.fixWeather
-  const flip=(key,label,checked,disabled=false)=>`<div class="prefRow"><span id="label-${key}">${label}</span><button type="button" role="switch" aria-labelledby="label-${key}" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}></button></div>`
+  const flip=(key,label,checked,disabled=false)=>`<button type="button" class="prefRow prefToggle" role="switch" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}><span>${label}</span><span class="switch" aria-hidden="true"></span></button>`
   show('설정',`<div class="prefs">
     <section class="prefGroup">
       <h3>조작</h3>
-      <div class="prefRow"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
+      <div class="prefRow prefSelect"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
@@ -266,8 +266,8 @@ function settings(){
     </section>
     <section class="prefGroup">
       <h3>화면 · 성능</h3>
-      <div class="prefRow"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
-      <div class="prefRow"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
+      <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
+      <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       ${flip('mini','미니맵',options.mini)}
       ${flip('meter','프레임 수 표시',options.meter)}
       <p class="hint">자동 품질은 프레임이 떨어지면 해상도를 스스로 조절해요.</p>
@@ -286,6 +286,15 @@ function settings(){
       if(key==='control'){
         applyControl().then(ok=>{const warn=$('#tiltWarn');if(warn&&options.control==='tilt')warn.hidden=ok})
       }
+    }
+  }
+  for(const row of panel.querySelectorAll('.prefSelect')){
+    const el=row.querySelector('select'),label=row.querySelector('label')
+    if(label)label.onclick=e=>e.preventDefault()
+    row.onclick=e=>{
+      if(!el||e.target===el)return
+      el.focus({preventScroll:true})
+      try{if(!el.disabled)el.showPicker?.()}catch{}
     }
   }
   const sens=$('#sensitivity'),sensValue=$('#sensitivityValue')

@@ -287,7 +287,7 @@ export async function createGame(view,options,events){
     const station=Math.round(s/lampSpacing)*lampSpacing
     const nearLamp=env.lamp*(options.quality==='low'?0:1)*(1-clamp(Math.abs(s-station)/(lampSpacing*.5),0,1)**2*.86)
     for(let i=0;i<2;i++){
-      lampLights[i].position.copy(at(station,(i?1:-1)*(lampX-4.6),11.2))
+      lampLights[i].position.copy(at(station,(i?1:-1)*(lampX-5),10.6))
       lampLights[i].intensity=nearLamp*(coarse?42:64)
     }
     // Two low-pass stages on a unit boom. Looking along the car's actual
@@ -340,7 +340,7 @@ export async function createGame(view,options,events){
     else if(viewMode==='hood')camera.fov=64+zoom*.28+Math.max(0,1.25-camera.aspect)*20
     else camera.fov=47+zoom+Math.max(0,1.25-camera.aspect)*24
     camera.updateProjectionMatrix()
-    atmosphere.update(env,camera.position,delta,!preview,software||options.quality==='low'?0:1)
+    atmosphere.update(env,camera.position,delta,!preview,software||options.quality==='low'?0:1,inside?1:.55)
     chunks.setConditions(env,delta,clamp(env.lamp,0,1),renderer.domElement.height)
     // Tyre smoke on hard manual braking or a locked slide.
     const smokeLevel=inside||preview?0:Math.max(clamp((input.brake-.5)/.5,0,1)*clamp((v-22)/18,0,1),clamp((c.skid-.55)*1.8,0,1)*clamp((v-16)/16,0,1))
@@ -443,7 +443,7 @@ export async function createGame(view,options,events){
       recenterTilt()
       reset();readInput(input);resize();draw();previous=performance.now();running=true;period=0;frames=0;raf=requestAnimationFrame(tick)
     },
-    stop(){running=false;cancelAnimationFrame(raf);reset();quiet()},
+    stop(){running=false;cancelAnimationFrame(raf);reset();quiet();atmosphere.clear?.()},
     blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
     enableTilt(){return touches.enableTilt()},
     recenterTilt,

@@ -63,6 +63,6 @@ dialog{overflow:auto;touch-action:pan-y}
 @media(max-height:510px){.hud{gap:6px}}
 @media(max-width:740px){#fitted{font-size:12px;width:25px;height:25px}}
 @media(max-width:580px){#race .hud{gap:5px}#race #pitLimit{top:calc(max(3vh,env(safe-area-inset-top)) + 52px)}#race #pitHint{top:calc(max(3vh,env(safe-area-inset-top)) + 94px)}}
-@media(pointer:coarse){.prefs>div{min-height:53px}.prefs button:after{content:'';position:absolute;inset:-9px 0}.prefs select{min-height:44px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}}
+@media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}}
 @media(orientation:portrait){#race.cockpit #minimap{bottom:49.5vh;width:min(25vw,14vh)}}
 @media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}

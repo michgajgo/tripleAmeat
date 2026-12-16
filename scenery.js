@@ -236,7 +236,7 @@ void main(){
     col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
   }
   col*=skyTint*lightLevel;
-  if(id==14) col=mix(vec3(.16,.18,.21),vec3(1.3,1.21,1.02),smoothstep(.02,.4,uLamp));
+  if(id==14){vec2 lc=coord-.5;float core=1.-smoothstep(.08,.52,length(lc));col=mix(vec3(.16,.18,.21),mix(vec3(1.12,1.02,.84),vec3(1.62,1.46,1.16),core),smoothstep(.02,.4,uLamp));}
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if(id!=4&&id!=5&&id!=11&&dist<58.){
       DirectionalLightShadow sm=directionalLightShadows[0];
@@ -246,15 +246,17 @@ void main(){
       col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
-  // Permanent circuit floodlights switch on in darkness or rain. Light pools
-  // use the track coordinates, so there is one warm pool below every mast.
+  // Permanent circuit floodlights switch on in darkness or rain. Each mast
+  // washes the road and verge below it with a broad, soft pool of warm light.
   if(uLamp>.002&&(id==1||id==2||id==3||id==9||id==10)){
     float li=floor(p.y/${lampSpacing.toFixed(1)}+.5);
     float ds=p.y-li*${lampSpacing.toFixed(1)};
-    float lat=abs(p.x)-${(EDGE-1.3).toFixed(2)};
-    float poolNear=exp(-ds*ds/320.-lat*lat/50.);
-    float wide=exp(-ds*ds/1200.)*.07;
-    col+=(col*.85+tone*vec3(1.,.87,.68)*.44)*(poolNear+wide)*uLamp*1.24;
+    float ax=abs(p.x);
+    float along=ds/16.5;
+    float lateral=(ax-${(EDGE+2.7).toFixed(2)})/9.0;
+    float pool=exp(-along*along-lateral*lateral);
+    float spill=exp(-ds*ds/1350.-pow((ax-${(EDGE+3.5).toFixed(2)})/17.,2.))*.18;
+    col+=(col*.74+tone*vec3(1.,.83,.60)*.47)*(pool+spill)*uLamp*1.32;
   }
   // Wet road: puddles mirror the sky, drops ripple the surface and rain splashes on it.
   if(wet>.001&&(id==1||id==2||id==3)){
@@ -606,24 +608,59 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   mat.uniforms.coverage={value:Number(coverage)}
-  // One additive point sprite per lamp head gives every floodlight a bright
-  // halo at night and in rain without adding a draw call per fixture.
-  const lampPoints=[]
-  for(let s=0;s<length;s+=lampSpacing){
-    for(const side of [-1,1]){
+  // Downward floodlight beams: a soft cone of scattered warm light drops from
+  // every mast head and widens over the track. The cone is real geometry with
+  // depth testing, so it is hidden by stands, trees, hills and barriers and
+  // never leaks through other parts of the circuit.
+  const beams=(()=>{
+    const pos=[],uv=[],index=[]
+    const segs=14,rings=4
+    const axis=new T.Vector3(),sideV=new T.Vector3(),upV=new T.Vector3(),center=new T.Vector3(),top=new T.Vector3(),bottom=new T.Vector3(),ref=new T.Vector3(0,0,1)
+    for(let s=0;s<length;s+=lampSpacing)for(const side of [-1,1]){
       if(side===1&&(s>=pitEntry||s<370))continue
-      const pt=at(s,side*lampX,lampHeight+.05)
-      lampPoints.push(pt.x,pt.y,pt.z)
+      top.copy(at(s,side*(lampX-.1),lampHeight-.42))
+      bottom.copy(at(s,side*(lampX-5.2),.05))
+      axis.copy(bottom).sub(top)
+      const L=axis.length();axis.divideScalar(L)
+      sideV.crossVectors(axis,ref)
+      if(sideV.lengthSq()<1e-6)sideV.set(1,0,0)
+      sideV.normalize();upV.crossVectors(sideV,axis).normalize()
+      const base=pos.length/3
+      for(let j=0;j<=rings;j++){
+        const t=j/rings
+        center.copy(top).addScaledVector(axis,L*t)
+        const rad=.85+Math.pow(t,.78)*7.4
+        for(let k=0;k<=segs;k++){
+          const a=k/segs*Math.PI*2,cs=Math.cos(a)*rad,sn=Math.sin(a)*rad
+          pos.push(center.x+sideV.x*cs+upV.x*sn,center.y+sideV.y*cs+upV.y*sn,center.z+sideV.z*cs+upV.z*sn)
+          uv.push(k/segs,t)
+        }
+      }
+      for(let j=0;j<rings;j++)for(let k=0;k<segs;k++){
+        const a=base+j*(segs+1)+k,b=a+segs+1
+        index.push(a,b,a+1,a+1,b,b+1)
+      }
     }
-  }
-  const lampGeo=new T.BufferGeometry()
-  lampGeo.setAttribute('position',new T.Float32BufferAttribute(lampPoints,3))
-  const haloMat=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,blending:T.AdditiveBlending,uniforms:{uLamp:{value:0},uScale:{value:800}},
-    vertexShader:`uniform float uLamp,uScale;varying float vA;
-      void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;float d=max(1.,-mv.z);gl_PointSize=clamp(uScale*4.4/d,16.,260.);vA=uLamp*(1.-smoothstep(250.,560.,d));}`,
-    fragmentShader:`varying float vA;
-      void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float core=exp(-r*r*9.);float halo=pow(max(0.,1.-r),1.9);vec3 col=mix(vec3(1.,.70,.38),vec3(1.,.95,.84),core);float glow=core*1.05+halo*.58;gl_FragColor=vec4(col*glow,vA*min(1.,glow*1.5));}`})
-  const lampHalos=new T.Points(lampGeo,haloMat);lampHalos.frustumCulled=false;lampHalos.renderOrder=3;lampHalos.visible=false;scene.add(lampHalos)
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    geo.setIndex(index);geo.computeVertexNormals()
+    const material=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,side:T.DoubleSide,blending:T.AdditiveBlending,fog:false,
+      uniforms:{uLamp:{value:0}},
+      vertexShader:`varying vec2 vUv;varying vec3 vN,vV;varying float vD;
+        void main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);vD=-mv.z;gl_Position=projectionMatrix*mv;}`,
+      fragmentShader:`uniform float uLamp;varying vec2 vUv;varying vec3 vN,vV;varying float vD;
+        void main(){
+          float top=smoothstep(.0,.14,vUv.y)*(1.-smoothstep(.55,1.,vUv.y));
+          float body=pow(1.-vUv.y,2.1)*.72+.28*top;
+          float rim=pow(1.-abs(dot(normalize(vN),normalize(vV))),1.4);
+          float farFade=1.-smoothstep(95.,210.,vD);
+          float a=(.018+.062*body)*(.28+.72*rim)*farFade*uLamp;
+          gl_FragColor=vec4(vec3(1.,.82,.58)*1.35,a);
+        }`})
+    const mesh=new T.Mesh(geo,material);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false;scene.add(mesh)
+    return mesh
+  })()
   const chunks=new Map(),pending=new Set()
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
@@ -690,9 +727,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uCloud.value=env.cloud;u.uTime.value+=dt
     u.uLamp.value=lampLevel
-    haloMat.uniforms.uLamp.value=lampLevel
-    if(pixelHeight)haloMat.uniforms.uScale.value=pixelHeight
-    lampHalos.visible=lampLevel>.015
+    beams.material.uniforms.uLamp.value=lampLevel
+    beams.visible=lampLevel>.015
   }
   update.sky=sky
   update(pitStart,3)
