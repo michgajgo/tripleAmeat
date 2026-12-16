@@ -1,16 +1,18 @@
-import points from './spa.json' with {type:'json'}
+import {cityRoute as city,spaRoute as spa,monaco} from './circuit.js'
 import profile from './profile.json' with {type:'json'}
 import {CatmullRomCurve3,Vector3} from 'three'
 
-export const length = 7004
+const points=monaco?city:spa
+export const length = monaco?3337:7004
 // Widen the ribbon by 0.6 m on each side. Every edge, kerb, runoff, barrier
 // and pit coordinate below uses the same offset so the car stays on pavement.
+export const chunkCount=Math.round(length/200)
 export const WIDEN = .6
-export const roadHalf = 6.17 + WIDEN
-export const trackLimit = 7.23 + WIDEN
-export const barrierX = 13.5 + WIDEN
-export const lampSpacing = 52
-export const lampX = 14.7 + WIDEN
+export const roadHalf = monaco?4.95:6.17 + WIDEN
+export const trackLimit = monaco?5.52:7.23 + WIDEN
+export const barrierX = monaco?6.9:13.5 + WIDEN
+export const lampSpacing = monaco?32:52
+export const lampX = monaco?7.66:14.7 + WIDEN
 export const lampHeight = 15.2
 export const wrap = s => (s%length+length)%length
 export const clamp = (n,a,b)=>Math.max(a,Math.min(b,n))
@@ -27,6 +29,12 @@ const path=curve.getSpacedPoints(length)
 // OpenF1 9935, lap 16: smoothed elevation and speed projected onto this centreline every 10 m.
 const speed=new Float32Array(length)
 for(let s=0;s<length;s++){
+  if(monaco){
+    const grades=[[0,4],[185,5],[580,42],[820,39],[1020,27],[1230,16],[1480,6],[2000,4],[3337,4]]
+    const j=grades.findIndex(([m])=>m>s),[m,h]=grades[j-1],[n,k]=grades[j]
+    path[s].y=h+(k-h)*(s-m)/(n-m);speed[s]=81
+    continue
+  }
   const a=Math.floor(s/10),b=(a+1)%profile.length,t=(s-a*10)/Math.min(10,length-a*10)
   path[s].y=profile[a][0]*(1-t)+profile[b][0]*t
   speed[s]=(profile[a][1]*(1-t)+profile[b][1]*t)/3.6
@@ -74,18 +82,20 @@ export function brakingProfile(grip){
   }
   return smooth(targets,32)
 }
-export const timingLine=6880
+export const timingLine=monaco?3212:6880
 export const grid={s:timingLine-10.8,x:2.85}
-export const pitStart=6858
+export const pitStart=timingLine-22
 export const pitBox={start:pitStart-4,end:pitStart+4,left:14.65+WIDEN,right:19.6+WIDEN}
-export const pitEntry=6668,pitWallStart=6730,pitWallEnd=108
+export const pitEntry=monaco?3032:6668,pitWallStart=monaco?3096:6730,pitWallEnd=monaco?42:108
+export const apronEnd=monaco?128:370
 export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
 export const inPitBox=(s,x)=>s>=pitBox.start+.4&&s<=pitBox.end-.4&&x>=pitBox.left+.6&&x<=pitBox.right-.6
-export const drsZones=[{start:1131+305,end:2171},{start:6657+30,end:124}]
-export const inZone=s=>s>=drsZones[0].start&&s<drsZones[0].end||s>=drsZones[1].start||s<drsZones[1].end
+export const drsZones=monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
+export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
 export function pitX(s){
-  const u=s>6700?s-length:s
+  const u=s>=pitEntry?s-length:s
+  if(monaco&&s<apronEnd)return 12.6-9*ease((s-20)/108)
   return 12+WIDEN+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
 // Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
@@ -97,4 +107,4 @@ export function nearRoad(p,r){
   }
   return false
 }
-export function runoff(s){return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)}
+export function runoff(s){if(monaco)return false;return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)}

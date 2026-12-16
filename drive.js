@@ -1,4 +1,5 @@
-import {wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
+import {monaco} from './circuit.js'
+import {apronEnd,barrierX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 
@@ -38,13 +39,14 @@ function steering(c,input,options,v,pulse){
   const analog=options.control==='wheel'||options.control==='tilt'
   // Wheel and tilt input ramp in gently so a small finger or wrist movement
   // never snaps the front wheels. Tapped buttons keep their quicker response.
-  const baseRise=analog?.115+.001*v:(options.precision?.102+.00123*v:.067+.0006*v)
+  const baseRise=analog?.067+.00065*v:(options.precision?.102+.00123*v:.067+.0006*v)
   const rise=baseRise/(.62+.38*sensitivity)
   const release=analog?.06+.0004*v:.032+.00035*v
   c.axis=approach(c.axis,direction,Math.abs(direction)<.02?release:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
-  const range=clamp(.4/(1+v*v*.00095),.045,.4)
-  c.steer=approach(c.steer,manual,analog?.04:.027)
+  const lock=monaco?.51:.4
+  const range=clamp(lock/(1+v*v*.00095),.045,lock)
+  c.steer=approach(c.steer,manual,analog?.026:.027)
   c.wheelAngle=c.steer*range
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
@@ -60,8 +62,8 @@ function steering(c,input,options,v,pulse){
   c.slip=c.speed*Math.sin(c.yaw-slipAngle)
   c.x+=c.slip*step
   const divided=pitWall(c.s)
-  const left=divided&&c.pit?9.65+WIDEN:-12.15-WIDEN
-  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<370?pitOuter(c.s)-1.14:12.15+WIDEN
+  const left=divided&&c.pit?9.65+WIDEN:1.35-barrierX
+  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?pitOuter(c.s)-1.14:barrierX-1.35
   if(c.x<left||c.x>right){
     const side=c.x<left?-1:1
     if(c.impact<=0){
@@ -145,14 +147,14 @@ export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
   selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
-  const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<370)&&c.x>=roadHalf
+  const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<apronEnd)&&c.x>=roadHalf
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
   c.grip=c.dryGrip*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>6.13+WIDEN&&!off&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
   const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,1-k*c.x)

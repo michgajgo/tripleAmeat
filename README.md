@@ -1,6 +1,6 @@
 # tripleAmeat
 
-TRIPLE A — 벨기에 스파 프랑코르샹 단일 코스 포뮬러 타임 트라이얼.
+TRIPLE A — 스파 프랑코르샹과 모나코 두 코스의 포뮬러 타임 트라이얼.
 
 Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test`로 주행과 피트, 계측 규칙을 검증하고 `npm run build`로 정적 사이트를 만든다. WebGL 2가 필요하다.
 
@@ -21,13 +21,14 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 - 속도계 위 미니맵은 진행 방향에 맞춰 주변 코스와 계측선을 보여 준다. 터치 페달과 조향을 동시에 누르거나 한쪽 버튼에서 다른 쪽으로 밀어 전환할 수 있다. 서킷은 편측 0.6m 넓혔고 피트·연석·배리어도 같은 폭을 따른다.
 - 설정의 멀티플레이에서 방장이 6자리 방 코드를 만들고, 같은 Wi-Fi에 연결된 다른 기기가 코드를 입력해 참가한다(최대 8명). 다른 차는 반투명 고스트로 보이고 서로 부딪히지 않는다. 방장이 시간·날씨와 출발을 정한다. 연결 신호는 PeerJS Cloud를 쓰고 게임 데이터는 기기끼리 직접 오간다.
 - 최고 기록 및 설정은 브라우저 로컬 저장소에만 보관한다. 지원 기기에서 노면, 연석, 제동, 미끄러짐과 변속에 따라 진동한다.
-- 콕핏은 참고 사진의 온보드 구도에 맞춰 검은 상부 캐노피, 곡선 헤일로 아치와 가는 중앙 기둥, 회색 삼각 무늬의 흰 카울, 'TRIPLE A' 글자와 청록 줄무늬가 있는 흰 어깨 패널, 미러 포드, 탄소 질감의 핸들과 패들 시프터, 계기판, 노란 장갑과 팔을 3D로 모델링했다. 콕핏 시점에서는 외부 차체와 바퀴를 숨긴다. 바퀴는 다른 시점에서 같은 회전과 조향을 사용한다. 계기판 수치는 핸들에 부착된 화면에서 갱신한다. 주행음은 회전수, 부하, 변속 및 노면 상태에 맞춰 Web Audio로 합성한다.
+- 검은 차체, 청록 미러, 흰 장갑과 회전하는 앞바퀴가 보이는 콕핏은 IMG_4068을 참고했다.
 
 ## 자료
 
 - [Formula 1 Belgium](https://www.formula1.com/en/racing/2025/belgium/circuit) — 명목 길이 7.004km. 도로 폭, 건물과 식생은 재구성했다.
 - [FIA 2025 벨기에 GP 서킷 지도와 피트 레인](https://www.fia.com/system/files/decision-document/2025_belgian_grand_prix_-_event_notes_-_circuit_map_pit_lane_emergency_exits_quarantine_zone_and_red_zones.pdf) — 4번 코너 305m, 19번 코너 30m 이후 DRS 활성화. 종료 지점은 실차가 닫은 위치를 참고했다. 좌표 투영 및 보간 오차가 있다.
 - [OpenF1](https://openf1.org/) 2025년 스파 예선 [세션 9935](https://api.openf1.org/v1/laps?session_key=9935&driver_number=4), 16랩 [위치](https://api.openf1.org/v1/location?session_key=9935&driver_number=4)와 [속도](https://api.openf1.org/v1/car_data?session_key=9935&driver_number=4). 좌표 정렬 후 코스에 투영한 고도와 속도의 평활화 근사값을 사용한다. 실제 차량과 같은 기록을 보장하지 않는다.
+- [모나코 좌표 · Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) — 투영·출발점 이동. [MIT](public/circuit-license.txt). 2025 FIA 모나코 서킷 지도 기준 3.337km, 마지막 코너 18m 뒤 DRS. 고도, 건물과 항구 등은 직접 근사했다.
 - [Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/be-1925.geojson) — 벨기에 좌표를 미터 단위로 투영하고 보간. [MIT](public/circuit-license.txt).
 - [Poly Haven](https://polyhaven.com/) CC0: aerial_asphalt_01, grass_ground, gravelly_sand, fir_tree_01의 가지 텍스처, autumn_road, kloofendal_48d_partly_cloudy_puresky. 숲은 가지를 절차적으로 배열하여 제작했다.
 - 비공식 독립 게임이다. 피트박스와 차량은 주행 장면과 이어진 자체 제작 3D 모델이고, 서킷의 광고는 게임용으로 디자인한 가상 광고다.

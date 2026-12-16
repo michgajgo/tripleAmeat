@@ -1,3 +1,4 @@
+import {cityRoute,spaRoute,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Smartphone} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
@@ -22,10 +23,28 @@ try{
   if(CONTROLS.includes(prefs.control))options.control=prefs.control
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
   if(prefs.version!==options.version)save()
-  best=Number(localStorage.getItem('spa-best'))
+  best=Number(localStorage.getItem(`${circuit}-best`))
 }catch{}
 const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 
+race.setAttribute('aria-label',courseName+' 타임 트라이얼')
+race.querySelector('h1').textContent='TRIPLE A '+courseName
+if(monaco)$('.circuit').innerHTML='<span class="flag" style="background:linear-gradient(#e92342 50%,white 50%)" aria-label="모나코"></span>Monte Carlo'
+function switchCourse(id){
+  const url=new URL(location.href);url.searchParams.set('circuit',id);location.replace(url)
+}
+function outline(points){
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
+  return `<svg aria-hidden="true" viewBox="${x-45} ${y-45} ${Math.max(...xs)-x+90} ${Math.max(...ys)-y+90}"><polygon points="${points.join(' ')}" stroke="currentColor" stroke-linejoin="round" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`
+}
+function maps(){
+  const role=multi.getState().role
+  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute]].map(([id,title,km,route])=>{
+    let record=0;try{record=Number(localStorage.getItem(id+'-best'))}catch{}
+    return `<button data-map="${id}" aria-pressed="${id===circuit}" ${role||id===circuit?'disabled':''}>${outline(route)}<b>${title}</b><span>${km} km</span><small>${record?format(record):'기록 없음'}</small></button>`
+  }).join('')}</div><p class="mapnote">${role==='guest'?'방장이 정한 코스에서 달려요.':role?'방을 닫고 코스를 선택한 뒤 새 방을 만들어 주세요.':'다른 맵을 누르면 현재 랩이 끝나고 새 코스의 출발선에서 시작해요.'}</p>`,'maps')
+  for(const button of panel.querySelectorAll('[data-map]'))button.onclick=()=>switchCourse(button.dataset.map)
+}
 /* HUD tyre switcher ---------------------------------------------------- */
 const tyreBox=$('#tyreBox'),fitted=$('#fitted'),tyreMenu=$('#tyreMenu')
 if(tyreMenu){
@@ -84,7 +103,7 @@ function updateTiltWidgets(){
     const needs=['permission','denied','unsupported','unavailable'].includes(st.state)
     prompt.hidden=!(options.control==='tilt'&&!race.hidden&&needs)
     if(!prompt.hidden){
-      const label=st.state==='permission'?'기울기 센서 허용':st.state==='denied'?'기울기 권한 다시 허용':st.state==='unsupported'?'기울기 센서를 쓸 수 없어요':'기울기 센서 다시 찾기'
+      const label=st.state==='permission'?'기울기 센서 허용':st.state==='denied'?'기울기 권한 다시 허용':st.state==='unsupported'?'센서 미지원 · 버튼식으로 전환':'기울기 센서 다시 찾기'
       const span=prompt.querySelector('span');if(span&&span.textContent!==label)span.textContent=label
     }
   }
@@ -120,7 +139,7 @@ function format(time){
 if(best)$('#best').textContent=format(best)
 function lap(time){
   const record=!best||time<best
-  if(record){best=time;$('#best').textContent=format(time);try{localStorage.setItem('spa-best',String(time))}catch{}}
+  if(record){best=time;$('#best').textContent=format(time);try{localStorage.setItem(`${circuit}-best`,String(time))}catch{}}
   const notice=$('#notice');notice.hidden=false
   notice.textContent=`${record?'개인 최고 기록':'랩 기록'}  ${format(time)}`
   clearTimeout(timer);timer=setTimeout(()=>notice.hidden=true,4300)
@@ -264,7 +283,7 @@ function wireMulti(state){
   const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
   const start=$('#mpStart');if(start)start.onclick=()=>{
     if(!multi.connected||!game)return
-    const env=game.conditionsState();multi.startRace(env);beginRaceFresh(env)
+    const env={...game.conditionsState(),circuit};multi.startRace(env);beginRaceFresh(env)
   }
   if(!state.role){
     const input=$('#mpCodeInput'),join=$('#mpJoinBtn')
@@ -284,11 +303,15 @@ function paintMulti(state=multi.getState()){
   wireMulti(state)
 }
 function beginRaceFresh(env){
+  if(multi.role==='guest'&&['spa','monaco'].includes(env?.circuit)&&env.circuit!==circuit){
+    try{sessionStorage.setItem('rejoin',multi.getState().code)}catch{}
+    switchCourse(env.circuit);return
+  }
   closeTyreMenu()
   if(panel.open)panel.close()
   $('#notice').hidden=true
   if(game.running)game.stop()
-  race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
+  race.prepend(view.canvas);view.canvas.setAttribute('aria-label',`${courseName} 서킷 주행`)
   menu.hidden=true;race.hidden=false;servicing=false
   $('#compoundList').replaceChildren()
   game.start(true,undefined,env)
@@ -321,6 +344,7 @@ function settings(){
   const fixTime=guestEnv?!!guestEnv.fixedTime:!!options.fixTime,fixWeather=guestEnv?!!guestEnv.fixedWeather:!!options.fixWeather
   const flip=(key,label,checked,disabled=false)=>`<button type="button" class="prefRow prefToggle" role="switch" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}><span>${label}</span><span class="switch" aria-hidden="true"></span></button>`
   show('설정',`<div class="prefs">
+    <button id="pickMap" class="prefRow prefGroup">맵 선택 <strong>${courseName}　›</strong></button>
     <section class="prefGroup">
       <h3>조작</h3>
       <div class="prefRow prefSelect"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
@@ -359,6 +383,7 @@ function settings(){
       <p class="hint">같은 Wi-Fi 기기끼리 방 코드로 만나요. 다른 차는 고스트로 달리고 서로 부딪히지 않아요.</p>
     </section>
   </div>`,'settings')
+  $('#pickMap').onclick=maps
   for(const [key,id] of [['quality','#quality'],['camera','#perspective'],['control','#control']]){
     const el=$(id);el.value=options[key]
     el.onchange=e=>{
@@ -402,17 +427,24 @@ function settings(){
   $('#openMulti').onclick=openMulti
 }
 $('#help').onclick=help;$('#settings').onclick=settings
-const tiltPrompt=$('#tiltPrompt');if(tiltPrompt)tiltPrompt.onclick=async()=>{try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
+const tiltPrompt=$('#tiltPrompt');if(tiltPrompt)tiltPrompt.onclick=async()=>{
+  if(game?.tiltState().state==='unsupported'){options.control='buttons';save();applyControl();return}
+  try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
 function pause(){
   if(loading||race.hidden)return
   closeTyreMenu()
   game.stop()
-  show('일시 정지',`<div class="pauseList"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="prefs"><i data-lucide="settings"></i>설정</button><button id="guide"><i data-lucide="gamepad-2"></i>조작법</button></div><div class="best"><i data-lucide="trophy"></i>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div>`,'pause')
+  show('일시 정지',`<div class="paddock">
+    <button id="prefs"><i data-lucide="settings"></i>설정</button>
+    <button id="pickMap">${outline(monaco?cityRoute:spaRoute)}<span>맵 선택<small>${courseName}</small></span></button>
+    <section><i data-lucide="trophy"></i><b>랭킹보드</b><small>준비 중</small><div>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div></section>
+  </div><div class="pitActions"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="guide">조작법</button></div>`,'pause')
+  $('#pickMap').onclick=maps
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#restart').onclick=()=>{
     panel.close()
-    if(multi.connected&&multi.role==='host'){const env=game.conditionsState();multi.startRace(env);beginRaceFresh(env)}
+    if(multi.connected&&multi.role==='host'){const env={...game.conditionsState(),circuit};multi.startRace(env);beginRaceFresh(env)}
     else start()
   }
 }
@@ -461,12 +493,20 @@ async function prepare(){
   $('#retry').hidden=true;$('#prepare').textContent='서킷 준비 중…'
   try{
     const {createGame}=await import('./game.js')
-    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv(env)})
+    game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
     applyControl()
     const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
     start();loading=false;$('#loading').hidden=true
+    try{
+      localStorage.setItem('triple-track',circuit)
+      const url=new URL(location.href);url.searchParams.delete('circuit');history.replaceState(null,'',url)
+      const rejoin=sessionStorage.getItem('rejoin');sessionStorage.removeItem('rejoin')
+      if(rejoin){game.stop();paintMulti();multi.join(rejoin)}
+    }catch{}
   }catch(error){
     console.error(error)
+    $('#otherMap').hidden=false;$('#otherMap').textContent=monaco?'스파로 돌아가기':'모나코 열기'
+    $('#otherMap').onclick=()=>switchCourse(monaco?'spa':'monaco')
     $('#prepare').textContent=/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'서킷을 열 수 없어요. 연결을 확인하고 다시 시도해 주세요.'
     $('#retry').hidden=false
   }
@@ -476,11 +516,11 @@ prepare()
 function start(tyre){
   closeTyreMenu()
   $('#notice').hidden=true
-  race.prepend(view.canvas);view.canvas.setAttribute('aria-label','스파 서킷 주행')
+  race.prepend(view.canvas);view.canvas.setAttribute('aria-label',`${courseName} 서킷 주행`)
   menu.hidden=true;race.hidden=false
   const fresh=!servicing
   let env
-  if(fresh&&multi.connected&&multi.role==='host'){env=game.conditionsState();multi.startRace(env)}
+  if(fresh&&multi.connected&&multi.role==='host'){env={...game.conditionsState(),circuit};multi.startRace(env)}
   game.start(fresh,tyre,env);servicing=false
   if(fresh)syncTyreUI(tyres[1])
   updateTiltWidgets()

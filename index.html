@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
-  <title>TRIPLE A — 스파 프랑코르샹 타임 트라이얼</title>
-  <meta name="description" content="스파 프랑코르샹의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
-  <meta property="og:title" content="TRIPLE A — 스파 프랑코르샹 타임 트라이얼">
-  <meta property="og:description" content="벨기에의 숲을 가르는 7.004km. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
+  <title>TRIPLE A — 스파 · 모나코 타임 트라이얼</title>
+  <meta name="description" content="스파와 모나코의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
+  <meta property="og:title" content="TRIPLE A — 스파 · 모나코 타임 트라이얼">
+  <meta property="og:description" content="스파의 숲과 모나코의 항구를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://michgajgo.github.io/tripleAmeat/">
   <meta property="og:image" content="https://michgajgo.github.io/tripleAmeat/og.jpg">
@@ -34,8 +34,9 @@
       <div id="compoundList"></div>
     </section>
   </section>
-  <main id="race" aria-label="스파 프랑코르샹 타임 트라이얼">
-    <h1 class="sr">TRIPLE A 스파 프랑코르샹 타임 트라이얼</h1>
+  <main id="race" aria-label="스파 · 모나코 타임 트라이얼">
+    <h1 class="sr">TRIPLE A 스파 · 모나코 타임 트라이얼</h1>
+    <div id="gridSignal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
@@ -97,7 +98,7 @@
       </svg>
     </div>
   </main>
-  <div id="loading" role="status"><img src="/icon.svg" width="66" height="50" alt=""><span id="prepare">서킷 준비 중…</span><button id="retry" hidden>다시 시도</button></div>
+  <div id="loading" role="status"><img src="/icon.svg" width="66" height="50" alt=""><span id="prepare">서킷 준비 중…</span><button id="otherMap" hidden>다른 맵 열기</button><button id="retry" hidden>다시 시도</button></div>
   <dialog id="panel"></dialog>
   <script type="module" src="/main.js"></script>
 </body>

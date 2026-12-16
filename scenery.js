@@ -1,6 +1,7 @@
+import {circuit,monaco} from './circuit.js'
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
-import {at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
+import {chunkCount,apronEnd,at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
 
@@ -10,10 +11,10 @@ function signs(){
   const board=ctx.createLinearGradient(0,0,0,256)
   board.addColorStop(0,'#272f3b');board.addColorStop(1,'#0c101a');ctx.fillStyle=board;ctx.fillRect(0,0,2048,1024)
   ctx.fillStyle='#fdfdfd';ctx.textAlign='center';ctx.font='italic 900 118px Arial, sans-serif'
-  ctx.fillText('SPA-FRANCORCHAMPS',1024,171,1430)
+  ctx.fillText(monaco?'CIRCUIT DE MONACO':'SPA-FRANCORCHAMPS',1024,171,1430)
   ctx.save();ctx.transform(1,0,-.38,1,0,0)
   for(const x of [100,1835])for(let j=0;j<3;j++){
-    ctx.fillStyle=['#545967','#ffcd26','#f31c36'][j];ctx.fillRect(x+62*j,40,53,176)
+    ctx.fillStyle=monaco?['#f31c36','#ffffff','#f31c36'][j]:['#545967','#ffcd26','#f31c36'][j];ctx.fillRect(x+62*j,40,53,176)
   }
   ctx.restore()
   ctx.fillStyle='#e92031';ctx.fillRect(0,244,2048,12);ctx.fillRect(0,256,2048,256)
@@ -67,9 +68,9 @@ function boards(){
       type('TRIPLE A',798,187,172,ice,1152,true);type('RACING',1604,173,114,ice,532,true)
       for(const x of [195,1310])poly(ice,[x,201],[x+65,50],[x+89,50],[x+24,201])
     }else if(i===5){
-      type('SPA',554,198,215,ice,532,true);type('FRANCORCHAMPS',1342,172,101,ice,1030,true)
+      type(monaco?'MC':'SPA',554,198,215,ice,532,true);type(monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
       for(let j=0;j<3;j++){
-        const x=61+j*65;poly(['#07090b',sun,red][j],[x,213],[x+81,42],[x+133,42],[x+52,213])
+        const x=61+j*65;poly(monaco?[red,ice,red][j]:['#07090b',sun,red][j],[x,213],[x+81,42],[x+133,42],[x+52,213])
       }
     }else if(i===6){
       type('PIT',187,195,171,ice,328);type('EXIT',1352,189,147,ice,371)
@@ -108,6 +109,9 @@ const frag=`
 #include <common>
 #include <packing>
 #include <shadowmap_pars_fragment>
+uniform sampler2D roadMirror;
+uniform mat4 mirrorVP;
+uniform float mirrorPass,mirrorMix;
 uniform sampler2D asphalt,grass,sand,trees,labels,media,sky;
 uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uCloud,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
@@ -169,6 +173,7 @@ void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
+  if(mirrorPass>.5&&(id==1||id==2||id==3||id==4||id==9||id==10))discard;
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
     float grit=texture2D(asphalt,p/2.1).r;
@@ -197,10 +202,10 @@ void main(){
     col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist));
   } else if(id==5){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
-    col*=t.rgb*(.55+.65*p.y);
+    col*=t.rgb*(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
   } else if(id==6){col*=texture2D(labels,p).rgb;}
   else if(id==7){float w=sin(p.y*24.);
-    col*=.81+.23*w+.22*pow(abs(w),6.)+.13*sun;}
+    col*=.73+.26*w+.27*pow(abs(w),6.)+.13*sun+.12*texture2D(asphalt,p*.31).r;}
   else if(id==8){
     float f=fract(p.y);
     col*=.22+.73*f+.06*sin(p.x*1.65);
@@ -228,7 +233,7 @@ void main(){
     col*=.82+.12*cos(floor(p.x*1.9)*48.+row*19.);
     if(seat<.08||fract(p.y)<.17)col*=.51;
     if(mod(p.x,22.)<1.7)col=vec3(.38,.40,.44);
-  }else if(id==13){col*=texture2D(media,p).rgb;}
+  }else if(id==13){col*=texture2D(media,p).rgb*(.94+.08*texture2D(asphalt,world.xy*.43).r);}
   if(id==1||id==2||id==3||id==9||id==10){
     vec2 pebble=floor(world.xz*57.);
     vec3 n=fract(vec3(pebble.xyx)*.1031);
@@ -237,6 +242,20 @@ void main(){
     col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
   }
   col*=skyTint*lightLevel;
+  ${monaco?`if(id==1||id==10||id==9){
+    float cover=smoothstep(1476.,1486.,p.y)*(1.-smoothstep(1890.,1904.,p.y));
+    col=mix(col,col*.24+vec3(.28,.22,.14)*(.55+.25*cos(p.y*.7854)),cover);
+  }`:''}
+  if(id==15){
+    vec2 cell=fract(p);
+    float seed=noise2(floor(p)+floor(world.xz*.03));
+    float glass=step(.16,cell.x)*step(cell.x,.84)*step(.16,cell.y)*step(cell.y,.82);
+    vec3 pane=mix(vec3(.065,.12,.18),vec3(.44,.57,.66),cell.y*seed)*lightLevel;
+    pane+=vec3(.9,.68,.38)*uLamp*step(.51,seed);
+    col=mix(col*(.83+.16*cell.y),pane,glass*step(.025,abs(cell.x-.5)));
+  }
+  if(id==16)col=vec3(1.45,1.2,.83);
+  if(id==17)col+=vec3(.53,.67,.83)*pow(noise2(world.xz*vec2(.8,4.)+uTime*.45),4.)*lightLevel;
   if(id==14){
     // Each lens has a hot ceramic core, a soft warm halo and a dark bezel.
     vec2 lc=coord-.5;float r=length(lc)*2.;
@@ -289,8 +308,18 @@ void main(){
     vec3 R=reflect(dir,N);
     float F=pow(1.-max(dot(V,N),0.),3.);
     float k=(.10+.42*F)*amount*(road?1.:.4);
-    k=mix(k,.55+.18*F,puddle);
+    k=mix(k,.61+.23*F,puddle);
+    float sheen=pow(max(0.,1.-abs(dir.y)),5.)*amount;
+    col+=vec3(.06,.08,.11)*sheen*(.6+.4*field);
     col=mix(col,col*.5+skyReflection(R)*.85,k);
+    if(road&&mirrorMix>.0&&dist<85.){
+      vec4 proj=mirrorVP*vec4(world,1.);
+      vec2 st=proj.xy/max(.01,proj.w)*.5+.5+N.xz*vec2(.054,.16);
+      vec4 sampleColor=texture2D(roadMirror,st);
+      float edge=smoothstep(.0,.065,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
+      float visibility=sampleColor.a*edge*(1.-smoothstep(38.,85.,dist))*amount;
+      col=mix(col,sampleColor.rgb,visibility*(.16+.32*F+.26*puddle));
+    }
     col+=vec3(1.,.92,.8)*pow(max(dot(R,sunDir),0.),180.)*sunPower*amount*(road?(.16+.55*puddle):.05);
     col+=vec3(.66,.76,.88)*rip*puddle*1.15;
     // Wet tarmac mirrors the closest floodlights as warm, crisp highlights.
@@ -305,7 +334,7 @@ void main(){
         float atten=1./(1.+d2/720.);
         glint+=vec3(1.,.87,.70)*(pow(nh,150.)*1.9+pow(nh,24.)*.36)*atten;
       }
-      col+=glint*uLamp*amount*(.36+.85*puddle);
+      col+=glint*uLamp*amount*(.48+1.03*puddle+.25*sheen);
     }
     if(uRain>.02&&road){
       float sp=splashes(q,uTime);
@@ -331,8 +360,9 @@ void main(){
   gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }`
 
-const spans=new Map([[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
-const brakingBoards=[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
+const pitFace=monaco?3080:6712
+const spans=new Map(monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
+const brakingBoards=monaco?[[170,-1],[1084,-1],[1218,1],[2060,1],[2342,1],[2870,-1]]:[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
 
 export function chunk(start,end){
   const pos=[],uv=[],tint=[],layer=[],index=[],offsets=[]
@@ -399,7 +429,7 @@ export function chunk(start,end){
     across(s-.05,x-.11,x+.11,lampHeight+.75,lampHeight+.88,0,0xaeb7bf)
   }
   function bridge(s,brand){
-    const grid=s===6896,straight=grid||s===76||s===6756,left=-13.18-W,right=(straight?17:13.18)+W
+    const grid=s===timingLine+16,straight=grid||s===76||s===6756,left=-13.18-W,right=(straight?17:13.18)+W
     const base=6.42,top=9.46
     if(grid)across(s,left,right,base,top,6,0xffffff,0,.752,1,.998)
     else across(s,left,right,base,top,13,0xffffff,0,1-(brand+1)/8+.001,1,1-brand/8-.001)
@@ -470,16 +500,69 @@ export function chunk(start,end){
     across(s-.23,20.18+W,31.15+W,1.83,3.78,13,0xffffff,0,.376,1,.499)
     across(s-.22,19.66+W,31.8+W,4.33,4.51,0,0xd5202d)
   }
+  // City blocks use a rigid local frame so balconies do not fold into hairpins.
+  function block(s,a,offset,boat=false){
+    const p=at(s,a*offset,boat?-1.2:-2),right=at(s,a*offset+a,p.y-at(s).y).sub(p)
+    const f=at(s+1).sub(at(s-1));f.y=0;f.normalize()
+    const v=(x,y,z)=>p.clone().addScaledVector(right,x).addScaledVector(f,z).setY(p.y+y)
+    const w=boat?9:8.85,d=boat?5:9
+    for(const x of [0,d])for(const z of [-w,0,w])if(nearRoad(v(x,0,z),10))return
+    function floor(x,D,y,Y,z,Z,col,id=0){
+      quad(v(x,y,z),v(x,y,Z),v(x,Y,Z),v(x,Y,z),id,col,0,0,(Z-z)/3,(Y-y)/3)
+      for(const l of [z,Z])quad(v(x,y,l),v(D,y,l),v(D,Y,l),v(x,Y,l),id,col,0,0,(D-x)/3,(Y-y)/3,.76)
+      quad(v(x,Y,z),v(x,Y,Z),v(D,Y,Z),v(D,Y,z),0,col)
+    }
+    if(boat){
+      floor(0,5,0,1.9,-9,9,0xf0f2f4);floor(.4,4.6,1.9,3.4,-6,5,0x294057)
+      floor(.1,4.9,3.4,3.7,-7,6,0xffffff);floor(2,2.12,3.7,11,-2,-1.87,0xdae5eb);return
+    }
+    const h=12+3*Math.floor(rand()*10),color=[0xe8c09f,0xe2dac4,0xdba38d,0xf5e8ce,0xa9bec6][Math.floor(rand()*5)]
+    floor(0,d,0,h,-w,w,color,15)
+    for(let y=6;y<=h;y+=3){
+      floor(-1,.1,y-.23,y,-w,w,0xeae3d9)
+      for(const l of [.36,.97])quad(v(-1,y+l,-w),v(-1,y+l,w),v(-1,y+l+.07,w),v(-1,y+l+.07,-w),0,0x485058)
+    }
+    floor(2,7,h,h+1.6,-5,0,0x969397)
+  }
+  function street(s,t,a,turn){
+    const x=a*RAIL,tunnel=s>=1480&&s<1900,sea=a===1&&s>=2120&&s<2840
+    strip(s,t,a*EDGE,x,0,0,10,0xabaeb3)
+    if(turn)strip(s,t,a*EDGE,a*(EDGE+.62),.012,.056,9,s%4?0xd72834:0xf5f3eb)
+    wall(s,t,x,0,1.06,7,0xb7bcc2)
+    for(const h of [.14,.48,.82])wall(s,t,x-a*.035,h,h+.046,0,0x545960)
+    strip(s,t,x,x+a*.32,1.06,1.06,0,0xc8cfd4)
+    if(tunnel){
+      wall(s,t,x,1.06,6.2,10,0x686964)
+      strip(s,t,0,x,6.2,6.2,10,0x343238)
+      wall(s,t,x-a*.05,1.16,1.31,0,0xffc749)
+      if(s%8===0){strip(s,t,a*3,a*3.43,6.14,6.14,16,0xffefc1);across(s,x,x-a*.36,1,6.2,0,0x4a4844)}
+      return
+    }
+    fence(s,t,x,1.06,3.57,a)
+    const brand=Math.floor(s/64)%6
+    if(s%64<32)wall(s,t,x-a*.08,.09,1.04,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
+    if(s%lampSpacing===0)floodlight(s,a*lampX)
+    if(sea){
+      strip(s,t,x,a*10,0,0,10,0xcacac9)
+      strip(s,t,a*10,a*48,-1.32,-1.32,17,0x14648d)
+      if(s%24===0)block(s,a,15,true)
+    }else{
+      strip(s,t,x,a*12,0,-.18,10,0xb0aba4)
+      if(s%18===0)block(s,a,13+rand()*3)
+      if(s%36===0)block(s,a,33+rand()*5)
+      if(s%28===0)grove(s,a,19,1)
+    }
+  }
   for(let s=start;s<end;s+=2){
     offsets.push(index.length)
-    const t=s+2,turn=Math.abs(steeringCurve[s])>.00165, pit=s>=6730||s<152
+    const t=Math.min(s+2,length),turn=Math.abs(steeringCurve[s])>.00165, pit=s>=pitWallStart||s<(monaco?42:152)
     const L=light(s,0),R=light(t,0)
     strip(s,t,-EDGE,EDGE,0,0,1,0xd4d4d7,L,R)
     if(s===timingLine){
-      for(let i=0;i<2;i++)for(let j=0;j<36;j++)strip(s+i*.375,s+(i+1)*.375,j*.375-6.75,j*.375-6.375,.016,.016,9,(i+j)%2?0xffffff:0x262629)
-      for(const d of [-.12,.76])strip(s+d,s+d+.1,-6.75,6.75,.017,.017,9,0xffffff)
+      for(let i=0;i<2;i++)for(let j=0;j<(monaco?26:36);j++)strip(s+i*.375,s+(i+1)*.375,j*.375-(monaco?4.875:6.75),j*.375-(monaco?4.5:6.375),.016,.016,9,(i+j)%2?0xffffff:0x262629)
+      for(const d of [-.12,.76])strip(s+d,s+d+.1,-EDGE,EDGE,.017,.017,9,0xffffff)
     }
-    if(s>6712&&s<timingLine&&s%8===0){const x=s%16===0?-2.85:2.85
+    if(s>pitFace&&s<timingLine&&s%8===0){const x=s%16===0?-2.85:2.85
       strip(s,s+.12,x-1.4,x+1.4,.018,.018,9,0xffffff)
       for(const p of [x-1.4,x+1.31])strip(s-1.17,s,p,p+.09,.015,.015,9,0xffffff)
       strip(s-1.56,s-1.49,x-1.4,x+1.4,.014,.014,9,0xffd944)
@@ -487,25 +570,26 @@ export function chunk(start,end){
     }
     for(const side of [-1,1]){
       const a=side, sand=runoff(s)&&!pit
-      if(a===1&&(s>=pitEntry||s<370)){
+      if(monaco&&!(a===1&&(s>=pitEntry||s<apronEnd))){street(s,t,a,turn);continue}
+      if(a===1&&(s>=pitEntry||s<apronEnd)){
         const lane=pitX(s),next=pitX(t)
         const divider=pitWall(s)?8.25+W:EDGE
         const outside=pitOuter(s),outsideNext=pitOuter(wrap(t))
         quad(at(s,EDGE),at(s,outside),at(t,outsideNext),at(t,EDGE),10,0x85868b,EDGE,s,outside,t)
         // The driver's view through the last left-hander points across the
         // paddock. Close the outer edge of the lane and the end of the garages.
-        if(s===6712||s===108)pitFacade(s)
-        if(s>=6668&&s<6712){
+        if(s===pitFace||s===pitWallEnd)pitFacade(s)
+        if(s>=pitEntry&&s<pitFace){
           wall(s,t,19.7+W,0,1.14,9,s%12<6?0xe82435:0xffce17)
           fence(s,t,19.84+W,1.14,4.52,1)
           strip(s,t,19.7+W,28+W,0,.6,2,0xd2ef98)
           strip(s,t,28+W,51+W,.6,7.2,2,0x9ac278)
-          if(s%4===0)grove(s,1,25+W)
-        }else if(s>=108&&s<370){
+          if(!monaco&&s%4===0)grove(s,1,25+W)
+        }else if(s>=pitWallEnd&&s<apronEnd){
           quad(at(s,outside),at(s,19+W,.19),at(t,19+W,.19),at(t,outsideNext),2,0xc5e989,outside,s,19+W,t)
           if(!nearRoad(at(s,32+W),21)){
             strip(s,t,19+W,46+W,.19,5.2,2,0x97bb74)
-            if(s%4===0)grove(s,1,22+W,2)
+            if(!monaco&&s%4===0)grove(s,1,22+W,2)
           }
           if(s>=176)fence(s,t,10.86+W,.9,3.95,1)
         }
@@ -515,14 +599,14 @@ export function chunk(start,end){
           for(const x of [divider,divider+.28])wall(s,t,x,0,1.03,10,0xb8b9b8)
           strip(s,t,divider,divider+.28,1.03,1.03,0,0xeeeeea)
           fence(s,t,divider,1,2.94,1)
-          const label=s>6816&&s<6950?4:0
+          const label=s>timingLine-64&&s<timingLine+70?4:0
           wall(s,t,divider-.023,.08,.97,13,0xfdfdff,-s/8,1-(label+1)/8+.001,-t/8,1-label/8-.001)
           if(s%24===0){
             const num=(s/24)%8
             across(s,8.33+W,9.15+W,3.05,3.87,13,0xffffff,num/8+.002,.002,(num+1)/8-.002,.123)
             across(s+.02,8.68+W,8.74+W,1.08,3.22,0,0x9298a2)
           }
-          if(s>=6712||s<84){
+          if(s>=pitFace||s<84){
             strip(s,t,14.48+W,14.65+W,.018,.018,0,0xe9cd55)
             strip(s,t,15+W,19.7+W,.021,.021,10,0x6b6a70)
             if(s>=pitBox.start&&s<pitBox.end){
@@ -532,14 +616,14 @@ export function chunk(start,end){
             if(s===pitBox.start||s===pitBox.end)strip(s,s+.21,pitBox.left,pitBox.right,.034,.034,0,0xffd938)
           }
         }
-        if(s<370){
+        if(s<apronEnd){
           quad(at(s,lane-1.55,.027),at(s,lane-1.38,.027),at(t,next-1.38,.027),at(t,next-1.55,.027),0,0xf5f5f3)
         }
         if(s>=pitEntry&&s<pitWallStart){
           const guide=(d,offset=0)=>at(d,EDGE+.13+(d-pitEntry)*.095+offset,.024)
           quad(guide(s),guide(s+1),guide(s+1,.18),guide(s,.18),0,0xffdb39)
         }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
-        if(s<pitWallEnd||s>=6712){
+        if(s<pitWallEnd||s>=pitFace){
           const opening=s>=pitStart-6&&s<pitStart+6
           wall(s,t,31.8+W,0,12.05,0,0x878e93)
           strip(s,t,23.9+W,31.8+W,12,12,0,0x77808b)
@@ -554,7 +638,7 @@ export function chunk(start,end){
           }
           if(s%28===0){
             across(s,17.27+W,17.34+W,12.5,16.3,0,0xa6b2c0)
-            for(let j=0;j<3;j++)wall(s+.64*j,s+.64*(j+1),17.32+W,15.01,16.2,0,[0x111623,0xffd629,0xf12339][j])
+            for(let j=0;j<3;j++)wall(s+.64*j,s+.64*(j+1),17.32+W,15.01,16.2,0,monaco?[0xf12339,0xffffff,0xf12339][j]:[0x111623,0xffd629,0xf12339][j])
           }
           if(!opening&&s%6===0){
             wall(s,s+.35,18.8+W,0,12,10,0x919597)
@@ -597,12 +681,12 @@ export function chunk(start,end){
       if(s%4===0)grove(s,a,(pit?31:21)+W)
     }
     if(spans.has(s))bridge(s,spans.get(s))
-    if(s===6652||s===6712||s===82){
+    if(s===pitEntry-16||s===pitFace||s===82){
       const x=s===82?14.7+W:9.5+W
       across(s,x-.07,x+.07,0,3.9,0,0x576275)
       if(s===82)across(s-.11,x-1.54,x+1.54,3.1,4,13,0xffffff,.54,.126,.999,.249)
       else across(s-.11,x-1.68,x+1.68,3.1,4,13,0xffffff,0,.126,.391,.249)
-      if(s===6712)across(s-.12,x-.57,x+.57,1.84,2.98,13,0xffffff,.394,.126,.521,.249)
+      if(s===pitFace)across(s-.12,x-.57,x+.57,1.84,2.98,13,0xffffff,.394,.126,.521,.249)
     }
     if(drsZones.some(zone=>Math.floor(zone.start/2)*2===s)){
       across(s,-10-W,-7-W,.4,1.9,6,0xffffff,.75,.251,1,.499)
@@ -614,7 +698,7 @@ export function chunk(start,end){
     }
   }
   offsets.push(index.length)
-  return {position:new Float32Array(pos),uv:new Float32Array(uv),tint:new Float32Array(tint),layer:new Float32Array(layer),index:new Uint16Array(index),offsets:new Uint32Array(offsets)}
+  return {position:new Float32Array(pos),uv:new Float32Array(uv),tint:new Float32Array(tint),layer:new Float32Array(layer),index:layer.length>65535?new Uint32Array(index):new Uint16Array(index),offsets:new Uint32Array(offsets)}
 }
 
 async function asset(loader,url,fallback){
@@ -673,7 +757,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
       }
     }
     for(let s=0;s<length;s+=lampSpacing)for(const side of [-1,1]){
-      if(side===1&&(s>=pitEntry||s<370))continue
+      if(side===1&&(s>=pitEntry||s<apronEnd))continue
       addCone(s,side,false);addCone(s,side,true)
     }
     const geo=new T.BufferGeometry()
@@ -714,16 +798,16 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     for(const name of ['position','uv','tint','layer'])geo.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     geo.setIndex(new T.BufferAttribute(attributes.index,1));geo.computeBoundingSphere()
     const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;chunks.set(n,obj);scene.add(obj)
-    obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=depth
+    obj.layers.enable(1);obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=depth
     invalidate()
-    if(chunks.has(0)&&chunks.has(1)&&chunks.has(34))ready()
+    if(chunks.has(0)&&chunks.has(1)&&chunks.has(chunkCount-1))ready()
   }
   // Embedded browsers can block module workers. Keep the same mesh generator available locally.
   let worker
   function local(n){
     setTimeout(()=>{
       if(!wanted.has(n)){pending.delete(n);return}
-      if(pending.has(n))receive(n,chunk(n*200,n===34?length:n*200+200))
+      if(pending.has(n))receive(n,chunk(n*200,n===chunkCount-1?length:n*200+200))
     },0)
   }
   function fallback(event){
@@ -732,14 +816,14 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     for(const n of pending)local(n)
   }
   try{
-    worker=new Worker(new URL('./chunks.js',import.meta.url),{type:'module'})
+    worker=new Worker(new URL('./chunks.js',import.meta.url),{type:'module',name:circuit})
     worker.onerror=worker.onmessageerror=fallback
     worker.onmessage=({data})=>receive(data.n,data.attributes)
   }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
   function update(s,far,sideView=false,gridRed=0,gridGreen=0){
-    const base=Math.min(34,Math.floor(wrap(s)/200)),key=base*10+far
+    const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),key=base*10+far
     const distance=far===3?395:736
     mat.uniforms.haze.value=1.62/(distance*distance)
     mat.uniforms.gridLights.value=gridRed
@@ -747,7 +831,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     // Looking across the straight from the garage exposes track behind the car too.
     const behind=sideView?155:18
     for(const [n,obj] of chunks){
-      const delta=wrap(n*200-s+3502)-3502, offsets=obj.userData.offsets
+      const delta=wrap(n*200-s+length/2)-length/2, offsets=obj.userData.offsets
       const start=Math.max(0,Math.floor((-delta-behind)/2)),end=Math.min(offsets.length-1,Math.ceil((distance-delta)/2))
       obj.visible=end>start
       if(obj.visible){obj.geometry.setDrawRange(offsets[start],offsets[end]-offsets[start]);obj.renderOrder=Math.round(delta)}
@@ -755,7 +839,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     if(key===last)return
     last=key;wanted=new Set()
     for(let i=-1;i<=far;i++){
-      const n=(base+i+35)%35;wanted.add(n)
+      const n=(base+i+chunkCount)%chunkCount;wanted.add(n)
       if(!chunks.has(n)&&!pending.has(n)){pending.add(n);if(worker)worker.postMessage(n);else local(n)}
     }
     for(const [n,obj] of chunks)if(!wanted.has(n)){
@@ -779,6 +863,36 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     const bu=beams.material.uniforms
     bu.uLamp.value=lampLevel;bu.uRain.value=env.rain;bu.uCloud.value=env.cloud;bu.uWet.value=env.wet
     beams.visible=lampLevel>.015
+  }
+  // Reflect only the trackside geometry about the road tangent. Reproject the
+  // cached frame between updates so the reflection stays attached in corners.
+  const mirror=new T.PerspectiveCamera(),mirrorVP=new T.Matrix4(),normal=new T.Vector3(),look=new T.Vector3()
+  const clear=new T.Color(),u=mat.uniforms
+  Object.assign(u,{roadMirror:{value:null},mirrorVP:{value:mirrorVP},mirrorPass:{value:0},mirrorMix:{value:0}})
+  let target,frames=0
+  update.reflect=(renderer,camera,s,quality)=>{
+    u.mirrorMix.value=0
+    if(quality==='low'||u.wet.value<.07)return
+    const width=quality==='high'?640:384
+    if(!target||target.width!==width){
+      target?.dispose();target=new T.WebGLRenderTarget(width,Math.round(width*.58));frames=0
+    }
+    u.mirrorMix.value=1
+    if(frames++%(quality==='high'?2:3))return
+    const origin=at(s),forward=at(s+3).sub(at(s-3))
+    normal.crossVectors(at(s,1).sub(origin),forward).normalize()
+    mirror.copy(camera,false);mirror.layers.set(1)
+    mirror.position.sub(origin).reflect(normal).add(origin)
+    mirror.up.set(0,1,0).applyQuaternion(camera.quaternion).reflect(normal)
+    mirror.lookAt(camera.getWorldDirection(look).reflect(normal).add(mirror.position))
+    mirror.updateMatrixWorld();mirrorVP.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
+    const alpha=renderer.getClearAlpha(),shadows=renderer.shadowMap.needsUpdate
+    renderer.getClearColor(clear);renderer.setClearColor(0,0);renderer.shadowMap.needsUpdate=false
+    u.roadMirror.value=null;u.mirrorPass.value=1;renderer.setRenderTarget(target)
+    try{renderer.render(scene,mirror)}finally{
+      renderer.setRenderTarget(null);renderer.setClearColor(clear,alpha);renderer.shadowMap.needsUpdate=shadows
+      u.mirrorPass.value=0;u.roadMirror.value=target.texture
+    }
   }
   update.sky=sky
   update(pitStart,3)
