@@ -33,7 +33,7 @@ function init(){
     return {gain,band}
   }
   // Small combustion fluctuations break up otherwise perfect tones.
-  const cycle=noiseBand('lowpass',93,.65,48)
+  const cycle=noiseBand('lowpass',73,.65,31)
   function voice(multiple,harmonics,pan,detune){
     const osc=ctx.createOscillator(),a=new Float32Array(40),b=new Float32Array(40)
     for(const [key,amplitude] of Object.entries(harmonics)){
@@ -49,8 +49,8 @@ function init(){
   }
   tones=[
     voice(1,{1:.201,2:.145,3:.037,4:.067,5:.093,6:.035,7:.028,8:.065,9:.024,10:.027,11:.021,12:.016,14:.009,17:.012},-.13,0),
-    voice(.5,{1:.072,2:.04,3:.027,4:.063,5:.025,6:.031,7:.021,8:.034,9:.015,10:.018,12:.042,14:.023,16:.024,19:.021},.19,5),
-    voice(1/3,{2:.04,4:.019,5:.017,10:.028,11:.015,16:.045,17:.065,20:.024,23:.021,25:.033,29:.026,31:.017,38:.013},.1,-2)
+    voice(.5,{1:.109,2:.04,3:.048,4:.063,5:.025,6:.031,7:.021,8:.034,9:.015,10:.018,12:.042,14:.023,16:.024,19:.021},.19,2),
+    voice(1/3,{2:.053,4:.023,5:.017,10:.028,11:.015,16:.028,17:.029,20:.02,23:.016,25:.02,29:.016,31:.011,38:.008},.1,-2)
   ]
   function hiss(freq,q=1){
     const {gain,band}=noiseBand('bandpass',freq,q)
@@ -76,20 +76,24 @@ export function motor(car,env){
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
   if(!playing){playing=true;master.gain.cancelScheduledValues(t);set(master.gain,.78,.021)}
   if(previousGear!==undefined&&previousGear!==car.gear){
-    shift.pitch.setValueAtTime(previousGear>car.gear?320:165,t)
-    shift.level.cancelScheduledValues(t);shift.level.setValueAtTime(.96,t);set(shift.level,0,.034)
-    load.gain.cancelScheduledValues(t);load.gain.setValueAtTime(.18,t)
+    const down=previousGear>car.gear
+    set(shift.pitch,down?285:157,.009)
+    // Soften the cut and let the short shift transient finish even on slow frames.
+    shift.level.cancelScheduledValues(t)
+    set(shift.level,down?.46:.54,.003)
+    shift.level.setTargetAtTime(0,t+.013,.027)
   }
   previousGear=car.gear
-  for(const {osc,multiple} of tones)set(osc.frequency,rate*multiple,.011)
+  for(const {osc,multiple} of tones)set(osc.frequency,rate*multiple,car.shift>0?.029:.018)
   set(tones[1].gain,.83+.25*(1-pedal))
   set(tones[2].gain,.23+pedal*.76+Number(car.gear<0)*.36)
-  set(filter.frequency,970+rate*5+pedal*3450)
-  set(load.gain,(.48+pedal*.5)*(car.shift>.041?.32:1),car.shift>.041?.006:.022)
-  set(intake.pitch,rate*5.45);set(intake.level,.077+.165*pedal)
+  const cut=car.shift>.041
+  set(filter.frequency,870+rate*4.8+pedal*(cut?950:2600),.038)
+  set(load.gain,(.43+pedal*.5)*(cut?.43:1),cut?.009:.034)
+  set(intake.pitch,rate*5.45);set(intake.level,.061+.13*pedal)
   set(wind.pitch,1050+v*16);set(wind.level,.009+v*v*.000023+(car.drs?.025:0),.071)
   set(road.pitch,car.kerb?74+v*1.4:112+v*.3)
-  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?1.27:0)+car.impact*4,.017)
+  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?.81:0)+car.impact*2.6,.028)
   set(scrub.pitch,513+v*6.3);set(scrub.level,car.skid*.6+car.brake*.17)
-  set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.33+.26*car.brake))
+  set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.23+.16*car.brake),.042)
 }

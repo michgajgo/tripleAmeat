@@ -1,26 +1,25 @@
-import {cityRoute,spaRoute,monaco,circuit,courseName} from './circuit.js'
-import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Smartphone} from 'lucide'
+import {cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
+import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
 import {createMultiplayer,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
 const $=s=>document.querySelector(s)
-const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus,Smartphone}
+const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
 const icons=()=>createIcons({attrs:{'aria-hidden':'true'},icons:iconSet})
 icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',control:'buttons',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:7}
-const CAMERAS=['cockpit','tcam','hood','chase'],CONTROLS=['buttons','wheel','tilt'],QUALITIES=['auto','high','low']
-let best=0,game,loading=true,timer,servicing=false,joinDraft='',tiltError=false,tiltTimer=0
+const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:8}
+const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','low']
+let best=0,game,loading=true,timer,servicing=false,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
   for(const key of ['precision','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
-  if(CONTROLS.includes(prefs.control))options.control=prefs.control
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
   if(prefs.version!==options.version)save()
   best=Number(localStorage.getItem(`${circuit}-best`))
@@ -30,6 +29,7 @@ const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 race.setAttribute('aria-label',courseName+' 타임 트라이얼')
 race.querySelector('h1').textContent='TRIPLE A '+courseName
 if(monaco)$('.circuit').innerHTML='<span class="flag" style="background:linear-gradient(#e92342 50%,white 50%)" aria-label="모나코"></span>Monte Carlo'
+if(yas)document.querySelector('.circuit').textContent='Yas Marina'
 function switchCourse(id){
   const url=new URL(location.href);url.searchParams.set('circuit',id);location.replace(url)
 }
@@ -39,7 +39,7 @@ function outline(points){
 }
 function maps(){
   const role=multi.getState().role
-  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute]].map(([id,title,km,route])=>{
+  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute]].map(([id,title,km,route])=>{
     let record=0;try{record=Number(localStorage.getItem(id+'-best'))}catch{}
     return `<button data-map="${id}" aria-pressed="${id===circuit}" ${role||id===circuit?'disabled':''}>${outline(route)}<b>${title}</b><span>${km} km</span><small>${record?format(record):'기록 없음'}</small></button>`
   }).join('')}</div><p class="mapnote">${role==='guest'?'방장이 정한 코스에서 달려요.':role?'방을 닫고 코스를 선택한 뒤 새 방을 만들어 주세요.':'다른 맵을 누르면 현재 랩이 끝나고 새 코스의 출발선에서 시작해요.'}</p>`,'maps')
@@ -80,57 +80,6 @@ function syncTyreUI(t){
   fitted.title=`${t.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${t.name} 타이어, 눌러서 바꾸기`)
 }
 
-function applyControl(){
-  race.dataset.control=options.control
-  closeTyreMenu()
-  if(options.control==='tilt'){
-    let state=null
-    try{state=game?.prepareTilt?.()}catch{state=null}
-    tiltError=!state||state.state==='unsupported'
-  }else tiltError=false
-  syncTiltMonitor()
-  return Promise.resolve(!tiltError)
-}
-function syncTiltMonitor(){
-  clearInterval(tiltTimer);tiltTimer=0
-  updateTiltWidgets()
-  if(options.control==='tilt')tiltTimer=setInterval(updateTiltWidgets,120)
-}
-function updateTiltWidgets(){
-  const st=game?.tiltState?.()||{state:options.control==='tilt'?'idle':'off',supported:true,active:false,ready:false,output:0,angle:0}
-  const prompt=$('#tiltPrompt')
-  if(prompt){
-    const needs=['permission','denied','unsupported','unavailable'].includes(st.state)
-    prompt.hidden=!(options.control==='tilt'&&!race.hidden&&needs)
-    if(!prompt.hidden){
-      const label=st.state==='permission'?'기울기 센서 허용':st.state==='denied'?'기울기 권한 다시 허용':st.state==='unsupported'?'센서 미지원 · 버튼식으로 전환':'기울기 센서 다시 찾기'
-      const span=prompt.querySelector('span');if(span&&span.textContent!==label)span.textContent=label
-    }
-  }
-  const box=$('#tiltBox');if(!box||box.hidden)return
-  const warn=$('#tiltWarn'),allow=$('#tiltAllow'),stateEl=$('#tiltState'),angleEl=$('#tiltAngle')
-  let msg='',tone=''
-  if(st.state==='unsupported'){msg='이 기기나 브라우저는 기울기 센서를 지원하지 않아요. 다른 조이스틱을 골라 주세요.';tone='bad'}
-  else if(st.state==='permission'){msg='기울기 센서를 쓰려면 권한을 허용해야 해요. 아래 센서 허용 버튼을 눌러 주세요.';tone='warn'}
-  else if(st.state==='denied'){msg='기울기 권한이 거부됐어요. 브라우저 설정에서 허용한 뒤 다시 눌러 주세요.';tone='bad'}
-  else if(st.state==='unavailable'){msg='기울기 센서 신호가 없어요. 기기를 살짝 움직여 보거나 실제 휴대폰·태블릿에서 열어 주세요.';tone='warn'}
-  else if(st.state==='waiting'||st.state==='idle'){msg='기울기 센서를 준비하는 중이에요. 기기를 살짝 움직여 주세요.';tone='info'}
-  if(warn){warn.hidden=!msg;if(warn.textContent!==msg)warn.textContent=msg;if(warn.dataset.tone!==tone)warn.dataset.tone=tone}
-  if(allow){
-    const show=['permission','denied','unavailable'].includes(st.state)
-    if(allow.hidden===show)allow.hidden=!show
-    const label=st.state==='permission'?'센서 허용':st.state==='denied'?'권한 다시 허용':'센서 다시 찾기'
-    if(allow.textContent!==label)allow.textContent=label
-  }
-  if(stateEl){const label=st.ready&&st.state==='active'?'기울기 조종 준비됨':st.state==='active'?'중앙 자세를 잡는 중…':'기울기 센서';if(stateEl.textContent!==label)stateEl.textContent=label}
-  if(angleEl){
-    const deg=st.ready?st.angle:0
-    const label=!st.ready?'—':Math.abs(deg)<.5?'중앙':`${deg>0?'오른쪽':'왼쪽'} ${Math.abs(deg).toFixed(1)}°`
-    if(angleEl.textContent!==label)angleEl.textContent=label
-  }
-  box.style.setProperty('--tilt-shift',`${(clamp(st.output||0,-1,1)*46).toFixed(1)}%`)
-  box.classList.toggle('is-ready',!!st.ready)
-}
 const pad=(n,k=2)=>String(n).padStart(k,'0')
 function format(time){
   const ms=Math.round(time*1000)
@@ -303,7 +252,7 @@ function paintMulti(state=multi.getState()){
   wireMulti(state)
 }
 function beginRaceFresh(env){
-  if(multi.role==='guest'&&['spa','monaco'].includes(env?.circuit)&&env.circuit!==circuit){
+  if(multi.role==='guest'&&['spa','monaco','yas'].includes(env?.circuit)&&env.circuit!==circuit){
     try{sessionStorage.setItem('rejoin',multi.getState().code)}catch{}
     switchCourse(env.circuit);return
   }
@@ -329,10 +278,10 @@ function help(){
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
    <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 인터미디어트와 웨트는 마른 노면에서 더 느려요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 오른쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
-   <p>타이어를 교체하려면 마지막 시케인에서 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
-   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. 4번과 19번 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
+   <p>타이어를 교체하려면 마지막 코너를 지나 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
+   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${yas?'5번과 7번':monaco?'19번':'4번과 19번'} 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
-   <p>터치 화면은 설정에서 조종 방식을 버튼식, 핸들, 기울기 중에서 고를 수 있어요. 핸들은 오른쪽에 크게 표시되고 왼쪽 페달로 가속·제동해요. 핸들은 가운데에서 조금 움직여도 부드럽게 반응하고, 끝까지 밀면 최대한 꺾여요. 설정의 컨트롤러 민감도는 버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요. 기울기는 처음 잠깐의 중앙 자세를 기준으로 태블릿의 좌우 기울기에 맞춰 방향을 잡아요. 아이폰·아이패드는 설정이나 주행 화면의 센서 허용 버튼을 한 번 눌러 권한을 허용해 주세요. 자세가 바뀌면 중앙 보정을 다시 누르세요.</p>
+   <p>왼쪽 화살표로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
        <p>비가 오면 노면이 젖어 하늘과 조명이 반사되고 물보라와 파문이 생겨요. 밤이나 비가 오면 서킷의 조명등과 차량 뒤의 빨간 불빛이 켜지고, 뒤 불빛은 밝은 번짐과 함께 크게 보여요. 차량 앞쪽에는 전조등이 없어요. 급하게 브레이크를 밟으면 바퀴에서 연기가 나요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
@@ -347,18 +296,12 @@ function settings(){
     <button id="pickMap" class="prefRow prefGroup">맵 선택 <strong>${courseName}　›</strong></button>
     <section class="prefGroup">
       <h3>조작</h3>
-      <div class="prefRow prefSelect"><label for="control">조이스틱</label><select id="control"><option value="buttons">버튼식</option><option value="wheel">핸들</option><option value="tilt">기울기</option></select></div>
-      <div class="tiltBox" id="tiltBox" ${options.control==='tilt'?'':'hidden'}>
-        <div class="tiltTop"><span class="tiltMeter" aria-hidden="true"><i></i></span><div class="tiltRead"><b id="tiltState">기울기 센서</b><small id="tiltAngle">—</small></div></div>
-        <p id="tiltWarn" class="warn" role="status" hidden></p>
-        <div class="tiltActions"><button type="button" class="tiltBtn primary" id="tiltAllow" hidden>센서 허용</button><button type="button" class="tiltBtn" id="tiltZero">현재 자세를 중앙으로</button></div>
-      </div>
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
         <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
       </div>
-      <p class="hint" id="sensHint">버튼, 핸들, 기울기, 게임패드 조향에 함께 적용돼요.</p>
+      <p class="hint" id="sensHint">버튼과 게임패드 조향에 함께 적용돼요.</p>
       ${flip('precision','미세 조향',options.precision)}
       ${flip('line','바닥 안내 화살표',options.line)}
       ${flip('haptic','햅틱 진동',options.haptic)}
@@ -384,15 +327,11 @@ function settings(){
     </section>
   </div>`,'settings')
   $('#pickMap').onclick=maps
-  for(const [key,id] of [['quality','#quality'],['camera','#perspective'],['control','#control']]){
+  for(const [key,id] of [['quality','#quality'],['camera','#perspective']]){
     const el=$(id);el.value=options[key]
     el.onchange=e=>{
       options[key]=e.target.value;save()
       if(key==='quality')game?.refreshOptions?.()
-      if(key==='control'){
-        const box=$('#tiltBox');if(box)box.hidden=options.control!=='tilt'
-        applyControl();updateTiltWidgets()
-      }
     }
   }
   for(const row of panel.querySelectorAll('.prefSelect')){
@@ -421,15 +360,9 @@ function settings(){
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
     }
   }
-  const tiltAllow=$('#tiltAllow');if(tiltAllow)tiltAllow.onclick=async()=>{try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
-  const tiltZero=$('#tiltZero');if(tiltZero)tiltZero.onclick=()=>{game?.recenterTilt?.();updateTiltWidgets()}
-  updateTiltWidgets()
   $('#openMulti').onclick=openMulti
 }
 $('#help').onclick=help;$('#settings').onclick=settings
-const tiltPrompt=$('#tiltPrompt');if(tiltPrompt)tiltPrompt.onclick=async()=>{
-  if(game?.tiltState().state==='unsupported'){options.control='buttons';save();applyControl();return}
-  try{await game?.enableTilt?.()}catch{}updateTiltWidgets()}
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
 function pause(){
   if(loading||race.hidden)return
@@ -437,7 +370,7 @@ function pause(){
   game.stop()
   show('일시 정지',`<div class="paddock">
     <button id="prefs"><i data-lucide="settings"></i>설정</button>
-    <button id="pickMap">${outline(monaco?cityRoute:spaRoute)}<span>맵 선택<small>${courseName}</small></span></button>
+    <button id="pickMap">${outline(route)}<span>맵 선택<small>${courseName}</small></span></button>
     <section><i data-lucide="trophy"></i><b>랭킹보드</b><small>준비 중</small><div>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div></section>
   </div><div class="pitActions"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="guide">조작법</button></div>`,'pause')
   $('#pickMap').onclick=maps
@@ -494,7 +427,6 @@ async function prepare(){
   try{
     const {createGame}=await import('./game.js')
     game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
-    applyControl()
     const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
     start();loading=false;$('#loading').hidden=true
     try{
@@ -505,13 +437,14 @@ async function prepare(){
     }catch{}
   }catch(error){
     console.error(error)
-    $('#otherMap').hidden=false;$('#otherMap').textContent=monaco?'스파로 돌아가기':'모나코 열기'
-    $('#otherMap').onclick=()=>switchCourse(monaco?'spa':'monaco')
+    $('#otherMap').hidden=false;$('#otherMap').textContent=(monaco||yas)?'스파로 돌아가기':'모나코 열기'
+    $('#otherMap').onclick=()=>switchCourse((monaco||yas)?'spa':'monaco')
     $('#prepare').textContent=/WebGL/i.test(error.message)?'3D 그래픽을 지원하는 브라우저에서 열어 주세요.':'서킷을 열 수 없어요. 연결을 확인하고 다시 시도해 주세요.'
     $('#retry').hidden=false
   }
 }
-$('#retry').onclick=prepare
+// A failed dynamic module import may be cached for the lifetime of the page.
+$('#retry').onclick=()=>location.reload()
 prepare()
 function start(tyre){
   closeTyreMenu()
@@ -523,7 +456,6 @@ function start(tyre){
   if(fresh&&multi.connected&&multi.role==='host'){env={...game.conditionsState(),circuit};multi.startRace(env)}
   game.start(fresh,tyre,env);servicing=false
   if(fresh)syncTyreUI(tyres[1])
-  updateTiltWidgets()
   $('#compoundList').replaceChildren()
 }
 document.addEventListener('keydown',e=>{
