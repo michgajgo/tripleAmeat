@@ -1,7 +1,7 @@
 @import '@fontsource/barlow-condensed/latin-800.css';
 @import '@fontsource/orbitron/latin-900.css';
 @import './driving.css';
-@font-face{font-family:Pretendard;src:url(PretendardVariable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:Pretendard;src:url(pretendard/dist/web/variable/woff2/PretendardVariable.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{font-family:Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',system-ui,sans-serif;color:#fff;background:#07090e;--red:#ff2337;color-scheme:dark;word-break:keep-all}
 *{box-sizing:border-box}html,body{touch-action:pan-y;overscroll-behavior:none;height:100%;-webkit-text-size-adjust:100%}body,h1,p,h2{margin:0}body{overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #race,#race *,#loading{touch-action:none}button svg,button span{pointer-events:none}#race button:active{transform:none}#race #drs:active{transform:var(--drs-offset)}dialog .prefs select{font-size:16px}
