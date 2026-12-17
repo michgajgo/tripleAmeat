@@ -1,0 +1,51 @@
+name: Remove leaderboard record
+
+on:
+  workflow_dispatch:
+    inputs:
+      record:
+        description: Record code copied from the game (course:record-id)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leaderboard-moderation
+  cancel-in-progress: false
+
+jobs:
+  remove:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Add the record to the removal list
+        env:
+          RECORD_CODE: ${{ inputs.record }}
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync, writeFileSync} from 'node:fs'
+          const code = process.env.RECORD_CODE.trim()
+          if (!/^(spa|monaco|yas|suzuka):[a-f0-9]{24}$/.test(code)) {
+            throw new Error('Paste the record code copied from the leaderboard.')
+          }
+          const file = 'public/rank-removals.json'
+          const removals = JSON.parse(readFileSync(file, 'utf8'))
+          if (!removals.includes(code)) {
+            removals.push(code)
+            writeFileSync(file, JSON.stringify(removals.sort(), null, 2) + '\n')
+          }
+          JS
+          if git diff --quiet -- public/rank-removals.json; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/rank-removals.json
+          git commit -m "Remove a leaderboard record"
+          git pull --rebase origin main
+          git push origin HEAD:main

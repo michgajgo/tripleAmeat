@@ -57,3 +57,31 @@ test('A later visitor can see a published guest lap, even if the sender left',as
   assert.equal(results[0].name,'Mira')
   assert.equal(results[0].ms,91234)
 })
+
+test('A removed record stays out of the table when the broker delivers it again',{timeout:3000},async()=>{
+  const id='f'.repeat(24)
+  const rows=[
+    {id,name:'Removed',course:'spa',ms:81000},
+    {id:'e'.repeat(24),name:'Visible',course:'spa',ms:82000}
+  ]
+  const load=async()=>({default:{connect(){
+    const client=new EventEmitter()
+    client.subscribe=(filter,options,done)=>{
+      done(null,[{qos:1}])
+      for(const row of rows)client.emit('message','triplea/guest-laps/v1/spa/'+row.id,Buffer.from(JSON.stringify(row)))
+    }
+    client.end=()=>client.removeAllListeners()
+    queueMicrotask(()=>client.emit('connect'))
+    return client
+  }}})
+  let resolve
+  const visible=new Promise(done=>{resolve=done})
+  const board=openTable('spa',records=>{
+    if(records.length)resolve(records)
+  },()=>{},load,async()=>['spa:'+id,'monaco:'+'e'.repeat(24)])
+  try{
+    assert.deepEqual(await visible,[rows[1]])
+  }finally{
+    board.close()
+  }
+})

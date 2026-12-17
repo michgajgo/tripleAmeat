@@ -5,14 +5,15 @@ import {driverName} from './multiplayer.js'
 const lengths={spa:7004,monaco:3337,yas:5281,suzuka:5807}
 export const rankLimit=15
 const validKey=id=>typeof id==='string'&&/^[0-9a-f]{24}$/.test(id)
+export const rankRemovalWorkflow='https://github.com/michgajgo/tripleAmeat/actions/workflows/remove-ranking.yml'
 export function validLap(course,ms){
   return Object.hasOwn(lengths,course)&&Number.isSafeInteger(ms)&&ms>=lengths[course]*1000/110&&ms<=3600000
 }
 
-export function createTable(course,selfId){
+export function createTable(course,selfId,removed=new Set()){
   const records=new Map()
   function accept(row){
-    if(!row||!validKey(row.id)||row.course!==course||!validLap(course,row.ms))return false
+    if(!row||!validKey(row.id)||removed.has(row.id)||row.course!==course||!validLap(course,row.ms))return false
     const name=driverName(row.name)
     if(!name)return false
     const prior=records.get(row.id)
@@ -45,12 +46,33 @@ function guestKey(){
   return key
 }
 
-export function openTable(course,update,connection,load=()=>import('mqtt')){
+async function loadRemovals(){
+  if(!import.meta.env?.PROD)return []
+  // Read updated moderation decisions independently of the Pages build.
+  const key='triple-rank-removals'
+  try{
+    const response=await fetch('https://raw.githubusercontent.com/michgajgo/tripleAmeat/main/public/rank-removals.json',{
+      cache:'no-store',signal:AbortSignal.timeout(3500)
+    })
+    if(!response.ok)throw Error('Unable to load moderated records')
+    const codes=await response.json()
+    if(!Array.isArray(codes))throw Error('Invalid removal list')
+    try{localStorage.setItem(key,JSON.stringify(codes))}catch{}
+    return codes
+  }catch{
+    try{
+      const cached=JSON.parse(localStorage.getItem(key)||'[]')
+      if(Array.isArray(cached))return cached
+    }catch{}
+    return []
+  }
+}
+
+export function openTable(course,update,connection,load=()=>import('mqtt'),removals=loadRemovals){
   const root='triplea/guest-laps/v1/'+course+'/'
-  const id=guestKey(),table=createTable(course,id),key='triple-board-'+course
+  const id=guestKey(),removed=new Set(),table=createTable(course,id,removed),key='triple-board-'+course
   let closed=false,flush
   const active=new Set(),clients=[]
-  try{for(const r of JSON.parse(localStorage.getItem(key)||'[]'))table.accept(r)}catch{}
   function render(){
     if(closed)return
     const rows=table.sorted(),own=table.get(id)
@@ -58,8 +80,17 @@ export function openTable(course,update,connection,load=()=>import('mqtt')){
     const cache=own&&!rows.includes(own)?[...rows,own]:rows
     try{localStorage.setItem(key,JSON.stringify(cache))}catch{}
   }
-  render()
-  load().then(({default:mqtt})=>{
+  const ready=Promise.resolve().then(removals).catch(()=>[]).then(codes=>{
+    if(closed)return
+    for(const code of codes){
+      if(typeof code!=='string')continue
+      const [track,record]=code.split(':')
+      if(track===course&&validKey(record))removed.add(record)
+    }
+    try{for(const r of JSON.parse(localStorage.getItem(key)||'[]'))table.accept(r)}catch{}
+    render()
+  })
+  Promise.all([ready,load()]).then(([, {default:mqtt}])=>{
     if(closed)return
     for(const url of brokers){
       let client
@@ -88,6 +119,7 @@ export function openTable(course,update,connection,load=()=>import('mqtt')){
       if(closed)throw Error('랭킹보드를 다시 열어 주세요.')
       const row={id,name:driverName(name),ms,course}
       if(!row.name||!validLap(course,ms))throw Error('유효한 게스트 ID와 완주 기록이 필요해요.')
+      if(removed.has(id))throw Error('이 코스의 기록은 운영자에 의해 삭제됐어요.')
       if(table.get(id)?.ms<=ms)throw Error('이미 같거나 더 빠른 기록을 올렸어요.')
       if(!active.size)throw Error('랭킹 서버 연결을 기다려 주세요.')
       const requests=[...active].map(client=>new Promise((resolve,reject)=>{

@@ -153,6 +153,16 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #rankId{text-align:left;letter-spacing:0;font-family:Pretendard,sans-serif;font-weight:600;padding:0 12px}
 #rankId:disabled{opacity:.7}
 #postResult{color:#b2c1d3;line-height:1.35;font-size:12px;margin-top:8px}
+.rankModeration{margin-top:12px;padding-top:10px;border-top:1px solid #ffffff26;color:#b2c1d3;font-size:13px}
+.rankModeration summary{cursor:pointer}
+.rankModeration select,.rankRemovalCode input{min-width:0;padding:7px;color:#fff;background:#1b2635;border:1px solid #ffffff29;border-radius:6px;font:inherit}
+.rankModeration select{width:100%;margin-top:8px;font-size:16px}
+.rankRemovalCode{display:flex;gap:6px;margin-top:6px}
+.rankRemovalCode input{width:100%;font-family:monospace;font-size:16px}
+.rankRemovalCode button{flex:none;padding:5px 7px;border:1px solid #ffffff29;border-radius:6px}
+.rankRemovalCode button:disabled{opacity:.5}
+.rankModeration p{margin:6px 0;line-height:1.5}
+.rankModeration a{color:#6ee6db}
 @media(max-height:570px),(max-width:690px){
   .paddock{gap:10px}
   .pauseControls{grid-template-rows:auto 46px 46px 46px;gap:7px;height:auto;position:sticky;top:0}

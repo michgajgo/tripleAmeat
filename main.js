@@ -1,4 +1,4 @@
-import {openTable,rankLimit,validLap} from './leaderboard.js'
+import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js'
 import {suzuka,suzukaRoute,cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
@@ -481,6 +481,28 @@ function rankings(){
   const ms=Math.round(bestOn(course)*1000),eligible=validLap(course,ms)
   const form=$('#publishTime'),button=form.querySelector('button'),input=$('#rankId')
   const list=$('#rankList'),state=$('#rankStatus'),result=$('#postResult')
+  const target=$('#rankRemovalTarget'),code=$('#rankRemovalCode'),copy=$('#rankRemovalCopy')
+  const copyStatus=$('#rankRemovalStatus')
+  function updateRemovalCode(){
+    code.value=target.value?`${course}:${target.value}`:''
+    copy.disabled=!code.value
+    copyStatus.textContent=''
+  }
+  target.onchange=updateRemovalCode
+  copy.onclick=async()=>{
+    const value=code.value
+    try{
+      await navigator.clipboard.writeText(value)
+      if(code.value===value)copyStatus.textContent='기록 코드를 복사했어요.'
+    }catch{
+      if(code.value!==value)return
+      code.focus()
+      code.select()
+      copyStatus.textContent='선택된 코드를 직접 복사해 주세요.'
+    }
+  }
+  target.replaceChildren(new Option('삭제할 기록 선택',''))
+  updateRemovalCode()
   let online=false,posted=false,sending=false
   input.value=''
   try{input.value=driverName(localStorage.getItem('triple-board-name'))}catch{}
@@ -512,6 +534,12 @@ function rankings(){
       const label=r?escapeHtml(r.name)+(mine?' · 나':''):'—'
       return `<li class="${mine?'mine':r?'':'vacant'}"><b>${i+1}</b><span>${label}</span><strong>${r?format(r.ms/1000):'--:--.---'}</strong></li>`
     }).join('')
+    const chosen=target.value
+    target.replaceChildren(new Option('삭제할 기록 선택',''),...rows.map((row,i)=>
+      new Option(`${i+1}위 · ${row.name} · ${format(row.ms/1000)}`,row.id)
+    ))
+    if(rows.some(row=>row.id===chosen))target.value=chosen
+    else updateRemovalCode()
     if(posted){
       input.value=own.name
       result.textContent=rows.includes(own)?'등록한 기록입니다. 기록을 단축하면 다시 올릴 수 있어요.':`등록한 기록은 현재 ${rankLimit}위 밖입니다.`
@@ -562,6 +590,17 @@ function pause(){
         <button type="submit" class="primaryBtn" disabled>기록 올리기</button>
       </form>
       <div id="postResult" role="status"></div>
+      <details class="rankModeration">
+        <summary>운영자 기록 관리</summary>
+        <select id="rankRemovalTarget" aria-label="삭제할 기록"></select>
+        <div class="rankRemovalCode">
+          <input id="rankRemovalCode" aria-label="기록 코드" readonly>
+          <button type="button" id="rankRemovalCopy" disabled>코드 복사</button>
+        </div>
+        <div id="rankRemovalStatus" role="status"></div>
+        <p>기록을 선택하고 코드를 복사하세요. GitHub에서 저장소 쓰기 권한이 있는 계정으로 로그인한 뒤 Run workflow의 Record 칸에 붙여 넣으세요.</p>
+        <a href="${rankRemovalWorkflow}" target="_blank" rel="noopener">GitHub에서 삭제 승인하기</a>
+      </details>
     </section>
   </div>`,'pause')
   $('#pickMap').onclick=maps
