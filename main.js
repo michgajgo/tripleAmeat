@@ -1,9 +1,12 @@
-import {cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
+import {suzuka,suzukaRoute,cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
-import {createMultiplayer,normalizeCode,CODE_LENGTH} from './multiplayer.js'
+import {createMultiplayer,driverName,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
+if(import.meta.env.PROD&&'serviceWorker' in navigator){
+  navigator.serviceWorker.register('./asset-cache.js',{scope:'./'}).catch(()=>{})
+}
 const $=s=>document.querySelector(s)
 const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
 const icons=()=>createIcons({attrs:{'aria-hidden':'true'},icons:iconSet})
@@ -11,15 +14,17 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:8}
-const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','low']
+const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:8}
+const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,servicing=false,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['precision','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
+  for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
+  if(['fixed','floating'].includes(prefs.stick))options.stick=prefs.stick
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
   if(prefs.version!==options.version)save()
   best=Number(localStorage.getItem(`${circuit}-best`))
@@ -29,6 +34,7 @@ const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 race.setAttribute('aria-label',courseName+' 타임 트라이얼')
 race.querySelector('h1').textContent='TRIPLE A '+courseName
 if(monaco)$('.circuit').innerHTML='<span class="flag" style="background:linear-gradient(#e92342 50%,white 50%)" aria-label="모나코"></span>Monte Carlo'
+if(suzuka)document.querySelector('.circuit').textContent='Suzuka'
 if(yas)document.querySelector('.circuit').textContent='Yas Marina'
 function switchCourse(id){
   const url=new URL(location.href);url.searchParams.set('circuit',id);location.replace(url)
@@ -39,7 +45,7 @@ function outline(points){
 }
 function maps(){
   const role=multi.getState().role
-  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute]].map(([id,title,km,route])=>{
+  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute],['suzuka','스즈카','5.807',suzukaRoute]].map(([id,title,km,route])=>{
     let record=0;try{record=Number(localStorage.getItem(id+'-best'))}catch{}
     return `<button data-map="${id}" aria-pressed="${id===circuit}" ${role||id===circuit?'disabled':''}>${outline(route)}<b>${title}</b><span>${km} km</span><small>${record?format(record):'기록 없음'}</small></button>`
   }).join('')}</div><p class="mapnote">${role==='guest'?'방장이 정한 코스에서 달려요.':role?'방을 닫고 코스를 선택한 뒤 새 방을 만들어 주세요.':'다른 맵을 누르면 현재 랩이 끝나고 새 코스의 출발선에서 시작해요.'}</p>`,'maps')
@@ -134,20 +140,55 @@ panel.oncancel=e=>{e.preventDefault();back()}
 panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)back()}
 
 /* Multiplayer ---------------------------------------------------------- */
+let raceMode='attack'
+const board=$('#standings')
+let nickname=''
+try{nickname=driverName(localStorage.getItem('triple-driver'))}catch{}
 const multi=createMultiplayer({
+  name:nickname,
   circuit,
   onCourse:joinCourse,
   onChange(state){
     if(game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId)
-    if(panel.open&&panel.dataset.kind==='multi')paintMulti(state)
+    if(panel.open&&panel.dataset.kind==='multi'){
+      const field=$('#driverName')
+      const draft=field&&document.activeElement===field?field.value:null
+      paintMulti(state)
+      const next=$('#driverName')
+      if(next&&draft!==null){next.value=draft;next.focus()}
+    }
     else{
       const summary=$('#multiSummary');if(summary)summary.textContent=multiSummary(state)
     }
   },
   onStart:env=>beginRaceFresh(env),
   onEnv:env=>{game?.syncConditions?.(env)},
-  onState:(id,state)=>{game?.peerState?.(id,state)},
+  onState:(id,state,stamp)=>{game?.peerState?.(id,state,stamp)},
+  onHandoff(){game?.stop();board.hidden=true;paintMulti()},
+  onBoard(rows,env,ping,loss){
+    game?.ranks(rows)
+    const state=multi.getState()
+    const seconds=ms=>(Number(ms)/1000).toFixed(3)
+    const own=rows.find(r=>r?.id===state.selfId)
+    const lines=[(rows[0]?.finish?'🏁 ': '')+(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(ping===null?'':' · '+ping+' ms · '+loss+'% 손실')]
+    for(const [i,row] of rows.entries()){
+      const p=state.players.find(p=>p.id===row?.id)
+      if(!p)continue
+      const gap=row.finish?(i?'+'+seconds(row.gap)+'s':seconds(row.finish)+'s'):i?(row.interval!=null?'+'+seconds(row.interval)+'s':'+'+Number(row.gap)+'m'):''
+      lines.push('P'+(i+1)+' '+(row===own?'나':p.name)+'  L'+Number(row.lap)+'  '+gap)
+    }
+    if(Array.isArray(own?.splits))own.splits.slice(0,3).forEach((ms,i)=>lines.push('S'+(i+1)+'  '+seconds(ms)))
+    if(own?.best)lines.push('BEST '+seconds(own.best))
+    const complete=!!own?.finish&&rows.every(row=>row?.finish)
+    board.classList.toggle('podium',complete)
+    if(complete){
+      lines.unshift('최종 결과')
+      rows.slice(0,3).forEach((_,i)=>lines[i+2]=['🥇','🥈','🥉'][i]+' '+lines[i+2])
+    }
+    board.textContent=lines.join('\n');board.hidden=false
+  },
   onLeave(reason){
+    board.hidden=true
     game?.setGhosts?.([],null)
     game?.setFixedConditions?.()
     if(panel.open&&panel.dataset.kind==='multi')paintMulti(multi.getState())
@@ -183,10 +224,14 @@ function multiMarkup(state){
         <div class="mpCode" id="mpCode" translate="no" aria-label="방 코드 ${code}">${code}</div>
         ${isHost?'<button type="button" class="copyBtn" id="mpCopy"><i data-lucide="copy"></i><span>코드 복사</span></button>':''}
       </div>
+      <form id="driverForm" class="mpJoin">
+        <input aria-label="내 이름" id="driverName" autocomplete="nickname" maxlength="24" required placeholder="내 이름 · 최대 12자" value="${escapeHtml(players.find(p=>p.id===selfId)?.name)}">
+        <button type="submit" class="primaryBtn">이름 변경</button>
+      </form>
       <div class="mpPlayersHead" aria-live="polite"><span><i data-lucide="users"></i> 참가자</span><b>${players.length} / ${state.max}명</b></div>
       <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
       ${isHost
-        ?`<div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button><button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
+        ?`<label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option><option value="1">랩 모드 · 1랩</option><option value="3">랩 모드 · 3랩</option><option value="5">랩 모드 · 5랩</option></select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
           <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 다른 차는 반투명 고스트로 보이고 서로 부딪히지 않아요.</p>`
         :`<div class="mpWaiting"><i data-lucide="wifi"></i><span>방장이 게임을 시작하면 자동으로 함께 출발해요.</span></div>
           <div class="mpActions"><button type="button" class="ghostBtn" id="mpLeave"><i data-lucide="log-out"></i>방 나가기</button></div>
@@ -194,7 +239,7 @@ function multiMarkup(state){
     </div>`
   }else{
     body=`<div class="mpLobby">
-      <p class="mpLead">서로 다른 Wi-Fi나 모바일 데이터에서도 <b>최대 8명</b>이 함께 달릴 수 있어요. 로그인 없이 방 코드로 참가하세요.</p>
+      <p class="mpLead">서로 다른 Wi-Fi나 모바일 데이터에서도 <b>최대 10명</b>이 함께 달릴 수 있어요. 로그인 없이 방 코드로 참가하세요.</p>
       ${error?`<div class="mpError" role="alert"><i data-lucide="wifi"></i><span>${escapeHtml(error)}</span></div>`:''}
       <div class="mpCards">
         <section>
@@ -229,13 +274,24 @@ async function copyCode(code,btn){
 }
 function wireMulti(state){
   $('#close').onclick=back
+  const form=$('#driverForm')
+  if(form)form.onsubmit=e=>{
+    e.preventDefault()
+    const input=$('#driverName'),value=driverName(input.value)
+    if(!multi.rename(value)){input.value='';input.reportValidity();return}
+    nickname=value
+    try{localStorage.setItem('triple-driver',value)}catch{}
+  }
   const cancel=$('#mpCancel');if(cancel)cancel.onclick=()=>multi.leave()
   const leave=$('#mpLeave');if(leave)leave.onclick=()=>{joinDraft='';multi.leave()}
   const hostBtn=$('#mpHost');if(hostBtn)hostBtn.onclick=()=>{multi.clearError();multi.host()}
   const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
+  if($('#handoff'))$('#handoff').onclick=()=>multi.handoff()
+  const mode=$('#raceMode')
+  if(mode){mode.value=raceMode;mode.onchange=()=>raceMode=mode.value}
   const start=$('#mpStart');if(start)start.onclick=()=>{
     if(!multi.connected||!game)return
-    beginRaceFresh(multi.startRace({...game.conditionsState(),circuit}))
+    beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1}))
   }
   if(state.status==='idle'){
     const input=$('#mpCodeInput'),join=$('#mpJoinBtn')
@@ -263,9 +319,10 @@ function joinCourse(course,code){
   switchCourse(course)
 }
 function beginRaceFresh(env){
-  if(multi.role==='guest'&&['spa','monaco','yas'].includes(env?.circuit)&&env.circuit!==circuit){
+  if(multi.role==='guest'&&['spa','monaco','yas','suzuka'].includes(env?.circuit)&&env.circuit!==circuit){
     joinCourse(env.circuit,multi.getState().code);return
   }
+  board.hidden=true
   closeTyreMenu()
   if(panel.open)panel.close()
   $('#notice').hidden=true
@@ -307,9 +364,15 @@ function settings(){
   show('설정',`<div class="prefs">
     <button id="pickMap" class="prefRow prefGroup">맵 선택 <strong>${courseName}　›</strong></button>
     <section class="prefGroup">
+      <h3>사운드</h3>
+      ${flip('muted','음소거',options.muted)}
+      ${[['volume','전체'],['engine','엔진'],['sfx','효과음']].map(([key,label])=>`<label class="rangeRow">${label}<input id="${key}" type="range" min="0" max="1" step=".01"></label>`).join('')}
       <h3>조작</h3>
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
+        <label>데드존 <input type="range" id="deadzone" min="0" max=".25" step=".01"></label>
+        <label>응답 <select id="curve"><option value="0.7">부드러움</option><option value="0.4">표준</option><option value="0.1">민감</option></select></label>
+        <label>조향 <select id="stickMode"><option value="buttons">버튼</option><option value="fixed">고정형</option><option value="floating">플로팅</option></select></label>
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
         <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
       </div>
@@ -326,7 +389,8 @@ function settings(){
     </section>
     <section class="prefGroup">
       <h3>화면 · 성능</h3>
-      <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="low">성능 우선</option></select></div>
+      ${navigator.storage?.persist?'<button class="prefRow" id="keepAssets">게임 데이터 보관 <small>저장소 유지 요청</small></button>':''}
+      <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="medium">중간</option><option value="low">성능 우선</option></select></div>
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       ${flip('mini','미니맵',options.mini)}
       ${flip('meter','프레임 수 표시',options.meter)}
@@ -335,10 +399,17 @@ function settings(){
     <section class="prefGroup">
       <h3>멀티플레이</h3>
       <button type="button" class="wideBtn" id="openMulti"><i data-lucide="users"></i><span id="multiSummary">${multiSummary(st)}</span><i data-lucide="chevron-right"></i></button>
-      <p class="hint">다른 Wi-Fi에서도 방 코드로 최대 8명이 함께 달릴 수 있어요.</p>
+      <p class="hint">다른 Wi-Fi에서도 방 코드로 최대 10명이 함께 달릴 수 있어요.</p>
     </section>
   </div>`,'settings')
   $('#pickMap').onclick=maps
+  const keep=$('#keepAssets')
+  if(keep)keep.onclick=async()=>{
+    keep.disabled=true
+    try{
+      keep.textContent=await navigator.storage.persist()?'브라우저 저장소 유지 허용됨':'브라우저 기본 저장 정책 사용 중'
+    }catch{keep.textContent='저장소 유지 요청을 지원하지 않아요'}
+  }
   for(const [key,id] of [['quality','#quality'],['camera','#perspective']]){
     const el=$(id);el.value=options[key]
     el.onchange=e=>{
@@ -354,6 +425,11 @@ function settings(){
       el.focus({preventScroll:true})
       try{if(!el.disabled)el.showPicker?.()}catch{}
     }
+  }
+  for(const k of ['volume','engine','sfx','deadzone','curve','stick']){
+    const el=$(k==='stick'?'#stickMode':'#'+k)
+    el.value=options[k]
+    el.oninput=()=>{options[k]=k==='stick'?el.value:Number(el.value);save()}
   }
   const sens=$('#sensitivity'),sensValue=$('#sensitivityValue')
   sens.oninput=()=>{
@@ -389,7 +465,7 @@ function pause(){
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#restart').onclick=()=>{
     panel.close()
-    if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit}))
+    if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1}))
     else start()
   }
 }
@@ -467,7 +543,7 @@ function start(tyre){
   menu.hidden=true;race.hidden=false
   const fresh=!servicing
   let env
-  if(fresh&&multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit})
+  if(fresh&&multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1})
   game.start(fresh,tyre,env);servicing=false
   if(fresh)syncTyreUI(tyres[1])
   $('#compoundList').replaceChildren()

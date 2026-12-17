@@ -1,4 +1,4 @@
-import {circuit,monaco,yas} from './circuit.js'
+import {circuit,suzuka,monaco,yas} from './circuit.js'
 import {waterField} from './water.js'
 import * as T from 'three'
 import {chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
@@ -11,7 +11,7 @@ function signs(){
   const board=ctx.createLinearGradient(0,0,0,256)
   board.addColorStop(0,'#272f3b');board.addColorStop(1,'#0c101a');ctx.fillStyle=board;ctx.fillRect(0,0,2048,1024)
   ctx.fillStyle='#fdfdfd';ctx.textAlign='center';ctx.font='italic 900 118px Arial, sans-serif'
-  ctx.fillText(yas?'YAS MARINA CIRCUIT':monaco?'CIRCUIT DE MONACO':'SPA-FRANCORCHAMPS',1024,171,1430)
+  ctx.fillText(suzuka?'SUZUKA CIRCUIT':yas?'YAS MARINA CIRCUIT':monaco?'CIRCUIT DE MONACO':'SPA-FRANCORCHAMPS',1024,171,1430)
   ctx.save();ctx.transform(1,0,-.38,1,0,0)
   for(const x of [100,1835])for(let j=0;j<3;j++){
     ctx.fillStyle=(yas?['#00cdd2','#fff','#00a1b4']:monaco?['#f31c36','#ffffff','#f31c36']:['#545967','#ffcd26','#f31c36'])[j];ctx.fillRect(x+62*j,40,53,176)
@@ -68,7 +68,7 @@ function boards(){
       type('TRIPLE A',798,187,172,ice,1152,true);type('RACING',1604,173,114,ice,532,true)
       for(const x of [195,1310])poly(ice,[x,201],[x+65,50],[x+89,50],[x+24,201])
     }else if(i===5){
-      type(yas?'YAS':monaco?'MC':'SPA',554,198,215,ice,532,true);type(yas?'ABU DHABI':monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
+      type(suzuka?'JPN':yas?'YAS':monaco?'MC':'SPA',554,198,215,ice,532,true);type(suzuka?'SUZUKA':yas?'ABU DHABI':monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
       for(let j=0;j<3;j++){
         const x=61+j*65;poly((yas?[ice,red,ice]:monaco?[red,ice,red]:['#07090b',sun,red])[j],[x,213],[x+81,42],[x+133,42],[x+52,213])
       }
@@ -176,7 +176,10 @@ void main(){
       float detail=(1.-smoothstep(9.,48.,dist))*(1.-wet*.58);
       float relief=dot(chip.rg-.5,sunDir.xz);
       col*=1.+detail*(relief*.77*sunPower+(chip.b-.77)*.34);
-      col+=vec3(.085,.092,.105)*pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunDir)),14.)*sunPower*detail*(1.-chip.b);
+      vec3 grainNormal=normalize(vec3((chip.r-.5)*.32,1.,(chip.g-.5)*.32));
+      float polish=(1.-rubber)*.25+(1.-chip.b)*.75;
+      float glint=pow(max(0.,dot(reflect(dir,grainNormal),sunDir)),mix(12.,34.,polish));
+      col+=vec3(.11,.115,.124)*glint*sunPower*detail*polish;
     }
     col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
     col-=.145*marbles*smoothstep(.36,.56,grit);
@@ -356,9 +359,9 @@ void main(){
   gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }`
 
-const pitFace=monaco?3080:yas?5020:6712
-const spans=new Map(yas?[[72,3],[980,4],[1460,5],[2090,1],[2310,0],[2780,2],[3270,4],[3870,5],[4510,1],[5216,-1]]:monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
-const brakingBoards=yas?[[180,1],[1220,1],[2448,1],[3450,1],[4160,-1],[4690,-1]]:monaco?[[170,-1],[1084,-1],[1218,1],[2060,1],[2342,1],[2870,-1]]:[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
+const pitFace=suzuka?5580:monaco?3080:yas?5020:6712
+const spans=new Map(suzuka?[[5786,-1],[866,1],[1880,2],[3100,3],[4200,4],[5100,5]]:yas?[[72,3],[980,4],[1460,5],[2090,1],[2310,0],[2780,2],[3270,4],[3870,5],[4510,1],[5216,-1]]:monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
+const brakingBoards=suzuka?[[380,1],[2060,1],[2600,-1],[3450,-1],[5260,1]]:yas?[[180,1],[1220,1],[2448,1],[3450,1],[4160,-1],[4690,-1]]:monaco?[[170,-1],[1084,-1],[1218,1],[2060,1],[2342,1],[2870,-1]]:[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
 
 // Reserve whole building footprints once, including streets in adjacent chunks.
 // The same deterministic plan is used by the worker and the fallback renderer.
@@ -793,7 +796,7 @@ export function chunk(start,end,backdrop=false){
         }
         continue
       }
-      strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?0xffd12e:0xe32138):0x247f65,L,R)
+      strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?(suzuka?0xffffff:0xffd12e):0xe32138):0x247f65,L,R)
       strip(s,t,a*(7.18+W),a*(8.1+W),turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
       if(turn)strip(s,t,a*(7.18+W),a*(7.24+W),.069,.061,9,0xe1e7da)
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
@@ -817,6 +820,7 @@ export function chunk(start,end,backdrop=false){
         wall(s,t,x-a*.05,h+1,h+1.04,0,0x27303b)
       }
       if(s%lampSpacing===0)floodlight(s,a*lampX)
+      if(suzuka&&Math.abs(s-2321)<65)continue
       if(s%4===0)grove(s,a,(pit?31:21)+W)
     }
     if(spans.has(s))bridge(s,spans.get(s))
@@ -859,8 +863,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     asset(loader,base+'aggregate.webp',[128,128,196,255]),
     asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255])
   ])
-  for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(8,maxAniso)}
-  for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(2,maxAniso)}
+  for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(16,maxAniso)}
+  for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(4,maxAniso)}
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
@@ -938,14 +942,18 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   }
   if(monaco||yas)addGeometry(chunk(0,length,true))
   function receive(n,attributes){
-    pending.delete(n)
-    if(!wanted.has(n))return
+    if(!pending.delete(n)||!wanted.has(n))return
     chunks.set(n,addGeometry(attributes))
     invalidate()
     if(chunks.has(0)&&chunks.has(1)&&chunks.has(chunkCount-1))ready()
   }
   // Embedded browsers can block module workers. Keep the same mesh generator available locally.
-  let worker
+  const workers=[]
+  let nextWorker=0
+  function stopWorkers(){
+    for(const worker of workers)worker.terminate()
+    workers.length=0
+  }
   function local(n){
     setTimeout(()=>{
       if(!wanted.has(n)){pending.delete(n);return}
@@ -954,13 +962,17 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   }
   function fallback(event){
     event?.preventDefault?.()
-    worker?.terminate();worker=null
+    stopWorkers()
     for(const n of pending)local(n)
   }
   try{
-    worker=new Worker(new URL('./chunks.js',import.meta.url),{type:'module',name:circuit})
-    worker.onerror=worker.onmessageerror=fallback
-    worker.onmessage=({data})=>receive(data.n,data.attributes)
+    const count=!software&&navigator.hardwareConcurrency>=8&&(navigator.deviceMemory??4)>=8?2:1
+    for(let i=0;i<count;i++){
+      const worker=new Worker(new URL('./chunks.js',import.meta.url),{type:'module',name:circuit})
+      workers.push(worker)
+      worker.onerror=worker.onmessageerror=fallback
+      worker.onmessage=({data})=>receive(data.n,data.attributes)
+    }
   }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
@@ -982,7 +994,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     last=key;wanted=new Set()
     for(let i=monaco?-2:-1;i<=far;i++){
       const n=(base+i+chunkCount)%chunkCount;wanted.add(n)
-      if(!chunks.has(n)&&!pending.has(n)){pending.add(n);if(worker)worker.postMessage(n);else local(n)}
+      if(!chunks.has(n)&&!pending.has(n)){pending.add(n);if(workers.length)workers[nextWorker++%workers.length].postMessage(n);else local(n)}
     }
     for(const [n,obj] of chunks)if(!wanted.has(n)){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
@@ -999,6 +1011,12 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     const bu=beams.material.uniforms
     bu.uLamp.value=env.lamp;bu.uRain.value=env.rain
     beams.visible=env.lamp>.015
+  }
+  update.dispose=()=>{
+    stopWorkers()
+    wanted.clear();pending.clear()
+    for(const tex of [road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
+    depth.dispose()
   }
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)

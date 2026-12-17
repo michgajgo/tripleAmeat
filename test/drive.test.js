@@ -161,3 +161,34 @@ test('Passing the team box without stopping does not offer tyre service',()=>{
   drive(gas,1,c=>c.s>pitStart+6)
   assert.equal(car.service,false)
 })
+
+test('Compound temperatures and mileage evolve, and a fresh set resets both',async()=>{
+  const {changeTyres}=await import('../drive.js')
+  const wear=[]
+  for(const tyre of tyres){
+    const {car,drive}=session()
+    changeTyres(car,tyre)
+    const initial=car.temperature
+    drive(gas,6)
+    assert.ok(Number.isFinite(car.temperature)&&car.temperature!==initial)
+    assert.ok(car.used>0&&car.used<1)
+    wear.push(car.used/car.progress)
+    changeTyres(car,tyre)
+    assert.equal(car.used,0)
+    assert.equal(car.temperature,initial)
+  }
+  assert.ok(wear[0]>wear[1]&&wear[1]>wear[2])
+  assert.ok(wear[4]>wear[3]&&wear[3]>wear[0])
+})
+
+test('Independent spring loads respond to a kerb and settle on straight asphalt',()=>{
+  const {car,drive}=session()
+  Object.assign(car,{release:false,launch:false,speed:45,s:563,x:7})
+  drive(coast,.024)
+  assert.ok(car.kerb)
+  assert.ok(Math.abs(car.springs[0]-car.springs[1])>.0001)
+  assert.ok(car.contactLoad<1)
+  Object.assign(car,{s:1700,x:0,yaw:0,kerb:false,rough:false})
+  drive(coast,.5)
+  assert.ok(car.contactLoad>.98)
+})

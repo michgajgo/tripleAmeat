@@ -1,15 +1,18 @@
+import {MotionBuffer} from './ghost-motion.js'
+import {createContacts} from './contacts.js'
 import * as T from 'three'
-import {monaco} from './circuit.js'
+import {landmarks} from './landmarks.js'
+import {suzuka,monaco} from './circuit.js'
 import {landscape} from './scenery.js'
 import {at,trackside,clamp,heading,wrap,pitStart,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
 import {makeCar} from './race-car.js'
 import {makeCockpit} from './cockpit.js'
 import {makeGuidance} from './guidance.js'
-import {makeSmoke} from './effects.js'
+import {makeSparks,makeSmoke} from './effects.js'
 import {makeSpray} from './spray.js'
 import {advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
 import {tyres} from './tyres.js'
-import {motor,quiet} from './engine.js'
+import {motor,quiet,rival} from './engine.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
 import {createConditions} from './conditions.js'
@@ -18,12 +21,26 @@ import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
 
 export async function createGame(view,options,events){
+  let contacts,chunks,raf=0
   const coarse=matchMedia('(pointer:coarse)').matches
   const renderer=new T.WebGLRenderer({antialias:options.quality==='high',powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
   const software=debug&&/SwiftShader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+  const limited=software||(navigator.deviceMemory??8)<=4
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const camera=new T.PerspectiveCamera(66,1,.08,810),scene=new T.Scene()
+  window.addEventListener("pagehide",event=>{
+    if(event.persisted)return
+    cancelAnimationFrame(raf);contacts?.free();chunks?.dispose()
+    const assets=new Set()
+    scene.traverse(o=>{
+      if(o.geometry)assets.add(o.geometry)
+      if(o.isInstancedMesh)assets.add(o)
+      if(o.material)for(const m of [o.material].flat()){assets.add(m);for(const v of Object.values(m))if(v?.isTexture)assets.add(v)}
+    })
+    for(const item of assets)item.dispose()
+    renderer.dispose()
+  })
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
   const hemi=new T.HemisphereLight(0xe0ecff,0x695e5a,.98)
   scene.add(hemi,sun,sun.target)
@@ -39,7 +56,7 @@ export async function createGame(view,options,events){
   Object.assign(sun.shadow.camera,{near:1,far:150})
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
   let dirty=true,preview=false,serviceTime=0
-  const chunks=await landscape(scene,software,()=>{dirty=true;if(preview)requestAnimationFrame(()=>{if(preview&&dirty)draw()})},gl.getContextAttributes().antialias,Math.min(8,renderer.capabilities.getMaxAnisotropy()))
+  ;[contacts,chunks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true;if(preview)requestAnimationFrame(()=>{if(preview&&dirty)draw()})},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()))])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   const atmosphere=makeAtmosphere(scene)
@@ -50,8 +67,11 @@ export async function createGame(view,options,events){
   const lampLights=[0,1,2,3].map(()=>{const l=new T.PointLight(0xffe6c8,0,42,1.7);scene.add(l);return l})
   const garage=makeGarage();scene.add(garage)
   const guide=makeGuidance(scene)
+  const wheel=suzuka?landmarks(scene):null
   const {mesh:car,animate:animateCar,makeGhost}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
+  const dust=makeSmoke(scene,36,true)
+  const sparks=makeSparks(scene)
   const smoke=makeSmoke(scene,software||options.quality==='low'?44:88)
   const spray=makeSpray(scene,software||coarse)
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
@@ -62,7 +82,7 @@ export async function createGame(view,options,events){
   weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.randomizeWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
   const frameRate=createFrameRate()
-  let c,running=false,raf=0,previous=0,acc=0,gamepad,buttons=[],lastCamera,awaitPedals=false
+  let c,running=false,previous=0,acc=0,gamepad,buttons=[],lastCamera,awaitPedals=false
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
@@ -73,8 +93,9 @@ export async function createGame(view,options,events){
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
     if(!w||!h)return
     const dpr=devicePixelRatio||1
-    const autoPixels=software?420000:coarse?900000:1500000
-    const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(dpr,1.35,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.5),2.25):Math.min(.85,Math.sqrt(600000/(w*h)))
+    const autoPixels=software?420000:limited?(coarse?900000:1500000):coarse?1500000:2800000
+    const highPixels=limited?2500000:coarse?4200000:8294400
+    const ratio=preview?clamp(Math.sqrt(2800000/(w*h)),1,2):options.quality==='auto'?Math.min(dpr,1.8,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h))):options.quality==='medium'?Math.min(dpr,1.15):Math.min(.85,Math.sqrt(600000/(w*h)))
     dirty=true
     const scale=Math.max(.15,ratio)
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
@@ -87,19 +108,41 @@ export async function createGame(view,options,events){
     if(preview)draw()
   }
   function gamepadInput(){
-    try{gamepad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected)}catch{gamepad=null}
+    gamepad=null
+    try{
+      const pads=navigator.getGamepads?.()
+      if(pads)for(let i=0;i<pads.length;i++)if(pads[i]?.connected){gamepad=pads[i];break}
+    }catch{}
     if(!gamepad)return
     if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
     if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
     if(gamepad.buttons[5]?.pressed&&!buttons[5])toggleDRS(c)
-    buttons=gamepad.buttons.map(b=>b.pressed)
+    for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
+  const stick=document.querySelector('#stick'),thermal=document.querySelector('#thermal')
+  let pointer=null,center=0,analog=0
+  function moveStick(e){
+    if(pointer!==e.pointerId)return
+    analog=clamp((e.clientX-center)/48,-1,1)
+    stick.firstChild.style.transform='translateX('+(center-stick.getBoundingClientRect().left+analog*48-22)+'px)'
+    recordInput()
+  }
+  stick.onpointerdown=e=>{
+    if(pointer!==null)return
+    pointer=e.pointerId;stick.setPointerCapture(pointer)
+    const r=stick.getBoundingClientRect()
+    center=options.stick==='fixed'?r.left+r.width/2:e.clientX
+    moveStick(e)
+  }
+  stick.onpointermove=moveStick
+  stick.onlostpointercapture=()=>{pointer=null;analog=0;stick.firstChild.style.transform='';recordInput()}
   function readInput(target){
     function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
-    const axis=gamepad?.axes[0]??0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
+    const axis=analog||gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
     const btnSteer=pressed('right')-pressed('left')
     // Stick input gets the same fine/quick response curve as touch steering.
-    const padSteer=Math.abs(axis)<=.1?0:Math.sign(axis)*Math.pow(clamp((Math.abs(axis)-.1)/.9,0,1),1/rawSens)
+    const d=options.deadzone,u=clamp((Math.abs(axis)-d)/(1-d),0,1)
+    const padSteer=Math.sign(axis)*Math.pow(u*(1-options.curve+options.curve*u*u),1/rawSens)
     target.steer=btnSteer||padSteer
     target.gas=Math.max(pressed('gas'),gamepad?.buttons[7]?.value||0,gamepad?.buttons[0]?.value||0)
     target.brake=Math.max(pressed('brake'),gamepad?.buttons[6]?.value||0,gamepad?.buttons[1]?.value||0)
@@ -183,27 +226,28 @@ export async function createGame(view,options,events){
       signalTimer=setTimeout(scheduleSignal,Math.max(1,boundary-elapsed))
     }
   }
+  const mapCenter=new T.Vector3(),samplePoint=new T.Vector3(),carPoint=new T.Vector3()
   let mapS=-1,mapYaw=0,lastEnv=''
   function updateMap(s,x){
     const yaw=Math.atan2(direction.z,direction.x)
     if(Math.abs(mapS-s)<.5&&Math.abs(mapYaw-yaw)<.008)return
     mapS=s;mapYaw=yaw
-    const center=at(s),dx=Math.cos(yaw),dz=Math.sin(yaw)
+    const center=at(s,0,0,mapCenter),dx=Math.cos(yaw),dz=Math.sin(yaw)
     const project=pt=>{
       const a=pt.x-center.x,b=pt.z-center.z
       return `${((b*dx-a*dz)*.405).toFixed(1)},${(-(a*dx+b*dz)*.405).toFixed(1)}`
     }
     let path='M'
-    for(let d=-115;d<442;d+=8)path+=project(at(s+d))+' '
+    for(let d=-115;d<442;d+=8)path+=project(at(s+d,0,0,samplePoint))+' '
     view.route.setAttribute('d',path)
     const distance=wrap(timingLine-s+115)-115
-    view.line.setAttribute('d',distance<442?`M${project(at(timingLine,-37))} L${project(at(timingLine,37))}`:'')
-    view.dot.setAttribute('transform',`translate(${project(at(s,x))})`)
+    view.line.setAttribute('d',distance<442?`M${project(at(timingLine,-37,0,samplePoint))} L${project(at(timingLine,37,0,samplePoint))}`:'')
+    view.dot.setAttribute('transform',`translate(${project(at(s,x,0,samplePoint))})`)
   }
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
   let ghostRoster=[]
-  function labelMap(text,color){
-    const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d')
+  function labelMap(text,color,texture){
+    const c=texture?.image??document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d')
     g.clearRect(0,0,256,64)
     g.fillStyle='rgba(5,9,18,.82)';g.beginPath()
     if(g.roundRect)g.roundRect(8,10,240,44,22);else g.rect(8,10,240,44)
@@ -211,6 +255,7 @@ export async function createGame(view,options,events){
     g.fillStyle=color;g.beginPath();g.arc(37,32,7,0,Math.PI*2);g.fill()
     g.fillStyle='#f5f8ff';g.font='700 26px Pretendard, Arial, sans-serif';g.textAlign='center';g.textBaseline='middle'
     g.fillText(text||'게스트',146,33,174)
+    if(texture){texture.needsUpdate=true;return texture}
     const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex
   }
   function dropGhost(id){
@@ -237,47 +282,43 @@ export async function createGame(view,options,events){
         const label=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false}))
         label.position.set(0,2.15,0);label.scale.set(2.05,.52,1);label.renderOrder=9;rig.group.add(label)
         rig.group.visible=false;scene.add(rig.group)
-        g={rig,label,history:[],lastSeen:0};ghosts.set(id,g)
+        g={rig,label,motion:new MotionBuffer(length)};ghosts.set(id,g)
       }
       if(g.name!==p.name||g.color!==p.color||g.slot!==p.slot)paintGhost(g,p)
     }
   }
-  function peerState(id,state){
+  function peerState(id,state,stamp){
     const g=ghosts.get(id)
     if(!g||!state||!Number.isFinite(state.s)||!Number.isFinite(state.x))return
-    const now=performance.now()
-    g.history.push({t:now,s:wrap(state.s),x:state.x,yaw:Number.isFinite(state.yaw)?state.yaw:0,v:Number.isFinite(state.v)?state.v:0,st:Number.isFinite(state.st)?state.st:0,br:!!state.b})
-    if(g.history.length>5)g.history.shift()
-    g.lastSeen=now
+    g.motion.push(state,performance.now(),stamp)
   }
   function updateGhosts(now,delta,economical){
+    let nearest=70,across=0,along=70,speed=0
     for(const g of ghosts.values()){
-      if(preview||!running||now-g.lastSeen>5000||!g.history.length){
+      if(preview||!running||!g.motion.sample(now,delta)){
         if(g.rig.group.visible)dirty=true
         g.rig.group.visible=false;continue
       }
-      const hist=g.history,target=now-85
-      let s=hist.at(-1).s,x=hist.at(-1).x,yaw=hist.at(-1).yaw,steer=hist.at(-1).st,v=hist.at(-1).v,brake=hist.at(-1).br
-      if(target<=hist[0].t){
-        const h=hist[0];s=h.s;x=h.x;yaw=h.yaw;steer=h.st;v=h.v;brake=h.br
-      }else if(target>=hist.at(-1).t){
-        const h=hist.at(-1),ahead=Math.min(.15,Math.max(0,(target-h.t)/1000));s=wrap(h.s+h.v*ahead)
-      }else{
-        let i=0;while(i<hist.length-2&&hist[i+1].t<target)i++
-        const a=hist[i],b=hist[i+1],u=clamp((target-a.t)/Math.max(1,b.t-a.t),0,1)
-        let ds=b.s-a.s;if(ds>length/2)ds-=length;else if(ds<-length/2)ds+=length
-        s=wrap(a.s+ds*u);x=a.x+(b.x-a.x)*u;yaw=a.yaw+(b.yaw-a.yaw)*u;steer=a.st+(b.st-a.st)*u;v=a.v+(b.v-a.v)*u;brake=b.br
-      }
+      const {s,x,yaw,st:steer,v,br:brake}=g.motion
       // Cars share a grid spot. Fade a ghost over the last few metres so it
       // cannot fill the driver's view at the start or during an overtake.
       const ds=Math.abs(s-c.s),gap=Math.hypot(Math.min(ds,length-ds),x-c.x)
+      if(gap<nearest){
+        nearest=gap;across=x-c.x;along=wrap(s-c.s+length/2)-length/2;speed=v
+      }
       if(gap<1.9||gap>350){
         if(g.rig.group.visible)dirty=true
         g.rig.group.visible=false;continue
       }
+      if(now>=(g.nextLabel||0)){
+        g.nextLabel=now+300
+        labelMap((g.rank?'P'+g.rank+' ':'')+g.name+' '+Math.round(gap)+'m',g.color,g.label.material.map)
+        const scale=clamp(gap/19,1,8)
+        g.label.scale.set(2.4*scale,.6*scale,1)
+      }
       const fade=clamp((gap-1.9)/2.9,0,1)
       g.rig.material.opacity=.46*fade;g.label.material.opacity=fade
-      ghostAt.copy(at(s,x,.028))
+      at(s,x,.028,ghostAt)
       if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.0001)dirty=true
       const hd=heading(s)+yaw
       ghostFront.set(Math.cos(hd),0,Math.sin(hd)).normalize()
@@ -293,6 +334,7 @@ export async function createGame(view,options,events){
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*.76,economical,true)
       }
     }
+    rival(across,along,speed,speed-c.speed)
   }
   function tunnelDepth(s){return monaco?clamp(Math.min(s-1472,1908-s)/16,0,1):0}
   function draw(delta=0){
@@ -302,7 +344,10 @@ export async function createGame(view,options,events){
     const viewMode=preview?'chase':options.camera
     const inside=!preview&&viewMode==='cockpit'
     const follow=preview||!inside
-    const s=c.s,x=c.x,v=Math.abs(c.speed)
+    // Interpolate the constrained pose across both the lap seam and yaw wrap.
+    const blend=preview||gridLocked||!c.speed?0:1-acc/step
+    const s=wrap(c.s+blend*(wrap(prevS-c.s+length/2)-length/2)),x=c.x+(prevX-c.x)*blend,v=Math.abs(c.speed)
+    const headingOffset=c.yaw+blend*Math.atan2(Math.sin(prevYaw-c.yaw),Math.cos(prevYaw-c.yaw))
     const motion=reduced?0:Math.min(1,v/22)
     const road=motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
     const shake=road*(.0005+v*.000018+c.skid*.003+(c.kerb?.008:c.rough?.005:0))+(reduced?0:c.impact*.039*Math.sin(c.impact*82))
@@ -326,9 +371,9 @@ export async function createGame(view,options,events){
     sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)
     hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)+.92*tunnel
     scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)
-    const p=at(s,x,.028),yaw=heading(s)+c.yaw
-    const grade=(at(s+3).y-at(s-3).y)/6
-    front.set(Math.cos(yaw),grade*Math.cos(c.yaw),Math.sin(yaw)).normalize()
+    const p=at(s,x,.028,carPoint),yaw=heading(s)+headingOffset
+    const grade=(at(s+3,0,0,samplePoint).y-at(s-3,0,0,samplePoint).y)/6
+    front.set(Math.cos(yaw),grade*Math.cos(headingOffset),Math.sin(yaw)).normalize()
     side.crossVectors(front,up).normalize()
     sun.target.position.copy(p).addScaledVector(front,preview?0:9)
     sun.position.copy(sun.target.position).add(lightVector)
@@ -342,7 +387,7 @@ export async function createGame(view,options,events){
       const falloff=Math.exp(-.5*(along/24)**2)
       for(let side=0;side<2;side++){
         const i=k*2+side
-        lampLights[i].position.copy(trackside(station,(side?1:-1)*(lampX-5),11.2-tunnel*5.7))
+        trackside(station,(side?1:-1)*(lampX-5),11.2-tunnel*5.7,lampLights[i].position)
         lampLights[i].intensity=lampGain*falloff
       }
     }
@@ -364,6 +409,7 @@ export async function createGame(view,options,events){
     drivingView=smoothMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
+    if(wheel&&!reduced)wheel.rotation.z=performance.now()*.000014
     animateCar(c,delta,inside,env)
     if(inside&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
     if(cockpit)cockpit.mesh.visible=inside
@@ -415,12 +461,12 @@ export async function createGame(view,options,events){
     const slide=clamp((c.skid-.52)*1.8,0,1)*clamp((v-13)/16,0,1)*Math.max(0,1-3*wet)
     const smokeLevel=preview||c.speed<0?0:Math.max(c.lockSmoke,slide)
     if(smokeLevel>.01&&running){
-      smokeAcc=Math.min(9,smokeAcc+smokeLevel*delta*84)
+      smokeAcc=Math.min(9,smokeAcc+smokeLevel*delta*84*c.tyre.tone)
       while(smokeAcc>=1&&delta>0){
         smokeAcc-=1
         const axle=slide>c.lockSmoke&&Math.random()<.58?-1.55:1.52
         const contact=axle-Math.random()*v*delta*.68
-        for(const sign of [-1,1]){
+        for(let sign=-1;sign<=1;sign+=2){
           const shoulder=sign*(.91+Math.random()*.17),drift=sign*(.82+Math.random()*2.6)+env.wind*.45
           smoke.spawn(p.x+side.x*shoulder+front.x*contact,p.y+front.y*contact+.05+Math.random()*.09,p.z+side.z*shoulder+front.z*contact,
             front.x*v*.23+side.x*drift,.89+Math.random()*1.95+front.y*v*.23,front.z*v*.23+side.z*drift,
@@ -428,6 +474,14 @@ export async function createGame(view,options,events){
         }
       }
     }else smokeAcc=1
+    if(c.gravel&&v>5&&wet<.35&&!preview&&delta>0){
+      for(let sign=-1;sign<=1;sign+=2){
+        dust.spawn(p.x+side.x*sign-front.x*1.55,p.y+.11,p.z+side.z*sign-front.z*1.55,
+          side.x*sign*2,1.7,side.z*sign*2,.54,.48,Math.min(.78,v/55))
+      }
+    }
+    dust.update(delta,renderer.domElement.height,.35+.65*env.lightLevel)
+    sparks(delta,p,side,front,c)
     const smokeWasActive=smoke.active
     smoke.update(delta,renderer.domElement.height,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
@@ -467,6 +521,11 @@ export async function createGame(view,options,events){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
       fitted.title=`${c.tyre.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${c.tyre.name} 타이어, 눌러서 바꾸기`)
     }
+    const status=Math.round(100-100*c.used)+'% '+Math.round(c.temperature)+'°C'
+    if(thermal.textContent!==status){
+      thermal.textContent=status
+      thermal.style.color=c.temperature<c.tyre.low?'#73ceff':c.temperature>c.tyre.high?'#ff7357':'#68efad'
+    }
     pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
     pitLimit.hidden=!c.limiter;drs.hidden=drs.disabled=!c.eligible
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
@@ -474,16 +533,17 @@ export async function createGame(view,options,events){
     envClock+=delta
     if(envClock>=1.5){envClock=0;events.sendEnv?.(conditions.snapshot())}
     netClock+=delta
-    if(netClock>=.05){netClock=0;events.sendState?.(c?{s:c.s,x:c.x,yaw:c.yaw,v:c.speed,st:c.steer,b:c.braking}:null)}
+    if(netClock>=.04){netClock%=.04;events.sendState?.(c?{s:c.s,x:c.x,yaw:c.yaw,v:c.speed,st:c.steer,b:c.braking,tyre:tyres.indexOf(c.tyre),drs:c.drs}:null)}
   }
+  let prevS,prevX,prevYaw
   function simulate(duration){
     acc+=duration
-    while(acc>=step){advance(c,input,options,events.lap,pulse);acc-=step}
+    while(acc>=step){prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,events.lap,pulse);acc-=step}
   }
   function tick(stamp){
     if(!running)return
     if(!frameRate.allow(stamp)){raf=requestAnimationFrame(tick);return}
-    const t=performance.now(),elapsed=Math.max(0,(t-previous)/1000),delta=Math.min(elapsed,.1)
+    const t=performance.now(),elapsed=Math.max(0,(t-previous)/1000),delta=Math.min(elapsed,.05)
     gamepadInput();if(!running)return
     // Changing the drawing buffer after rendering would present an empty frame.
     if(adjustResolution){adjustResolution=false;resize()}
@@ -508,11 +568,11 @@ export async function createGame(view,options,events){
     readInput(input);simulate((t-cursor)/1000)
     if(c.service){serviceTime=performance.now();events.service();return}
     surfaceFeedback()
-    motor(c,conditions.env,tunnelDepth(c.s));draw(delta)
+    motor(c,conditions.env,tunnelDepth(c.s),options);draw(delta)
     const scale=frameRate.scale,moving=!!c.speed
     const fps=frameRate.sample(stamp,moving,options.quality==='auto')
     if(scale!==frameRate.scale)adjustResolution=true
-    if(fps!==undefined&&options.meter)view.fps.textContent=`${fps} FPS`
+    if(fps!==undefined&&options.meter)view.fps.textContent=`${fps} FPS · ${(1000/fps).toFixed(1)} ms`
     else if(!moving&&view.fps.textContent)view.fps.textContent=''
     raf=requestAnimationFrame(tick)
   }
@@ -520,6 +580,8 @@ export async function createGame(view,options,events){
     garage(){if(c.service){preview=true;resize()}},
     start(fresh,tyre,conditionState){
       if(running)return
+      stick.hidden=options.stick==='buttons'
+      document.querySelector('.steer').style.display=stick.hidden?'':'none'
       preview=false
       if(conditionState)conditions.applySnapshot(conditionState)
       if(!fresh&&tyre&&c.service){fitTyres(c,tyre,(performance.now()-serviceTime)/1000);acc=0;awaitPedals=true}
@@ -527,10 +589,10 @@ export async function createGame(view,options,events){
         sharedGrid=Number.isFinite(conditionState?.startAt)
         gridLocked=true
         spray.clear()
-        smoke.clear();smokeAcc=1
+        dust.clear();smoke.clear();smokeAcc=1
         gridEpoch=performance.now()+(sharedGrid?conditionState.startAt-Date.now():0)
-        c=newCar();lights=-1;seat=0;drivingView=null;acc=0;netClock=0;envClock=0
-        for(const g of ghosts.values()){g.history.length=0;g.lastSeen=0;g.rig.group.visible=false}
+        c=newCar();prevS=c.s;prevX=c.x;prevYaw=c.yaw;c.contacts=contacts;lights=-1;seat=0;drivingView=null;acc=0;netClock=0;envClock=0
+        for(const g of ghosts.values()){g.motion.clear();g.rig.group.visible=false}
       }else if(!sharedGrid&&pausedAt)gridEpoch+=performance.now()-pausedAt
       frameRate.reset(fresh);adjustResolution=false;view.fps.textContent=''
       reset();readInput(input);resize();draw();previous=performance.now()
@@ -562,6 +624,7 @@ export async function createGame(view,options,events){
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},
     syncConditions(state){conditions.applySnapshot(state);if(c)updateSurface(c,conditions.env);return conditions.env},
+    ranks(rows){rows.forEach((row,i)=>{const ghost=ghosts.get(row?.id);if(ghost)ghost.rank=i+1})},
     setGhosts,
     peerState,
     get running(){return running}

@@ -2,7 +2,7 @@ import * as T from 'three'
 import {waterField} from './water.js'
 
 // Pooled point-sprite smoke for hard braking and tyre lock-ups. One draw call.
-export function makeSmoke(scene,max=88){
+export function makeSmoke(scene,max=88,dust=false){
   const pos=new Float32Array(max*3),size=new Float32Array(max),alpha=new Float32Array(max)
   const vel=new Float32Array(max*3),age=new Float32Array(max),life=new Float32Array(max),grow=new Float32Array(max),peak=new Float32Array(max)
   let cursor=0
@@ -19,7 +19,7 @@ export function makeSmoke(scene,max=88){
       void main(){vec2 uv=gl_PointCoord-.5;float r=length(uv);if(r>.5||vA<.002)discard;
         vec2 p=uv*5.+vSeed*43.;float billow=noise2(p)*.78+noise2(p*2.9)*.22;
         float a=(1.-smoothstep(.09,.5,r))*(.4+.6*smoothstep(.15,.83,billow));
-        gl_FragColor=vec4(vec3(.91,.92,.94)*uBright,a*vA);}`})
+        gl_FragColor=vec4(${dust?'vec3(.72,.56,.36)':'vec3(.91,.92,.94)'}*uBright,a*vA);}`})
   const points=new T.Points(geo,mat)
   points.frustumCulled=false;points.renderOrder=8;points.visible=false;scene.add(points)
   function spawn(x,y,z,vx,vy,vz,lifeSec,startSize,density){
@@ -54,4 +54,45 @@ export function makeSmoke(scene,max=88){
     points.visible=any
   }
   return {spawn,update,clear(){age.set(life);alpha.fill(0);points.visible=false},get active(){return points.visible}}
+}
+
+// One dynamic line buffer for a contact burst, shared across restarts.
+export function makeSparks(scene){
+  const count=48,points=new Float32Array(count*6),speed=new Float32Array(count*3)
+  const geometry=new T.BufferGeometry()
+  const attr=new T.BufferAttribute(points,3).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('position',attr)
+  const mat=new T.LineBasicMaterial({color:0xffb441,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
+  const lines=new T.LineSegments(geometry,mat)
+  lines.frustumCulled=false;lines.visible=false;scene.add(lines)
+  let age=1
+  return function update(dt,p,side,front,car){
+    if(car.spark){
+      age=0
+      const edge=Math.sign(car.x)
+      geometry.setDrawRange(0,2*Math.ceil(count*car.spark))
+      for(let i=0;i<count;i++){
+        const along=Math.random()*3-1.5,drift=Math.random()*7,forward=car.speed*Math.random()*.44
+        points[i*6]=p.x+side.x*edge+front.x*along
+        points[i*6+1]=p.y+.24
+        points[i*6+2]=p.z+side.z*edge+front.z*along
+        speed[i*3]=front.x*forward-side.x*edge*drift
+        speed[i*3+1]=Math.random()*4
+        speed[i*3+2]=front.z*forward-side.z*edge*drift
+      }
+      car.spark=0
+    }
+    age+=dt
+    lines.visible=age<.32
+    if(!lines.visible)return
+    mat.opacity=1-age/.32
+    for(let i=0;i<count;i++){
+      speed[i*3+1]-=dt*12
+      for(let j=0;j<3;j++){
+        const k=i*6+j,v=speed[i*3+j]
+        points[k]+=dt*v;points[k+3]=points[k]-.012*v
+      }
+    }
+    attr.needsUpdate=true
+  }
 }

@@ -1,0 +1,55 @@
+// Only the host advances checkpoints. Unwrap centreline samples across the
+// start seam, including reverse travel, and interpolate crossing timestamps.
+export class Standings {
+  constructor(length,line,green,laps){
+    this.length=length
+    this.line=line
+    this.green=green
+    this.laps=[1,3,5].includes(laps)?laps:1
+    this.entries=new Map()
+  }
+  sample(id,s,now){
+    const L=this.length
+    if(now<this.green||!Number.isFinite(s)||s<0||s>=L)return
+    let row=this.entries.get(id)
+    if(!row){
+      row={id,d:-10.8,time:this.green,next:0,marks:new Map(),splits:[],best:0,finish:0}
+      this.entries.set(id,row)
+    }
+    if(row.finish||now<=row.time)return
+    let delta=s-this.line-row.d
+    delta-=L*Math.round(delta/L)
+    if(Math.abs(delta)>Math.min(L/6,4+.125*(now-row.time)))return
+    const d=row.d+delta,target=row.next*L/3
+    if(delta>0&&row.d<target&&d>=target){
+      const stamp=row.time+(now-row.time)*(target-row.d)/delta
+      if(row.next===0)row.start=stamp
+      else{
+        row.splits[(row.next-1)%3]=Math.round(stamp-row.previous)
+        if(row.next%3===0){
+          row.best=Math.min(row.best||Infinity,Math.round(stamp-row.start))
+          row.start=stamp
+          if(row.next===3*this.laps)row.finish=Math.round(stamp-this.green)
+        }
+      }
+      row.previous=stamp
+      row.next++
+    }
+    // Measure gaps at common 25 m timing points, even at different speeds.
+    for(let m=Math.floor(row.d/25)+1;m*25<=d;m++){
+      if(!row.marks.has(m))row.marks.set(m,row.time+(now-row.time)*(m*25-row.d)/delta)
+    }
+    row.d=d;row.time=now
+  }
+  table(players){
+    const rows=players.map(({id})=>this.entries.get(id)??{id,d:-10.8,next:0,splits:[]})
+    rows.sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.d-a.d)
+    return rows.map(({id,d,next,finish,best,splits},i)=>({
+      id,lap:Math.min(this.laps,1+Math.floor(Math.max(0,next-1)/3)),
+      interval:i&&d>=0&&rows[0].marks?.has(Math.floor(d/25))?
+        Math.max(0,Math.round(rows[i].marks.get(Math.floor(d/25))-rows[0].marks.get(Math.floor(d/25)))):null,
+      gap:finish?finish-rows[0].finish:Math.round(rows[0].d-d),
+      finish,best,splits
+    }))
+  }
+}

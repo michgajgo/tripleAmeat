@@ -7,17 +7,18 @@ export const step=.002
 const pitSpeed=100/3.6,reverseSpeed=11.2
 const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
+const plans=new Map()
 function refreshTyres(c){
-  const wear=Math.min(.18,Math.max(0,c.lap-c.fitted)*c.tyre.wear)
-  c.grip=c.dryGrip=c.tyre.grip*(1-wear)
-  c.limit=speedPlan(c.dryGrip)
+  c.grip=c.dryGrip=c.tyre.grip
+  if(!plans.has(c.tyre))plans.set(c.tyre,speedPlan(c.dryGrip))
+  c.limit=plans.get(c.tyre)
 }
 export function newCar(){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    service:false,boxServed:false,fitted:1,release:true,launch:true,
+    temperature:80,used:0,service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
-    wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
+    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   refreshTyres(c);return c
 }
 // Lock at the weather change, before the first drops have faded in. Keep
@@ -30,12 +31,12 @@ export function updateSurface(c,env){
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
 export function changeTyres(c,tyre){
   if(!tyres.includes(tyre))return false
-  c.tyre=tyre;c.fitted=c.lap;refreshTyres(c)
+  c.temperature=tyre.low-10;c.used=0;c.tyre=tyre;c.fitted=c.lap;refreshTyres(c)
   return true
 }
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
-  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1
+  c.service=false;c.boxServed=true;c.temperature=tyre.low-10;c.used=0;c.tyre=tyre;c.fitted=c.lap+1
   Object.assign(c,{release:true,shift:0,impact:0,rebound:0,axis:0,slip:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800})
   refreshTyres(c);c.elapsed+=seconds
 }
@@ -55,16 +56,19 @@ function steering(c,input,options,v,pulse){
   c.wheelAngle=c.steer*range
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
-  const lateral=lateralGrip(v,c.grip)*Math.sqrt(1-.57*c.brake*c.brake)
+  const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*Math.sqrt(1-.57*c.brake*c.brake)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58
-  const rate=clamp(requested,-lateral/Math.max(6,v),lateral/Math.max(6,v))
+  // Progressive saturation around the limit keeps countersteer responsive.
+  const ceiling=lateral/Math.max(6,v),demand=Math.abs(requested)/ceiling
+  const rate=demand<.78?requested:Math.sign(requested)*ceiling*(.78+.22*Math.tanh((demand-.78)/.22))
   c.turnRate=approach(c.turnRate,rate,.034+.02*(1-c.grip))
   c.load=approach(c.load,c.turnRate*c.speed/Math.max(1,lateral),.07)
-  c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-.87,0,1),.065)
+  c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-c.tyre.slipThreshold,0,1),.065)
   const kick=clamp(c.rebound/.132,-2.6,2.6)*step
   c.yaw+=c.turnRate*step+kick;c.rebound-=kick
-  const slipAngle=clamp(c.turnRate*.055,-.09,.09)*c.skid
-  c.slip=c.speed*Math.sin(c.yaw-slipAngle)
+  const rearSlip=clamp(c.turnRate*(.055+.035*c.brake),-.12,.12)*c.skid
+  c.slipAngle=approach(c.slipAngle,rearSlip,.028+.045*c.wet)
+  c.slip=c.speed*Math.sin(c.yaw-c.slipAngle)
   c.x+=c.slip*step
   const divided=pitWall(c.s)
   const left=divided&&c.pit?9.65+WIDEN:tracksideX(c.s,-barrierX)+1.35
@@ -75,8 +79,12 @@ function steering(c,input,options,v,pulse){
       const travelSide=c.gear<0?-side:side
       const impact=clamp(Math.abs(c.slip)/12+.12,.18,1)
       pulse(impact,Math.round(48+impact*90))
-      c.speed*=(1-.32*impact)*Math.max(.22,Math.cos(c.yaw))
-      c.impact=.45;c.rebound=-travelSide*(Math.max(0,travelSide*c.yaw)+.14);c.turnRate=0
+      const normal=Math.abs(c.slip),tangent=c.speed*Math.max(0,Math.cos(c.yaw))
+      c.wall=divided||monaco?0:runoff(c.s)?2:1
+      const result=c.contacts?.resolve(normal,tangent,c.wall)??tangent
+      c.speed=Math.sign(tangent)*Math.min(Math.abs(tangent),Math.abs(result))
+      c.hit=impact;c.spark=c.wall===2||v<10?0:impact
+      c.impact=.45;c.rebound=-travelSide*(Math.max(0,travelSide*c.yaw)+.025+.095*impact);c.turnRate=0
     }
     c.x=clamp(c.x,left,right)
   }
@@ -119,12 +127,28 @@ function contact(c,v){
 // Integrate the sprung mass at the fixed physics step. The wheels themselves
 // follow the road; kerbs excite the chassis, not the whole camera rig.
 function suspension(c,v){
-  const bump=c.rough?Math.min(1,v/13)*(c.kerb?.023*Math.sin(c.s*3.14):.014*Math.sin(c.s*1.73)):0
-  const ride=bump-.018*Math.min(1,v*v/9000)
-  c.heaveRate+=((ride-c.heave)*1440-44*c.heaveRate)*step
-  c.heave+=c.heaveRate*step
-  c.pitch=approach(c.pitch,clamp(c.accel*.00048,-.014,.008),.088)
-  c.bodyRoll=approach(c.bodyRoll,clamp(c.load,-1,1)*.021,.094)
+  const springs=c.springs,rates=c.rates
+  const vertical=.018*Math.min(1,v*v/9000),travel=Math.min(1,v/13)
+  const pitch=clamp(c.accel*.00048,-.014,.008),roll=clamp(c.load,-1,1)*.021
+  let loss=0
+  for(let i=0;i<4;i++){
+    const front=i<2,side=i%2?1:-1
+    const station=c.s+(front?1.54:-1.58)
+    const shoulder=Math.abs(c.x+side*.84)
+    let road=0
+    if(c.kerb&&shoulder>roadHalf)road=.012*(1+Math.sin(station*Math.PI))
+    else if(c.rough&&!c.kerb)road=.014*Math.sin(station*1.73+side)
+    const target=travel*road-vertical*(c.drs&&!front?.78:1)+(front?1.56:-1.56)*pitch-side*.84*roll
+    const displacement=target-springs[i]
+    rates[i]+=(displacement*1440-rates[i]*48)*step
+    springs[i]+=rates[i]*step
+    loss+=Math.min(.035,Math.abs(displacement)*1.5)
+  }
+  c.contactLoad=1-loss
+  c.heave=(springs[0]+springs[1]+springs[2]+springs[3])*.25
+  c.heaveRate=(rates[0]+rates[1]+rates[2]+rates[3])*.25
+  c.pitch=clamp((springs[0]+springs[1]-springs[2]-springs[3])/6.24,-.016,.012)
+  c.bodyRoll=clamp((springs[0]+springs[2]-springs[1]-springs[3])/3.36,-.029,.029)
 }
 
 function powertrain(c,input,i,v,off,pulse){
@@ -145,9 +169,9 @@ function powertrain(c,input,i,v,off,pulse){
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
   const drag=(c.drs?.000875:.001025)*v*v*c.tyre.drag+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
-  const force=reverse?5.7:Math.min(12*c.grip+.074*v,1080/Math.max(25,v))
+  const force=reverse?5.7:Math.min(12*c.grip*c.tyre.traction+.074*v,1080/Math.max(25,v))
   const thrust=force*c.gas*(c.shift>.043?.32:1)
-  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
+  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*c.tyre.traction*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   c.accel=approach(c.accel,direction*(thrust-braking-drag)-hill[i]*9.81,.042)
   const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?372:360)/3.6
   c.speed=direction*clamp(Math.abs(c.speed)+direction*c.accel*step,0,cap)
@@ -183,16 +207,24 @@ export function advance(c,input,options,lapCompleted,pulse){
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
   const patch=contact(c,v)
   c.gripScale=Math.sqrt(patch)
-  c.grip=c.dryGrip*patch*(off?(runoff(i)?.48:.64):1)
+  const tyre=c.tyre
+  const heat=28+Math.min(68,v*1.18)+24*c.brake+36*c.skid+10*Math.abs(c.load)-c.wet*44
+  c.temperature=approach(c.temperature,heat,tyre.tau)
+  const outside=Math.max(0,tyre.low-c.temperature,c.temperature-tyre.high)
+  c.used=Math.min(1,c.used+step*v*(1+c.skid+outside*.009)/(length*tyre.life*(tyre.grooved?1+3*c.wet:1)))
+  const condition=(1-Math.min(.19,outside*.002))*(1-.05*c.used-.23*c.used**4)
+  c.gripScale*=Math.sqrt(condition)
+  c.grip=c.dryGrip*patch*condition*(off?(runoff(i)?.48:.64)*(tyre.grooved?1.12:1):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
   c.impact=Math.max(0,c.impact-step)
   c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&Math.abs(steeringCurve[i])>.00165
+  c.gravel=off&&runoff(i)
   c.rough=off||c.kerb
   suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
-  const ds=c.speed*Math.max(0,Math.cos(c.yaw))*step/Math.max(.28,1-k*c.x)
+  const ds=c.speed*Math.max(0,Math.cos(c.yaw-c.slipAngle))*step/Math.max(.28,1-k*c.x)
   c.s=wrap(c.s+ds);c.progress+=ds
   if(c.launch&&c.progress>135)c.launch=false
   c.yaw=angleDelta(c.yaw-angleDelta(heading(c.s)-heading(prev)))

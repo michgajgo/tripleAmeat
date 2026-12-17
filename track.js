@@ -1,8 +1,8 @@
-import {route as points,monaco,yas} from './circuit.js'
+import {route as points,length,timingLine,suzuka,monaco,yas} from './circuit.js'
 import profile from './profile.json' with {type:'json'}
 import {CatmullRomCurve3,Vector3} from 'three'
 
-export const length = monaco?3337:yas?5281:7004
+export {length}
 // Widen the ribbon by 0.6 m on each side. Every edge, kerb, runoff, barrier
 // and pit coordinate below uses the same offset so the car stays on pavement.
 export const chunkCount=Math.round(length/200)
@@ -28,6 +28,11 @@ const path=curve.getSpacedPoints(length)
 // OpenF1 9935, lap 16: smoothed elevation and speed projected onto this centreline every 10 m.
 const speed=new Float32Array(length)
 for(let s=0;s<length;s++){
+  if(suzuka){
+    const phase=2*Math.PI*s/length
+    path[s].y=20-13*Math.cos(phase)-6*Math.sin(phase)-8*Math.exp(-((s-2321)**2)/68000)+9*Math.exp(-((s-4691)**2)/96000)
+    speed[s]=96;continue
+  }
   if(yas){
     path[s].y=4+2.4*Math.sin(2*Math.PI*s/length)+4.3*Math.exp(-((s-510)**2)/36000)
     speed[s]=92;continue
@@ -54,12 +59,12 @@ const radius=yas?12:5
 const east=smooth(path.map(p=>p.x),radius),south=smooth(path.map(p=>p.z),radius)
 for(let i=0;i<length;i++)path[i].set(east[i],altitude[i],south[i])
 const sample=s=>path[wrap(s)]
-export function at(s,lateral=0,up=0){
+export function at(s,lateral=0,up=0,out=new Vector3()){
   const i=Math.floor(s), f=s-i, p=sample(i), q=sample(i+1)
   const a=sample(i-2), b=sample(i+2), c=sample(i-1), d=sample(i+3)
   const dx=(b.x-a.x)*(1-f)+(d.x-c.x)*f,dz=(b.z-a.z)*(1-f)+(d.z-c.z)*f
   const scale=lateral/Math.hypot(dx,dz)
-  return new Vector3(p.x+(q.x-p.x)*f-dz*scale,p.y+(q.y-p.y)*f+up,p.z+(q.z-p.z)*f+dx*scale)
+  return out.set(p.x+(q.x-p.x)*f-dz*scale,p.y+(q.y-p.y)*f+up,p.z+(q.z-p.z)*f+dx*scale)
 }
 export const bend=Float32Array.from(path,(_,i)=>{
   const a=sample(i-8),b=sample(i),c=sample(i+8)
@@ -86,15 +91,15 @@ export function brakingProfile(grip){
   }
   return smooth(targets,32)
 }
-export const timingLine=monaco?3212:yas?5200:6880
+export {timingLine}
 export const grid={s:timingLine-10.8,x:2.85}
 export const pitStart=timingLine-22
 export const pitBox={start:pitStart-4,end:pitStart+4,left:14.65+WIDEN,right:19.6+WIDEN}
-export const pitEntry=monaco?3032:yas?4970:6668,pitWallStart=monaco?3096:yas?5040:6730,pitWallEnd=monaco?42:yas?48:108
+export const pitEntry=suzuka?5490:monaco?3032:yas?4970:6668,pitWallStart=suzuka?5600:monaco?3096:yas?5040:6730,pitWallEnd=monaco?42:yas?48:108
 export const apronEnd=monaco?128:yas?146:370
 export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
 export const inPitBox=(s,x)=>s>=pitBox.start+.4&&s<=pitBox.end-.4&&x>=pitBox.left+.6&&x<=pitBox.right-.6
-export const drsZones=yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
+export const drsZones=suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
 // Taper only the inside runoff of the three tightest Yas turns. Beyond the
@@ -106,7 +111,7 @@ export function tracksideX(s,x){
   const factor=.22+.78*ease((distance-12)/28)
   return Math.sign(x)*(roadHalf+(Math.abs(x)-roadHalf)*factor)
 }
-export const trackside=(s,x=0,y=0)=>at(s,tracksideX(s,x),y)
+export const trackside=(s,x=0,y=0,out)=>at(s,tracksideX(s,x),y,out)
 export function pitX(s){
   const u=s>=pitEntry?s-length:s
   if((monaco||yas)&&s<apronEnd)return 12.6-9*ease((s-20)/108)
@@ -121,4 +126,4 @@ export function nearRoad(p,r){
   }
   return false
 }
-export function runoff(s){if(monaco||yas)return false;return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)}
+export function runoff(s){if(suzuka)return s>380&&s<670||s>1950&&s<2300||s>3350&&s<3850||s>4750&&s<5050;if(monaco||yas)return false;return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)}

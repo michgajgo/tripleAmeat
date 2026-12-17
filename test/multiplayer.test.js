@@ -50,15 +50,15 @@ test('No Wi-Fi gate: host sees guest motion, guest receives host motion and a sh
   host.leave();assert.equal(guest.getState().errorKey,'host-left')
 })
 
-test('Full rooms reject the ninth player and reuse a slot after a guest leaves',t=>{
+test('Full rooms reject the eleventh player and reuse a slot after a guest leaves',t=>{
   const add=room(t),host=add();host.host()
-  const code=host.getState().code,guests=Array.from({length:8},()=>add())
+  const code=host.getState().code,guests=Array.from({length:10},()=>add())
   for(const p of guests)p.join(code)
-  assert.equal(guests[7].getState().errorKey,'room-full')
-  assert.equal(host.getState().players.length,8)
-  guests[1].leave();guests[7].join(code)
-  assert.equal(guests[7].getState().players.at(-1).slot,2)
-  assert.equal(host.getState().players.length,8)
+  assert.equal(guests[9].getState().errorKey,'room-full')
+  assert.equal(host.getState().players.length,10)
+  guests[1].leave();guests[9].join(code)
+  assert.equal(guests[9].getState().players.at(-1).slot,2)
+  assert.equal(host.getState().players.length,10)
 })
 
 test('Guest loads the room circuit before taking a place on the grid',t=>{
@@ -73,4 +73,46 @@ test('Every multiplayer failure has a player-facing Korean message',()=>{
   for(const key of ['room-not-found','room-full','signal','host-left','host-gone','code']){
     assert.ok(MULTIPLAYER_ERRORS[key]&&MULTIPLAYER_ERRORS[key].length>5,key)
   }
+})
+
+test('Host can pass the lobby to a guest with a new code',t=>{
+  const add=room(t),host=add(),first=add(),second=add()
+  host.host()
+  const code=host.getState().code
+  first.join(code);second.join(code)
+  host.handoff()
+  assert.equal(host.connected,false)
+  assert.equal(first.role,'host')
+  assert.equal(second.role,'guest')
+  assert.equal(first.getState().code,second.getState().code)
+  assert.equal(first.getState().players.length,2)
+})
+
+test('Each driver controls their own name across roster changes',t=>{
+  const add=room(t),host=add(),guest=add(),third=add()
+  host.host()
+  const code=host.getState().code
+  guest.join(code)
+  assert.equal(guest.rename('   '),false)
+  guest.rename('  은빛   레이서  ')
+  host.rename('Pilot')
+  third.join(code)
+  assert.deepEqual(third.getState().players.map(p=>p.name),['Pilot','은빛 레이서','게스트 2'])
+  third.leave()
+  assert.deepEqual(host.getState().players,guest.getState().players)
+  assert.equal(guest.getState().players[1].name,'은빛 레이서')
+})
+
+test('Ghost interpolation crosses the lap seam, skips duplicates and expires',async()=>{
+  const {MotionBuffer}=await import('../ghost-motion.js')
+  const m=new MotionBuffer(1000)
+  m.push({s:998,x:0,v:80},0,100)
+  m.push({s:2,x:0,v:80},50,150)
+  m.push({s:2,x:0,v:80},90,150)
+  assert.equal(m.count,2)
+  m.sample(90,.016)
+  assert.ok(m.s<1||m.s>999)
+  m.sample(160,.07)
+  assert.ok(m.s>2&&m.s<8)
+  assert.equal(m.sample(1800,.016),false)
 })

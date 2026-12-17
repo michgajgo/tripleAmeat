@@ -1,11 +1,14 @@
+import {Standings} from './standings.js'
+import {length,timingLine} from './circuit.js'
+import {RED_MS} from './launch.js'
 import {openLinks} from './room-links.js'
 
-export const MAX_PLAYERS=8,CODE_LENGTH=6
+export const MAX_PLAYERS=10,CODE_LENGTH=6
 const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-export const PLAYER_COLORS=['#ffd12e','#38d6ff','#ff6885','#75f59b','#c896ff','#ff9a45','#6aa5ff','#f5ee72']
+export const PLAYER_COLORS=['#ffd12e','#38d6ff','#ff6885','#75f59b','#c896ff','#ff9a45','#6aa5ff','#f5ee72','#ff8145','#859aff']
 export const MULTIPLAYER_ERRORS={
   'room-not-found':'방을 찾을 수 없어요. 방 코드와 방장이 접속 중인지 확인해 주세요.',
-  'room-full':'방 인원이 가득 찼어요. (최대 8명)',
+  'room-full':'방 인원이 가득 찼어요. (최대 10명)',
   'signal':'연결이 지연되고 있어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
   'host-left':'방장이 방을 닫았어요.',
   'host-gone':'방장과의 연결이 끊어졌어요.',
@@ -18,17 +21,21 @@ export function makeRoomCode(){
   return Array.from(crypto.getRandomValues(new Uint8Array(CODE_LENGTH)),b=>chars[b%chars.length]).join('')
 }
 const guestId=id=>typeof id==='string'&&/^[0-9a-f]{24}$/.test(id)
-const player=(id,slot)=>({id,slot,color:PLAYER_COLORS[slot],name:slot?`게스트 ${slot}`:'방장'})
+export function driverName(value){
+  if(typeof value!=='string')return ''
+  return Array.from(value.normalize('NFC').replace(/[\p{Cc}\p{Cf}<>]/gu,'').replace(/\s+/g,' ').trim()).slice(0,12).join('')
+}
+const player=(id,slot,name)=>({id,slot,color:PLAYER_COLORS[slot],name:driverName(name)||(slot?`게스트 ${slot}`:'방장')})
 function carState(s){
   if(!s||!Number.isFinite(s.s)||!Number.isFinite(s.x))return null
   const n=(x,a,b)=>Number.isFinite(x)?Math.round(Math.min(b,Math.max(a,x))*1000)/1000:0
-  return {s:n(s.s,0,7003.999),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b}
+  return {s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs}
 }
 
 // One authoritative roster and race clock. A guest can retry the same hello
 // over a different route without taking a second slot or restarting the race.
 export function createMultiplayer(cb={},connect=openLinks){
-  let room=null,errorKey=null
+  let room=null,errorKey=null,name=driverName(cb.name)
   function getState(){
     const r=room
     return {role:r?.role??null,status:r?.status??'idle',code:r?.code??'',selfId:r?.id??null,
@@ -49,11 +56,11 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(notify){emit();cb.onLeave?.(reason||'left')}
   }
   function snapshot(r,echo){
-    return {type:'room',players:r.players.map(p=>[p.id,p.slot]),rev:r.rev,env:r.env,race:r.race,
+    return {type:'room',players:r.players.map(p=>[p.id,p.slot,p.name]),rev:r.rev,env:r.env,race:r.race,
       startAt:r.startAt,clock:Date.now(),echo}
   }
   function roster(r){
-    r.players=[player('host',0),...Array.from(r.peers.values(),rec=>player(rec.id,rec.slot))]
+    r.players=[player('host',0,name),...Array.from(r.peers.values(),rec=>player(rec.id,rec.slot,rec.name))]
     r.rev++;broadcast(r,snapshot(r));emit()
   }
   function hostMessage(r,id,msg,link){
@@ -64,45 +71,58 @@ export function createMultiplayer(cb={},connect=openLinks){
       if(!rec){
         if(r.players.length>=MAX_PLAYERS){link.send(id,{type:'full'});return}
         let slot=1;while(r.players.some(p=>p.slot===slot))slot++
-        rec={id,slot,lastSeen:Date.now(),link,seq:0,lastSent:0}
+        rec={id,slot,name:driverName(msg.name),route:msg.route||0,lastSeen:Date.now(),link,seq:0,outSeq:0,lastSent:0}
         r.peers.set(id,rec)
-        r.players.push(player(id,slot));r.rev++
+        r.players.push(player(id,slot,rec.name));r.rev++
         const update=snapshot(r,msg.sent)
         for(const peer of r.peers.values())send(peer,peer===rec?update:snapshot(r))
         emit();return
       }
+      if((msg.route||0)<rec.route)return
+      rec.route=msg.route||0
       rec.link=link
     }
     if(!rec||link!==rec.link)return
     rec.lastSeen=Date.now()
+    if(msg.type==='rename'||msg.type==='ping'||msg.type==='hello'){
+      const next=driverName(msg.name)
+      if(next&&next!==rec.name){rec.name=next;roster(r)}
+    }
     if(msg.type==='bye'){r.peers.delete(id);roster(r)}
     else if(msg.type==='hello'||msg.type==='ping'){
       send(rec,msg.type==='hello'||msg.rev!==r.rev?snapshot(r,msg.sent):{type:'pong',echo:msg.sent,clock:Date.now()})
     }else if(msg.type==='car'&&r.race&&msg.race===r.race&&msg.seq>rec.seq){
       const state=carState(msg.state);if(!state)return
+      r.board.sample(id,state.s,Date.now())
       rec.seq=msg.seq;rec.state=state;rec.moved=Date.now()
       cb.onState?.(id,state)
     }
   }
   function guestMessage(r,id,msg,link){
     if(id!=='host'||(link!==r.link&&msg.type!=='room'))return
+    if(msg.type==='handoff'&&r.role==='guest'&&guestId(msg.successor)&&normalizeCode(msg.code)===msg.code&&msg.code.length===6){
+      open(r.id===msg.successor,msg.code)
+      cb.onHandoff?.()
+      return
+    }
     if(msg.type==='closed'){finish('host-left');return}
     if(msg.type==='full'){finish('room-full');return}
-    if(msg.type==='course'&&['spa','monaco','yas'].includes(msg.circuit)&&msg.circuit!==cb.circuit){
+    if(msg.type==='course'&&['spa','monaco','yas','suzuka'].includes(msg.circuit)&&msg.circuit!==cb.circuit){
       finish(null,false);cb.onCourse?.(msg.circuit,r.code);return
     }
     const now=Date.now()
     if(msg.type==='room'){
+      if(r.link?.open&&r.link.kind==='direct'&&link.kind!=='direct'&&now-r.lastSeen<2200)return
       if(!Array.isArray(msg.players)||msg.players.length>MAX_PLAYERS||msg.rev<r.rev)return
       const players=[]
       for(const pair of msg.players){
         if(!Array.isArray(pair))return
-        const [pid,slot]=pair
+        const [pid,slot,nickname]=pair
         if(!Number.isInteger(slot)||slot<0||slot>=MAX_PLAYERS||(slot===0?pid!=='host':!guestId(pid)))return
-        players.push(player(pid,slot))
+        players.push(player(pid,slot,nickname))
       }
       if(!players.some(p=>p.id===r.id))return
-      r.lastSeen=now;r.link=link;r.role='guest';r.status='joined'
+      r.attempt=0;r.lastSeen=now;r.link=link;r.role='guest';r.status='joined'
       r.players=players;r.rev=msg.rev
       if(Number.isFinite(msg.echo))r.delay=Math.min(900,Math.max(0,(now-msg.echo)/2))
       const fresh=msg.race>r.race
@@ -111,29 +131,44 @@ export function createMultiplayer(cb={},connect=openLinks){
         // Translate the host's countdown into local time, even when the two
         // device clocks disagree. Late joiners won't replay the red lights.
         r.env={...msg.env,startAt:now+(msg.startAt-msg.clock)-r.delay}
-        r.carSeq=0
+        r.carSeq=0;r.loss=0
       }
       emit();if(fresh)cb.onStart?.(r.env)
       return
     }
     if(!r.role)return
     r.lastSeen=now
-    if(msg.type==='pong'&&Number.isFinite(msg.echo))r.delay=Math.min(r.delay,(now-msg.echo)/2)
+    if(msg.type==='pong'&&Number.isFinite(msg.echo))r.delay=.75*r.delay+.25*Math.max(0,(now-msg.echo)/2)
     if(!r.race||msg.race!==r.race)return
+    if(msg.type==='board'&&Array.isArray(msg.rows)&&msg.rows.length<=MAX_PLAYERS)cb.onBoard?.(msg.rows,r.env,Math.round(2*r.delay),Math.round(100*(r.loss||0)))
     if(msg.type==='env'&&msg.env){r.env=msg.env;cb.onEnv?.(msg.env)}
     if(msg.type==='cars'&&msg.seq>r.carSeq&&Array.isArray(msg.cars)){
+      if(r.carSeq){
+        const span=msg.seq-r.carSeq
+        r.loss=.95*(r.loss||0)+.05*(span-1)/span
+      }
       r.carSeq=msg.seq
       for(const row of msg.cars.slice(0,MAX_PLAYERS)){
         if(!Array.isArray(row)||row[0]===r.id||!r.players.some(p=>p.id===row[0]))continue
-        const state=carState(row[1]);if(state)cb.onState?.(row[0],state)
+        const state=carState(row[1])
+        if(state)cb.onState?.(row[0],state,row[2])
       }
     }
   }
-  function hello(r){
+  function rename(value){
+    const next=driverName(value)
+    if(!room?.role||!next)return false
+    name=next
+    if(room.host)roster(room)
+    else room.link.send('host',{type:'rename',name})
+    return true
+  }
+  function hello(r,preferred){
     const routes=r.links.filter(link=>link.open)
     if(!routes.length)return
-    r.link=routes[r.attempt++%routes.length]
-    r.link.send('host',{type:'hello',sent:Date.now(),circuit:cb.circuit})
+    r.link=preferred||routes[r.attempt%routes.length]
+    r.attempt++
+    r.link.send('host',{type:'hello',name,route:++r.route,sent:Date.now(),circuit:cb.circuit})
     r.lastHello=Date.now()
   }
   function heartbeat(r){
@@ -142,40 +177,47 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(r.host){
       for(const rec of r.peers.values())if(now-rec.lastSeen>16000){r.peers.delete(rec.id);roster(r)}
     }else if(now-r.lastSeen>14500)finish('host-gone')
-    else if(!r.role||!r.link?.open||now-r.lastSeen>4700){if(now-r.lastHello>1100)hello(r)}
-    else r.link.send('host',{type:'ping',sent:now,rev:r.rev})
+    else if(!r.role||!r.link?.open||now-r.lastSeen>2300){if(now-r.lastHello>Math.min(4000,300*2**Math.min(3,r.attempt)))hello(r)}
+    else if(now-(r.lastPing||0)>950){r.lastPing=now;r.link.send('host',{type:'ping',name,sent:now,rev:r.rev})}
   }
   // At most one snapshot per display interval, regardless of room size.
-  // Bundle all other cars for each guest; the relay gets at most 10 Hz.
+  // Bundle all other cars for each guest; the relay gets at most 12.5 Hz.
   function stream(r){
-    if(!r.race||!r.peers.size)return
+    if(!r.race)return
+    if(!r.lastBoard||Date.now()-r.lastBoard>=250){
+      r.lastBoard=Date.now()
+      const rows=r.board.table(r.players)
+      cb.onBoard?.(rows,r.env,null)
+      broadcast(r,{type:'board',race:r.race,rows})
+    }
+    if(!r.peers.size)return
     const now=performance.now(),cars=[]
-    if(r.state&&Date.now()-r.moved<400)cars.push(['host',r.state])
-    for(const rec of r.peers.values())if(rec.state&&Date.now()-rec.moved<400)cars.push([rec.id,rec.state])
+    if(r.state&&Date.now()-r.moved<400)cars.push(['host',r.state,r.moved])
+    for(const rec of r.peers.values())if(rec.state&&Date.now()-rec.moved<400)cars.push([rec.id,rec.state,rec.moved])
     if(!cars.length)return
-    const packet={type:'cars',race:r.race,seq:++r.seq,cars}
+    const packet={type:'cars',race:r.race,cars}
     for(const rec of r.peers.values()){
-      if(rec.link.kind==='relay'&&now-rec.lastSent<95)continue
-      rec.lastSent=now;send(rec,packet)
+      if(rec.link.kind==='relay'&&now-rec.lastSent<75)continue
+      rec.lastSent=now;send(rec,{...packet,seq:++rec.outSeq})
     }
   }
   function open(host,code){
     finish(null,false)
     if(code.length!==CODE_LENGTH){finish('code');return false}
     const id=host?'host':Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('')
-    const r=room={host,code,id,status:host?'creating':'joining',peers:new Map(),players:[],links:[],attempt:0,
+    const r=room={host,code,id,status:host?'creating':'joining',peers:new Map(),players:[],links:[],attempt:0,route:0,
       created:Date.now(),lastHello:0,lastSeen:Date.now(),lastSent:0,seq:0,carSeq:0,rev:0,race:0,delay:0}
     emit()
-    r.timer=setInterval(()=>{if(room===r)heartbeat(r)},1500)
+    r.timer=setInterval(()=>{if(room===r)heartbeat(r)},300)
     r.close=connect(code,id,link=>{
       if(room!==r)return
       if(host){
         if(r.role)return
-        r.role='host';r.status='hosting';r.players=[player('host',0)]
-        r.stream=setInterval(()=>stream(r),50);emit()
+        r.role='host';r.status='hosting';r.players=[player('host',0,name)]
+        r.stream=setInterval(()=>stream(r),40);emit()
       }else{
         if(!r.links.includes(link))r.links.push(link)
-        if(!r.role&&!r.link?.open)hello(r)
+        if(!r.link?.open||link.kind==='direct'||(!r.role&&r.link.kind!=='direct'))hello(r,link)
       }
     },(from,msg,link)=>{
       if(room!==r||!msg||typeof msg!=='object')return
@@ -183,9 +225,20 @@ export function createMultiplayer(cb={},connect=openLinks){
     })
     return true
   }
+  function handoff(){
+    const r=room
+    if(r?.role!=='host'||!r.peers.size)return
+    const successor=r.players[1].id,code=makeRoomCode()
+    // Guests reconnect to a fresh namespace so an old PeerJS host lease
+    // cannot block the successor. The next race starts from the lobby.
+    for(const rec of [...r.peers.values()])send(rec,{type:'handoff',successor,code})
+    r.role=null
+    finish(null)
+  }
   function startRace(env){
     const r=room;if(r?.role!=='host')return
     r.startAt=Date.now()+650;r.race++;r.rev++;r.env={...env,startAt:r.startAt};r.state=null
+    r.board=new Standings(length,timingLine,r.startAt+RED_MS,env.laps)
     for(const rec of r.peers.values())rec.state=null
     broadcast(r,snapshot(r));emit();return r.env
   }
@@ -195,12 +248,12 @@ export function createMultiplayer(cb={},connect=openLinks){
   }
   function sendState(state){
     const r=room;if(!r?.race||!state)return
-    if(r.host){r.state=carState(state);r.moved=Date.now();return}
+    if(r.host){r.board.sample(r.id,state.s,Date.now());r.state=carState(state);r.moved=Date.now();return}
     const now=performance.now()
-    if(r.link.kind==='relay'&&now-r.lastSent<95)return
+    if(r.link.kind==='relay'&&now-r.lastSent<75)return
     r.lastSent=now;r.link.send('host',{type:'car',race:r.race,seq:++r.seq,state:carState(state)})
   }
   return {host:()=>open(true,makeRoomCode()),join:code=>open(false,normalizeCode(code)),leave:()=>finish(null),
-    startRace,broadcastEnv,sendState,getState,clearError(){errorKey=null},
+    rename,handoff,startRace,broadcastEnv,sendState,getState,clearError(){errorKey=null},
     get connected(){return !!room?.role},get role(){return room?.role??null}}
 }

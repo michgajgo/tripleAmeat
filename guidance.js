@@ -38,6 +38,7 @@ export function makeGuidance(scene){
         gl_FragColor=vec4(color+vec3(.09*body),fade*(.67*body+.24*glow));
       }`})
   const mesh=new T.Mesh(geo,surface);mesh.frustumCulled=false;mesh.renderOrder=-1;scene.add(mesh)
+  const point=new T.Vector3()
   let cached='',lastPlan
   return (c,enabled)=>{
     mesh.visible=enabled&&c.gear>0&&!c.pit
@@ -51,7 +52,7 @@ export function makeGuidance(scene){
       const distance=j*2,s=wrap(start+distance)
       const x=gridLine(s,c.launch),speed=c.limit[s]*c.gripScale,fall=(speed-c.limit[wrap(s+10)]*c.gripScale)/3
       for(let k=0;k<2;k++){
-        const lateral=k?1.67:-1.67,p=at(s,x+lateral,.034)
+        const lateral=k?1.67:-1.67,p=at(s,x+lateral,.034,point)
         pos.setXYZ(j*2+k,p.x,p.y,p.z);guide.setXYZW(j*2+k,lateral,distance,speed,fall)
       }
       if(j===intervals)geo.setDrawRange(0,j*6)

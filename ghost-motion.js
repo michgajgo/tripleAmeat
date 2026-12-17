@@ -1,0 +1,57 @@
+// Arrival time drives playback. Host timestamps only identify repeated samples,
+// so devices need no common clock for interpolation.
+export class MotionBuffer {
+  constructor(length){
+    this.length=length
+    this.samples=Array.from({length:10},()=>({}))
+    this.clear()
+  }
+  clear(){
+    this.count=0;this.head=0;this.interval=45;this.jitter=0
+    this.stamp=undefined;this.time=-Infinity;this.playing=false
+  }
+  delta(d){return d-this.length*Math.round(d/this.length)}
+  push(state,now,stamp){
+    if(Number.isFinite(stamp)&&stamp===this.stamp)return
+    const prev=this.samples[this.head],gap=now-this.time
+    if(this.count&&(gap>550||Math.abs(this.delta(state.s-prev.s))>65))this.clear()
+    if(this.count){
+      this.jitter+=(Math.abs(gap-this.interval)-this.jitter)*.18
+      this.interval+=(gap-this.interval)*.16
+    }
+    this.stamp=stamp;this.time=now
+    this.head=(this.head+1)%this.samples.length
+    this.count=Math.min(this.count+1,this.samples.length)
+    const h=this.samples[this.head]
+    h.t=now;h.s=state.s;h.x=state.x;h.yaw=state.yaw||0
+    h.v=state.v||0;h.st=state.st||0;h.br=!!state.b
+  }
+  sample(now,dt){
+    if(!this.count||now-this.time>1500)return false
+    const delay=Math.min(155,Math.max(65,this.interval*1.35+this.jitter*1.7))
+    const target=now-delay,n=this.samples.length
+    let i=this.head,b=this.samples[i],a=b
+    for(let j=1;j<this.count&&a.t>target;j++){
+      b=a;i=(i+n-1)%n;a=this.samples[i]
+    }
+    const u=Math.max(0,Math.min(1,(target-a.t)/Math.max(1,b.t-a.t)))
+    const ahead=Math.min(.18,Math.max(0,(target-b.t)*.001))
+    let s=a.s+this.delta(b.s-a.s)*u+Math.cos(b.yaw)*b.v*ahead
+    let x=a.x+(b.x-a.x)*u+Math.sin(b.yaw)*b.v*ahead
+    // Ease the correction after a loss without accumulating unbounded drift.
+    if(this.playing){
+      const predicted=this.s+this.v*Math.cos(this.yaw)*dt
+      const error=this.delta(s-predicted)
+      if(Math.abs(error)<16){
+        const keep=Math.exp(-dt/.035)
+        s-=error*keep
+        x+=(this.x-x)*keep
+      }
+    }
+    this.s=(s%this.length+this.length)%this.length;this.x=x
+    this.yaw=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*u
+    this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br
+    this.playing=true
+    return true
+  }
+}

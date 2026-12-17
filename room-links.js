@@ -18,7 +18,7 @@ export function openLinks(code,id,ready,receive){
       const from=host?channel.peer.slice(prefix.length):'host'
       const link={kind:'direct',get open(){return channel.open},send(to,msg){
         if(!channel.open||to!==from)return
-        if(msg.type==='cars'&&channel.dataChannel?.bufferedAmount>8192)return
+        if((msg.type==='cars'||msg.type==='car')&&channel.dataChannel?.bufferedAmount>8192)return
         try{channel.send(msg)}catch{/* heartbeat will retry another route */}
       }}
       channel.on('error',()=>channel.close())
@@ -53,6 +53,7 @@ export function openLinks(code,id,ready,receive){
       let subscribed=false
       const link={kind:'relay',get open(){return subscribed&&client.connected},async send(to,msg){
         if(!this.open)return
+        if((msg.type==='car'||msg.type==='cars')&&client.stream?.socket?.bufferedAmount>16384)return
         const iv=crypto.getRandomValues(new Uint8Array(12)),topic=root+to
         try{
           const data=encode.encode(JSON.stringify([id,msg]))
@@ -80,7 +81,7 @@ export function openLinks(code,id,ready,receive){
     }
   }
   direct().catch(()=>{})
-  relayTimer=setTimeout(()=>relays().catch(()=>{}),host?0:1100)
+  relayTimer=setTimeout(()=>relays().catch(()=>{}),0)
   return ()=>{
     closed=true;clearTimeout(relayTimer)
     // Give the last encrypted 'bye' or 'closed' packet a chance to flush.

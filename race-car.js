@@ -64,6 +64,7 @@ function wheels(){
       g.rotate(Math.PI)
     }
   })
+  const rotor=new T.MeshBasicMaterial({color:0x463633})
   const band=new T.MeshBasicMaterial({map:marking,transparent:true,depthWrite:false})
   for(const side of [-1,1])for(const z of [-1.54,1.58]){
     const wheel=new T.Group(),w=z>0?.211:.161
@@ -72,13 +73,15 @@ function wheels(){
     tire.rotation.z=Math.PI/2;wheel.add(tire)
     const rim=new T.Mesh(new T.CylinderGeometry(.229,.229,2*w+.012,40),hub);rim.rotation.z=Math.PI/2;wheel.add(rim)
     for(const sign of z<0?[side,-side]:[side]){
-      for(const [radius,material,offset] of [[.229,face,.008],[.345,band,.009]]){
-        const disk=new T.Mesh(new T.CircleGeometry(radius,72),material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
+      for(const [radius,material,offset] of [[.229,face,.008],[.182,rotor,.011],[.345,band,.009]]){
+        const disk=new T.Mesh(material===rotor?new T.RingGeometry(.156,.182,48):new T.CircleGeometry(radius,72),material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
       }
     }
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
   function animate(c,frontOnly=false){
+    const heat=Math.min(1,c.brake*Math.abs(c.speed)/52)
+    rotor.color.setRGB(.055+.94*heat,.036+.094*heat,.03)
     band.color.set(c.tyre.color)
     const pattern=patterns[c.tyre.code==='W'?2:c.tyre.code==='I'?1:0]
     if(tyre.map!==pattern){tyre.map=tyre.bumpMap=pattern;tyre.bumpScale=pattern===tread?.0024:.012}
@@ -264,7 +267,19 @@ export function makeCar(){
     for(let i=0;i<32;i++)for(let j=0;j<32;j++)if((i+j)%4<2)g.fillRect(4*i,4*j,3,4)
   })
   carbonWeave.wrapS=carbonWeave.wrapT=T.RepeatWrapping;carbonWeave.repeat.set(6,1.4)
-  const weave=new T.MeshStandardMaterial({map:carbonWeave,roughness:.37,metalness:.38})
+  const weave=new T.MeshStandardMaterial({map:carbonWeave,bumpMap:carbonWeave,bumpScale:.003,roughness:.37,metalness:.38})
+  flap.material=weave
+  for(const side of [-1,1]){
+    // Rear wing actuator linkage and brake duct lips, merged with existing parts.
+    tube(trim,[0,.86,1.94],[side*.034,.946,2.19],.011)
+    for(const z of [-1.54,1.58]){
+      const x=side*(z<0?.639:.55)
+      add(new T.TorusGeometry(.116,.016,8,28).rotateY(Math.PI/2),carbon,x,.365,z)
+    }
+  }
+  const hotRim=bright.clone()
+  hotRim.emissive.setHex(0xff4314)
+  exhaust.material=hotRim
   const lip=new T.Mesh(new T.BoxGeometry(1.198,.052,.214),weave)
   lip.rotation.x=-.27;lip.position.set(0,.686,2.12);car.add(lip)
   for(const [mat,arr] of parts){car.add(new T.Mesh(mergeGeometries(arr),mat));arr.forEach(g=>g.dispose())}
@@ -274,6 +289,14 @@ export function makeCar(){
   function makeGhost(color){
     const group=new T.Group()
     const material=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
+    material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float rim=pow(1.0-abs(dot(normalize(normal),normalize(vViewPosition))),2.2);
+        outgoingLight+=emissive*(rim*1.65+0.055*sin(vViewPosition.y*94.0));
+        diffuseColor.a=min(0.94,diffuseColor.a*(1.0+rim));
+        #include <opaque_fragment>
+      `)
+    }
     const chassis=ghostChassis.clone(true),wheels=ghostWheels.clone(true)
     for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){o.material=material;o.castShadow=false;o.receiveShadow=false;o.renderOrder=4}})
     group.add(chassis,wheels)
@@ -325,6 +348,7 @@ export function makeCar(){
       panel.clearcoatRoughness=.11-.065*wet
       panel.envMapIntensity=1.06+wet*.27
     }
+    hotRim.emissiveIntensity=c.gas*Math.min(1,c.rpm/12500)
     wheelGroup.animate(c,inside)
     const braking=c.braking,flash=Math.floor(performance.now()/1000)%2===0
     const level=inside||!flash?0:Math.max(braking?.68:0,clamp(env?.lamp??0,0,1))

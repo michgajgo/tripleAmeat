@@ -8,6 +8,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@fontsource/barlow-condensed": "^5.2.0",
     "@fontsource/orbitron": "^5.2.0",
     "lucide": "^0.545.0",

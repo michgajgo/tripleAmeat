@@ -1,5 +1,7 @@
 // Synthesis only. Both exhaust banks, gear mesh and intake follow crank speed;
 // road, shift and slip noise have independent envelopes.
+let spatial,remoteGain,remoteTone
+let effects,whistle,boost,crash,lastCrash=-1
 let ctx,master,load,wind,road,filter,tones,intake,scrub,shift,previousGear,overrun,tunnelSend
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
@@ -22,7 +24,18 @@ function init(){
   tunnelSend=null
   master=ctx.createGain();master.gain.value=0
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-11;comp.knee.value=13;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.16
-  comp.connect(ctx.destination);master.connect(comp)
+  const eq=ctx.createBiquadFilter(),limiter=ctx.createDynamicsCompressor()
+  eq.type='highshelf';eq.frequency.value=6200;eq.gain.value=-2
+  limiter.threshold.value=-3;limiter.knee.value=0;limiter.ratio.value=20
+  limiter.attack.value=.001;limiter.release.value=.09
+  master.connect(eq);eq.connect(comp);comp.connect(limiter);limiter.connect(ctx.destination)
+  effects=ctx.createGain();effects.connect(master)
+  spatial=ctx.createPanner();spatial.panningModel='equalpower';spatial.refDistance=6
+  remoteTone=ctx.createOscillator();remoteTone.type='triangle'
+  remoteGain=ctx.createGain();remoteGain.gain.value=0
+  remoteTone.connect(remoteGain);remoteGain.connect(spatial);spatial.connect(effects);remoteTone.start()
+  whistle=ctx.createOscillator();boost=ctx.createGain();boost.gain.value=0
+  whistle.connect(boost);boost.connect(master);whistle.start()
   filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=.68;filter.connect(master)
   load=ctx.createGain();load.connect(filter)
   const noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=noise.getChannelData(0)
@@ -55,10 +68,10 @@ function init(){
   ]
   function hiss(freq,q=1){
     const {gain,band}=noiseBand('bandpass',freq,q)
-    gain.connect(master);return {node:gain,level:gain.gain,pitch:band.frequency}
+    gain.connect(effects);return {node:gain,level:gain.gain,pitch:band.frequency}
   }
   wind=hiss(2650,.48);road=hiss(122,.75);intake=hiss(1420,1.55);scrub=hiss(840,3.1)
-  shift=hiss(190,.73);overrun=hiss(410,1.67)
+  crash=hiss(120,1);shift=hiss(190,.73);overrun=hiss(410,1.67)
 }
 
 // The direct engine stays in the centre. Each ear hears the soffit, the
@@ -98,14 +111,37 @@ export function quiet(){
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
 }
-export function motor(car,env,tunnel=0){
+// A single spatial voice follows the nearest rival to bound the mix in a pack.
+export function rival(lateral,along,speed,relative){
+  if(!playing||!audible())return
+  const t=ctx.currentTime,d=Math.hypot(lateral,along)
+  remoteGain.gain.setTargetAtTime(d<70?.048*(1-d/70):0,t,.045)
+  if(d>=70)return
+  const radial=relative*along/Math.max(1,d)
+  remoteTone.frequency.setTargetAtTime((145+Math.abs(speed)*2.1)*343/(343+radial),t,.04)
+  spatial.positionX.setTargetAtTime(lateral,t,.04)
+  spatial.positionZ.setTargetAtTime(-along,t,.04)
+}
+export function motor(car,env,tunnel=0,mix={}){
   if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
   // Around 250–275 Hz under load, with a second peak an octave above it.
   const rate=car.rpm/40*(1+.0017*Math.sin(t*45)+.004*(1-pedal)*Math.sin(t*27))
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
-  if(!playing){playing=true;master.gain.cancelScheduledValues(t);set(master.gain,.78,.021)}
+  if(!playing){playing=true;master.gain.cancelScheduledValues(t);}
+  set(master.gain,mix.muted?0:.78*(mix.volume??1))
+  set(effects.gain,mix.sfx??1)
+  set(whistle.frequency,650+rate*4.5)
+  set(boost.gain,.019*pedal*Math.min(1,v/60)*(mix.engine??1))
+  if(car.hit&&t-lastCrash>.3){
+    lastCrash=t
+    set(crash.pitch,car.wall===1?640:car.wall===2?85:162)
+    crash.level.cancelScheduledValues(t)
+    set(crash.level,car.hit*2,.003)
+    crash.level.setTargetAtTime(0,t+.025,.073)
+    car.hit=0
+  }
   if(tunnel>0&&!tunnelSend)tunnelSend=makeTunnel()
   // Fade the input, not the return: the last shift rings out past the exit.
   if(tunnelSend)set(tunnelSend,.91*tunnel,.033)
@@ -123,11 +159,13 @@ export function motor(car,env,tunnel=0){
   set(tones[2].gain,.23+pedal*.76+Number(car.gear<0)*.36)
   const cut=car.shift>.041
   set(filter.frequency,870+rate*4.8+pedal*(cut?950:2600),.038)
-  set(load.gain,(.43+pedal*.5)*(cut?.43:1),cut?.009:.034)
+  set(load.gain,(mix.engine??1)*(.43+pedal*.5)*(cut?.43:1),cut?.009:.034)
   set(intake.pitch,rate*5.45);set(intake.level,.061+.13*pedal)
   set(wind.pitch,1050+v*16);set(wind.level,(.009+v*v*.000023+(car.drs?.025:0))*(1-.38*tunnel),.071)
-  set(road.pitch,car.kerb?74+v*1.4:112+v*.3)
-  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?.81:0)+car.impact*2.6,.028)
-  set(scrub.pitch,513+v*6.3);set(scrub.level,car.skid*.6+car.brake*.17)
+  set(road.pitch,car.kerb?74+v*1.4:car.gravel?810+v*4:car.rough?225+v:112+v*.3)
+  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?.81:0)+car.impact*.6,.028)
+  set(scrub.pitch,(513+v*6.3)*(car.tyre?.tone??1));set(scrub.level,car.skid*.6+car.brake*.17)
   set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.23+.16*car.brake),.042)
 }
+
+if(typeof window!=='undefined')window.addEventListener('pagehide',e=>{if(!e.persisted)ctx?.close()})
