@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
-  <title>TRIPLE A — 스파 · 모나코 · 야스 마리나 타임 트라이얼</title>
-  <meta name="description" content="스파, 모나코, 야스 마리나의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
-  <meta property="og:title" content="TRIPLE A — 스파 · 모나코 · 야스 마리나 타임 트라이얼">
-  <meta property="og:description" content="스파의 숲과 모나코의 항구, 아부다비 야스 마리나를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
+  <title>TRIPLE A — 스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼</title>
+  <meta name="description" content="스파, 모나코, 야스 마리나, 스즈카의 3D 콕핏에서 추천 주행선을 따라 달리고 나만의 랩 기록에 도전하세요.">
+  <meta property="og:title" content="TRIPLE A — 스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼">
+  <meta property="og:description" content="스파의 숲과 모나코의 항구, 아부다비 야스 마리나와 일본 스즈카를 달려요. 포뮬러 머신의 운전석에서 최고 기록에 도전하세요.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://tripleameat-app.baze.cloud/">
   <meta property="og:image" content="https://tripleameat-app.baze.cloud/og.jpg">
@@ -34,18 +34,18 @@
       <div id="compoundList"></div>
     </section>
   </section>
-  <main id="race" aria-label="스파 · 모나코 · 야스 마리나 타임 트라이얼">
-    <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 타임 트라이얼</h1>
+  <main id="race" aria-label="스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼">
+    <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼</h1>
     <div id="gridSignal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <output id="standings" hidden></output><div class="hud">
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
-      <span id="conditions" aria-label="현재 시각과 날씨"><button type="button" id="clock" title="눌러서 시간 바꾸기" aria-label="시각 바꾸기">08:00</button><i></i><button type="button" id="weather" title="눌러서 날씨 바꾸기" aria-label="날씨 바꾸기">맑음</button></span>
-      <span id="fps" hidden></span>
-      <div class="tyreBox" id="tyreBox"><small id="thermal"></small>
+      <div class="tyreBox" id="tyreBox">
         <button type="button" id="fitted" aria-label="미디엄 타이어, 눌러서 바꾸기" title="미디엄 타이어 · 눌러서 바꾸기" aria-haspopup="listbox" aria-controls="tyreMenu" aria-expanded="false">M</button>
         <div class="tyreMenu" id="tyreMenu" role="listbox" aria-label="타이어 종류" hidden></div>
       </div>
+      <span id="conditions" aria-label="현재 시각과 날씨"><button type="button" id="clock" title="눌러서 시간 바꾸기" aria-label="시각 바꾸기">08:00</button><i></i><button type="button" id="weather" title="눌러서 날씨 바꾸기" aria-label="날씨 바꾸기">맑음</button></span>
+      <span id="fps" hidden></span>
       <button class="circle" id="camera" aria-label="시점 변경" aria-keyshortcuts="C" title="시점 변경 (C)"><i data-lucide="camera"></i></button>
       <button class="circle" id="raceExpand" aria-label="전체 화면"><i data-lucide="maximize"></i></button>
     </div>

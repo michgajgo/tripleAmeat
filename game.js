@@ -1,3 +1,5 @@
+import {spectators} from './spectators.js'
+import {gridGap} from './standings.js'
 import {MotionBuffer} from './ghost-motion.js'
 import {createContacts} from './contacts.js'
 import * as T from 'three'
@@ -10,7 +12,7 @@ import {makeCockpit} from './cockpit.js'
 import {makeGuidance} from './guidance.js'
 import {makeSparks,makeSmoke} from './effects.js'
 import {makeSpray} from './spray.js'
-import {advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
+import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
 import {tyres} from './tyres.js'
 import {motor,quiet,rival} from './engine.js'
 import {makeGarage} from './garage.js'
@@ -21,7 +23,7 @@ import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
 
 export async function createGame(view,options,events){
-  let contacts,chunks,raf=0
+  let contacts,chunks,crowd,raf=0
   const coarse=matchMedia('(pointer:coarse)').matches
   const renderer=new T.WebGLRenderer({antialias:options.quality==='high',powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
@@ -31,7 +33,7 @@ export async function createGame(view,options,events){
   const camera=new T.PerspectiveCamera(66,1,.08,810),scene=new T.Scene()
   window.addEventListener("pagehide",event=>{
     if(event.persisted)return
-    cancelAnimationFrame(raf);contacts?.free();chunks?.dispose()
+    cancelAnimationFrame(raf);contacts?.free();chunks?.dispose();crowd?.dispose()
     const assets=new Set()
     scene.traverse(o=>{
       if(o.geometry)assets.add(o.geometry)
@@ -67,6 +69,7 @@ export async function createGame(view,options,events){
   const lampLights=[0,1,2,3].map(()=>{const l=new T.PointLight(0xffe6c8,0,42,1.7);scene.add(l);return l})
   const garage=makeGarage();scene.add(garage)
   const guide=makeGuidance(scene)
+  crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null
   const {mesh:car,animate:animateCar,makeGhost}=makeCar();scene.add(car)
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -87,7 +90,12 @@ export async function createGame(view,options,events){
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
-  const reset=()=>{keys.clear();touches.clear();changes.length=0}
+  function reset(){
+    keys.clear()
+    if(pointer!==null&&stick.hasPointerCapture(pointer))stick.releasePointerCapture(pointer)
+    pointer=null;analog=0;stick.firstChild.style.transform=''
+    touches.clear();changes.length=0
+  }
   function resize(){
     minimap.toggleAttribute('hidden',!options.mini)
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
@@ -119,7 +127,7 @@ export async function createGame(view,options,events){
     if(gamepad.buttons[5]?.pressed&&!buttons[5])toggleDRS(c)
     for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
-  const stick=document.querySelector('#stick'),thermal=document.querySelector('#thermal')
+  const stick=document.querySelector('#stick')
   let pointer=null,center=0,analog=0
   function moveStick(e){
     if(pointer!==e.pointerId)return
@@ -135,7 +143,10 @@ export async function createGame(view,options,events){
     moveStick(e)
   }
   stick.onpointermove=moveStick
-  stick.onlostpointercapture=()=>{pointer=null;analog=0;stick.firstChild.style.transform='';recordInput()}
+  stick.onlostpointercapture=e=>{
+    if(e.pointerId!==pointer)return
+    pointer=null;analog=0;stick.firstChild.style.transform='';recordInput()
+  }
   function readInput(target){
     function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
     const axis=analog||gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
@@ -245,7 +256,7 @@ export async function createGame(view,options,events){
     view.dot.setAttribute('transform',`translate(${project(at(s,x,0,samplePoint))})`)
   }
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
-  let ghostRoster=[]
+  let ghostRoster=[],solid=false,gridSlot=0
   function labelMap(text,color,texture){
     const c=texture?.image??document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d')
     g.clearRect(0,0,256,64)
@@ -260,16 +271,19 @@ export async function createGame(view,options,events){
   }
   function dropGhost(id){
     const g=ghosts.get(id);if(!g)return
-    scene.remove(g.rig.group);g.rig.material.dispose();g.label.material.map?.dispose();g.label.material.dispose();ghosts.delete(id)
+    scene.remove(g.rig.group);g.rig.dispose();g.label.material.map?.dispose();g.label.material.dispose();ghosts.delete(id)
   }
   function paintGhost(g,player){
     g.name=player.name||'게스트';g.color=player.color||'#ffb923';g.slot=player.slot??0
     g.label.material.map?.dispose();g.label.material.map=labelMap(g.name,g.color);g.label.material.needsUpdate=true
-    g.rig.material.color.set(g.color);g.rig.material.emissive.set(g.color)
+    g.rig.material.color.set(g.color);if(!solid)g.rig.material.emissive.set(g.color)
   }
-  // Ghost cars are purely visual. They never touch the local physics, so no
-  // multiplayer car can collide with or push another player's car.
-  function setGhosts(players=[],selfId=null){
+  function setGhosts(players=[],selfId=null,physical=false){
+    gridSlot=players.find(p=>p.id===selfId)?.slot??0
+    if(solid!==physical){
+      for(const id of ghosts.keys())dropGhost(id)
+      solid=physical
+    }
     ghostRoster=Array.isArray(players)?players:[]
     const keep=new Map()
     for(const p of ghostRoster)if(p&&p.id!==selfId)keep.set(p.id,p)
@@ -278,7 +292,7 @@ export async function createGame(view,options,events){
       let g=ghosts.get(id)
       if(!g){
         if(!makeGhost)continue
-        const rig=makeGhost(p.color||'#ffb923')
+        const rig=makeGhost(p.color||'#ffb923',solid)
         const label=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false}))
         label.position.set(0,2.15,0);label.scale.set(2.05,.52,1);label.renderOrder=9;rig.group.add(label)
         rig.group.visible=false;scene.add(rig.group)
@@ -295,7 +309,7 @@ export async function createGame(view,options,events){
   function updateGhosts(now,delta,economical){
     let nearest=70,across=0,along=70,speed=0
     for(const g of ghosts.values()){
-      if(preview||!running||!g.motion.sample(now,delta)){
+      if(preview||!running||!g.motion.sample(now,delta,solid)){
         if(g.rig.group.visible)dirty=true
         g.rig.group.visible=false;continue
       }
@@ -306,7 +320,7 @@ export async function createGame(view,options,events){
       if(gap<nearest){
         nearest=gap;across=x-c.x;along=wrap(s-c.s+length/2)-length/2;speed=v
       }
-      if(gap<1.9||gap>350){
+      if((!solid&&gap<1.9)||gap>350){
         if(g.rig.group.visible)dirty=true
         g.rig.group.visible=false;continue
       }
@@ -317,18 +331,18 @@ export async function createGame(view,options,events){
         g.label.scale.set(2.4*scale,.6*scale,1)
       }
       const fade=clamp((gap-1.9)/2.9,0,1)
-      g.rig.material.opacity=.46*fade;g.label.material.opacity=fade
+      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade
       at(s,x,.028,ghostAt)
       if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.0001)dirty=true
       const hd=heading(s)+yaw
-      ghostFront.set(Math.cos(hd),0,Math.sin(hd)).normalize()
+      ghostFront.set(Math.cos(hd),(at(s+2,0,0,samplePoint).y-at(s-2,0,0,samplePoint).y)*.25,Math.sin(hd)).normalize()
       ghostSide.crossVectors(ghostFront,ghostUp).normalize()
       ghostBank.crossVectors(ghostSide,ghostFront)
       ghostNeg.copy(ghostFront).negate()
       g.rig.group.position.copy(ghostAt)
       g.rig.group.quaternion.setFromRotationMatrix(ghostBasis.makeBasis(ghostSide,ghostBank,ghostNeg))
       g.rig.group.visible=true
-      g.rig.animate(delta,v,steer,brake)
+      g.rig.animate(delta,v,steer,brake,gap,tyres[g.motion.tyre],g.motion.drs,env.lamp)
       if(gap<64&&env.wet>.012){
         const wet=env.wet*(1-tunnelDepth(s)*.96)
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*.76,economical,true)
@@ -359,6 +373,7 @@ export async function createGame(view,options,events){
     if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
     if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.78)
+    crowd(s,economical)
     chunks(s,economical?3:5,preview||serviceApron||Math.abs(c.yaw)>.42,lights===6?0:lights,lights===6?5:0)
     guide(c,!preview&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
@@ -453,15 +468,14 @@ export async function createGame(view,options,events){
     const wet=env.wet*(1-tunnel*.96)
     spray.update(delta,env,front,c.speed)
     if(running&&!preview){
-      const tread=c.tyre.code==='W'?1.22:c.tyre.code==='I'?1.11:1
-      spray.emit(p,front,s,x,c.yaw,c.speed,c.wheelAngle,wet,env.rain,tread*(1+.2*c.skid),economical)
+      spray.emit(p,front,s,x,c.yaw,c.speed,c.wheelAngle,wet,env.rain,1+.2*c.skid,economical)
     }
     // Lock-up smoke follows the near-ground tyre contact, then drifts off
     // the line. The first paired burst doesn't depend on display frame rate.
     const slide=clamp((c.skid-.52)*1.8,0,1)*clamp((v-13)/16,0,1)*Math.max(0,1-3*wet)
     const smokeLevel=preview||c.speed<0?0:Math.max(c.lockSmoke,slide)
     if(smokeLevel>.01&&running){
-      smokeAcc=Math.min(9,smokeAcc+smokeLevel*delta*84*c.tyre.tone)
+      smokeAcc=Math.min(9,smokeAcc+smokeLevel*delta*72)
       while(smokeAcc>=1&&delta>0){
         smokeAcc-=1
         const axle=slide>c.lockSmoke&&Math.random()<.58?-1.55:1.52
@@ -520,11 +534,6 @@ export async function createGame(view,options,events){
     if(fitted.textContent!==c.tyre.code){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
       fitted.title=`${c.tyre.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${c.tyre.name} 타이어, 눌러서 바꾸기`)
-    }
-    const status=Math.round(100-100*c.used)+'% '+Math.round(c.temperature)+'°C'
-    if(thermal.textContent!==status){
-      thermal.textContent=status
-      thermal.style.color=c.temperature<c.tyre.low?'#73ceff':c.temperature>c.tyre.high?'#ff7357':'#68efad'
     }
     pitHint.hidden=!(c.pit&&!c.boxServed&&s>=pitStart-85&&s<pitStart+4)
     pitLimit.hidden=!c.limiter;drs.hidden=drs.disabled=!c.eligible
@@ -591,7 +600,12 @@ export async function createGame(view,options,events){
         spray.clear()
         dust.clear();smoke.clear();smokeAcc=1
         gridEpoch=performance.now()+(sharedGrid?conditionState.startAt-Date.now():0)
-        c=newCar();prevS=c.s;prevX=c.x;prevYaw=c.yaw;c.contacts=contacts;lights=-1;seat=0;drivingView=null;acc=0;netClock=0;envClock=0
+        c=newCar()
+        if(solid&&sharedGrid){
+          c.s=wrap(c.s-gridSlot*gridGap)
+          if(gridSlot%2)c.x=-c.x
+        }
+        prevS=c.s;prevX=c.x;prevYaw=c.yaw;c.contacts=contacts;lights=-1;seat=0;drivingView=null;acc=0;netClock=0;envClock=0
         for(const g of ghosts.values()){g.motion.clear();g.rig.group.visible=false}
       }else if(!sharedGrid&&pausedAt)gridEpoch+=performance.now()-pausedAt
       frameRate.reset(fresh);adjustResolution=false;view.fps.textContent=''
@@ -624,6 +638,7 @@ export async function createGame(view,options,events){
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},
     syncConditions(state){conditions.applySnapshot(state);if(c)updateSurface(c,conditions.env);return conditions.env},
+    contact(hit){if(solid&&running&&!gridLocked)rivalImpact(c,hit)},
     ranks(rows){rows.forEach((row,i)=>{const ghost=ghosts.get(row?.id);if(ghost)ghost.rank=i+1})},
     setGhosts,
     peerState,

@@ -1,19 +1,22 @@
+export const gridGap=8
 // Only the host advances checkpoints. Unwrap centreline samples across the
 // start seam, including reverse travel, and interpolate crossing timestamps.
 export class Standings {
-  constructor(length,line,green,laps){
+  constructor(length,line,green,laps,solid=false){
     this.length=length
     this.line=line
     this.green=green
+    this.solid=solid
     this.laps=[1,3,5].includes(laps)?laps:1
     this.entries=new Map()
   }
-  sample(id,s,now){
+  initial(slot){return -10.8-(this.solid?slot*gridGap:0)}
+  sample(id,s,now,slot=0){
     const L=this.length
     if(now<this.green||!Number.isFinite(s)||s<0||s>=L)return
     let row=this.entries.get(id)
     if(!row){
-      row={id,d:-10.8,time:this.green,next:0,marks:new Map(),splits:[],best:0,finish:0}
+      row={id,d:this.initial(slot),time:this.green,next:0,marks:new Map(),splits:[],best:0,finish:0}
       this.entries.set(id,row)
     }
     if(row.finish||now<=row.time)return
@@ -42,7 +45,7 @@ export class Standings {
     row.d=d;row.time=now
   }
   table(players){
-    const rows=players.map(({id})=>this.entries.get(id)??{id,d:-10.8,next:0,splits:[]})
+    const rows=players.map(({id,slot=0})=>this.entries.get(id)??{id,d:this.initial(slot),next:0,splits:[]})
     rows.sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.d-a.d)
     return rows.map(({id,d,next,finish,best,splits},i)=>({
       id,lap:Math.min(this.laps,1+Math.floor(Math.max(0,next-1)/3)),

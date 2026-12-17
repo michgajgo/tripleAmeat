@@ -10,11 +10,11 @@ export function landmarks(scene){
     m.scale.set(width,depth,p.distanceTo(q))
     m.lookAt(q);parent.add(m)
   }
-  beam(scene,at(4647,0,-.7),at(4735,0,-.7),29,1.3,concrete)
-  for(const s of [4657,4725])for(const x of [-10,10])
-    beam(scene,at(s,x,-17),at(s,x),3,3,concrete)
+  // Deck and parapets use the exact same samples as the driving surface.
+  for(const s of [4654,4728])for(const x of [-10,10])
+    beam(scene,at(s,x,-14),at(s,x,-.6),3,3,concrete)
   const base=new T.Group(),wheel=new T.Group()
-  base.position.copy(at(5670,-85,36));base.lookAt(at(5650,0,30));scene.add(base);base.add(wheel)
+  base.position.copy(at(5520,-100,36));base.lookAt(at(5530,0,33));scene.add(base);base.add(wheel)
   const steel=new T.MeshStandardMaterial({color:0xeeeeef})
   const lights=new T.MeshBasicMaterial({color:0xff7452})
   const center=new T.Vector3()

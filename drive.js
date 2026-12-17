@@ -7,19 +7,24 @@ export const step=.002
 const pitSpeed=100/3.6,reverseSpeed=11.2
 const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
-const plans=new Map()
-function refreshTyres(c){
-  c.grip=c.dryGrip=c.tyre.grip
-  if(!plans.has(c.tyre))plans.set(c.tyre,speedPlan(c.dryGrip))
-  c.limit=plans.get(c.tyre)
+// Compounds are cosmetic while pit strategy is disabled.
+const plan=speedPlan(1)
+export function rivalImpact(c,hit){
+  if(!c||c.service||c.release||!Number.isFinite(hit?.dv)||!Number.isFinite(hit.dx)||!Number.isFinite(hit.force))return
+  const force=clamp(hit.force,0,1)
+  const sign=c.speed<0?-1:1
+  c.speed=sign*clamp(sign*(c.speed+clamp(hit.dv,-104,26)),0,c.limiter?pitSpeed:Math.abs(c.speed)+6)
+  c.push=clamp(c.push+hit.dx,-.8,.8)
+  c.rebound=clamp(c.rebound+c.push*.07,-.16,.16)
+  c.hit=force;c.spark=force;c.wall=1
 }
 export function newCar(){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    temperature:80,used:0,service:false,boxServed:false,fitted:1,release:true,launch:true,
+    push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
     springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
-  refreshTyres(c);return c
+  return c
 }
 // Lock at the weather change, before the first drops have faded in. Keep
 // the lock during the outgoing rain, but don't wait for the whole track to dry.
@@ -31,14 +36,14 @@ export function updateSurface(c,env){
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
 export function changeTyres(c,tyre){
   if(!tyres.includes(tyre))return false
-  c.temperature=tyre.low-10;c.used=0;c.tyre=tyre;c.fitted=c.lap;refreshTyres(c)
+  c.tyre=tyre;c.fitted=c.lap
   return true
 }
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
-  c.service=false;c.boxServed=true;c.temperature=tyre.low-10;c.used=0;c.tyre=tyre;c.fitted=c.lap+1
-  Object.assign(c,{release:true,shift:0,impact:0,rebound:0,axis:0,slip:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800})
-  refreshTyres(c);c.elapsed+=seconds
+  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1
+  Object.assign(c,{release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800})
+  c.elapsed+=seconds
 }
 
 function steering(c,input,options,v,pulse){
@@ -63,13 +68,14 @@ function steering(c,input,options,v,pulse){
   const rate=demand<.78?requested:Math.sign(requested)*ceiling*(.78+.22*Math.tanh((demand-.78)/.22))
   c.turnRate=approach(c.turnRate,rate,.034+.02*(1-c.grip))
   c.load=approach(c.load,c.turnRate*c.speed/Math.max(1,lateral),.07)
-  c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-c.tyre.slipThreshold,0,1),.065)
+  c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-.87,0,1),.065)
   const kick=clamp(c.rebound/.132,-2.6,2.6)*step
   c.yaw+=c.turnRate*step+kick;c.rebound-=kick
   const rearSlip=clamp(c.turnRate*(.055+.035*c.brake),-.12,.12)*c.skid
   c.slipAngle=approach(c.slipAngle,rearSlip,.028+.045*c.wet)
   c.slip=c.speed*Math.sin(c.yaw-c.slipAngle)
-  c.x+=c.slip*step
+  const push=c.push*step/.055
+  c.push-=push;c.x+=c.slip*step+push
   const divided=pitWall(c.s)
   const left=divided&&c.pit?9.65+WIDEN:tracksideX(c.s,-barrierX)+1.35
   const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?pitOuter(c.s)-1.14:tracksideX(c.s,barrierX)-1.35
@@ -98,7 +104,8 @@ function selectDirection(c,input){
     if(c.gear<0){c.gear=1;c.gas=0;c.brake=0;c.accel=0;c.speed=0}
     c.release=false
   }
-  if(stopped&&input.brake>.24&&input.gas<.05&&c.gear>0){
+  const merging=c.s<apronEnd&&c.x>=roadHalf
+  if(stopped&&!c.pit&&!merging&&input.brake>.24&&input.gas<.05&&c.gear>0){
     c.reverseHold+=step
     if(c.reverseHold>=.45){
       Object.assign(c,{gear:-1,release:false,gas:0,brake:0,accel:0,shift:0,speed:0,reverseHold:0})
@@ -114,14 +121,9 @@ function assistedBrake(c,i,v){
   return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)
 }
 
-// Water film reduces a slick's contact patch, especially at high speed.
-// Intermediates peak on a damp track; deeper grooves clear standing water.
+// Standing water still affects every tyre equally.
 function contact(c,v){
-  if(!c.wet)return 1
-  const w=c.wet,fast=clamp((v-30)/62,0,1)
-  if(c.tyre.code==='W')return 1+w*(.13-.018*fast)
-  if(c.tyre.code==='I')return 1+.26*w-(.32+.05*fast)*w*w
-  return 1-w*(.31+.12*fast)
+  return 1-c.wet*(.31+.12*clamp((v-30)/62,0,1))
 }
 
 // Integrate the sprung mass at the fixed physics step. The wheels themselves
@@ -168,10 +170,10 @@ function powertrain(c,input,i,v,off,pulse){
   if(!c.eligible)c.drs=false
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
-  const drag=(c.drs?.000875:.001025)*v*v*c.tyre.drag+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
-  const force=reverse?5.7:Math.min(12*c.grip*c.tyre.traction+.074*v,1080/Math.max(25,v))
+  const drag=(c.drs?.000875:.001025)*v*v*.995+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
+  const force=reverse?5.7:Math.min(12*c.grip+.074*v,1080/Math.max(25,v))
   const thrust=force*c.gas*(c.shift>.043?.32:1)
-  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*c.tyre.traction*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
+  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   c.accel=approach(c.accel,direction*(thrust-braking-drag)-hill[i]*9.81,.042)
   const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?372:360)/3.6
   c.speed=direction*clamp(Math.abs(c.speed)+direction*c.accel*step,0,cap)
@@ -192,6 +194,7 @@ function pitLane(c,input){
   // heading changes or snapping to a pit path are applied here.
   c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
+  if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
   if(c.pit){c.drs=false;c.eligible=false}
   if(!c.pit||!inPitBox(c.s,c.x)){c.boxServed=false;return}
   if(!c.boxServed&&Math.abs(c.speed)<.07&&input.gas<.05&&!(c.gear<0&&input.brake>.05)){
@@ -207,14 +210,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
   const patch=contact(c,v)
   c.gripScale=Math.sqrt(patch)
-  const tyre=c.tyre
-  const heat=28+Math.min(68,v*1.18)+24*c.brake+36*c.skid+10*Math.abs(c.load)-c.wet*44
-  c.temperature=approach(c.temperature,heat,tyre.tau)
-  const outside=Math.max(0,tyre.low-c.temperature,c.temperature-tyre.high)
-  c.used=Math.min(1,c.used+step*v*(1+c.skid+outside*.009)/(length*tyre.life*(tyre.grooved?1+3*c.wet:1)))
-  const condition=(1-Math.min(.19,outside*.002))*(1-.05*c.used-.23*c.used**4)
-  c.gripScale*=Math.sqrt(condition)
-  c.grip=c.dryGrip*patch*condition*(off?(runoff(i)?.48:.64)*(tyre.grooved?1.12:1):1)
+  c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse)
@@ -232,7 +228,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   if(c.timed)c.elapsed+=step
   // Net progress guards both the track wrap and a reverse/forward recrossing.
   if(ds>0&&prev<timingLine&&c.s>=timingLine&&(!c.timed||c.progress>length-1)){
-    if(c.timed){lapCompleted(c.elapsed);c.lap++;refreshTyres(c)}
+    if(c.timed){lapCompleted(c.elapsed);c.lap++}
     c.timed=true;c.elapsed=0;c.progress=c.s-timingLine
   }
 }

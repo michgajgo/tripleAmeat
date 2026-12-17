@@ -116,3 +116,68 @@ test('Ghost interpolation crosses the lap seam, skips duplicates and expires',as
   assert.ok(m.s>2&&m.s<8)
   assert.equal(m.sample(1800,.016),false)
 })
+
+test('Host applies a bounded collision response only to solid cars',async t=>{
+  const add=room(t),hits=[]
+  const host=add({onImpact:h=>hits.push(h)})
+  host.host()
+  const guest=add({onImpact:h=>hits.push(h)})
+  guest.join(host.getState().code)
+  const original=Date.now
+  t.after(()=>{Date.now=original})
+  for(const solid of [false,true]){
+    const {startAt}=host.startRace({solid})
+    Date.now=()=>startAt+6000
+    host.sendState({s:120,x:1,v:76})
+    guest.sendState({s:124,x:1,v:51})
+    await new Promise(r=>setTimeout(r,150))
+    assert.equal(hits.length,solid?2:0)
+  }
+  assert.ok(hits[0].dv<0&&hits[1].dv>0)
+})
+
+test('Solid cars keep pace at the host clock even at 90 m/s',async()=>{
+  const {MotionBuffer}=await import('../ghost-motion.js')
+  const motion=new MotionBuffer(5807)
+  for(let t=0;t<=240;t+=40)motion.push({s:t*.09,x:0,v:90},t,t)
+  assert.ok(motion.sample(250,.016,true))
+  assert.ok(Math.abs(motion.s-22.5)<.01)
+})
+
+test('Rivals carry their own tyres, brake lights and wing through a restart',async()=>{
+  const {MotionBuffer}=await import('../ghost-motion.js')
+  const a=new MotionBuffer(5807),b=new MotionBuffer(5807)
+  a.push({s:20,x:1,tyre:4,drs:false,b:true},0,1)
+  b.push({s:30,x:-1,tyre:0,drs:true,b:false},0,1)
+  for(const motion of [a,b])assert.ok(motion.sample(10,.01,true))
+  assert.deepEqual([a.tyre,a.drs,a.br],[4,false,true])
+  assert.deepEqual([b.tyre,b.drs,b.br],[0,true,false])
+  a.clear()
+  a.push({s:0,x:0},100,1)
+  assert.ok(a.sample(110,.01,true))
+  assert.deepEqual([a.tyre,a.drs,a.br],[1,false,false])
+})
+
+test('Rear impact dissipates closing speed without launching the leading car',async()=>{
+  const {resolvePairs}=await import('../race-contact.js')
+  const {newCar,rivalImpact}=await import('../drive.js')
+  const a=Object.assign(newCar(),{speed:97,release:false})
+  const b=Object.assign(newCar(),{speed:9,release:false})
+  const cars=[['a',{s:101,x:0,v:a.speed,yaw:0},200],['b',{s:103,x:1.1,v:b.speed,yaw:0},200]]
+  resolvePairs(cars,7004,200,new Map(),(id,h)=>rivalImpact(id==='a'?a:b,h))
+  assert.ok(a.speed>=0&&a.speed<b.speed)
+  assert.ok(b.speed>9&&b.speed<=15)
+})
+
+test('Side contact separates cars, with a cooldown and no bridge-level contact',async()=>{
+  const {resolvePairs}=await import('../race-contact.js')
+  const hits=[],seen=new Map(),send=(id,hit)=>hits.push(hit)
+  const cars=[['a',{s:5806,x:0,v:70,yaw:.04},500],['b',{s:1,x:1.4,v:70,yaw:0},500]]
+  resolvePairs(cars,5807,500,seen,send)
+  resolvePairs(cars,5807,510,seen,send)
+  assert.equal(hits.length,2)
+  assert.ok(hits[0].dx<0&&hits[1].dx>0)
+  cars[0][1].s=2321;cars[1][1].s=4691
+  resolvePairs(cars,5807,520,seen,send)
+  assert.equal(hits.length,2)
+})

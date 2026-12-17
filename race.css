@@ -66,7 +66,8 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .tyreOpt b{width:27px;height:27px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--c);border:2px solid currentColor;font:900 12px/1 Arial,sans-serif}
 #race #brakeLabel{font-weight:inherit}
 #conditions{display:flex;align-items:center;gap:4px;height:32px;padding:0 8px;border-radius:999px;background:#050c177a;font:700 clamp(12px,1.05vw,16px)/1 Pretendard,sans-serif;letter-spacing:.01em;text-shadow:0 1px 3px #000a;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px #ffffff1c;white-space:nowrap}#conditions button{display:inline-flex;align-items:center;height:32px;padding:0 7px;margin:0;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:700;letter-spacing:inherit;text-shadow:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s,color .12s}#conditions button:hover{background:#ffffff22;color:#fff}#conditions button:active{background:#ffffff3d;transform:none}#conditions button:disabled{opacity:.86;cursor:default;background:none;color:inherit}#conditions button:focus-visible{outline:2px solid #fff;outline-offset:1px}#conditions i{width:1px;height:12px;background:#ffffff5c;flex:none}#conditions[data-weather=rain],#conditions[data-weather=storm]{background:#0b1a2d9e}#conditions[data-weather=rain] #weather{color:#a4d4ff}#conditions[data-weather=storm] #weather{color:#ffd58f}#conditions[data-weather=cloudy] #weather{color:#d5dde8}
-@media(max-width:480px){#conditions{padding:0 9px;gap:6px}}
+@media(max-width:480px){#conditions{padding:0 4px;gap:2px}#conditions button{padding:0 4px}}
+@media(max-width:580px){#fps{position:absolute;top:100%;left:0}}
 #race #chase{font-variant-numeric:tabular-nums;text-shadow:0 2px 5px #0b121c95,0 1px 2px #080d18}
 #race #time,#race #lap,#race #velocity b{font-family:'Barlow Condensed',Pretendard,sans-serif;letter-spacing:.01em;font-weight:800}
 #race #time{font-size:1.05em}#race #velocity .speed{font-size:1.22em}
@@ -81,20 +82,20 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 @media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}
 #panel[data-kind=pause],#panel[data-kind=maps]{width:min(570px,94vw);background:linear-gradient(122deg,#181e27fa,#0c1017fa);word-break:keep-all}
 .paddock,.tracks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.paddock button,.paddock section,.tracks button,.pitActions button{background:#ffffff09;border:1px solid #ffffff1a;border-radius:11px;gap:10px;font-weight:700;min-height:44px}
+.paddock button,.paddock #rankings,.tracks button,.pitActions button{background:#ffffff09;border:1px solid #ffffff1a;border-radius:11px;gap:10px;font-weight:700;min-height:44px}
 .paddock button{justify-content:flex-start;padding:16px 9%;min-height:clamp(72px,14vh,110px);text-align:left}
 .paddock button svg{color:#41e2d4;width:32px;height:32px}
-.paddock small,.tracks small,.mapnote,.paddock section div{display:block;font-size:13px;color:#b5bfcd;font-weight:500;line-height:1.65}
-.paddock section,.tracks button{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.paddock section{grid-area:1/2/3/3;background:radial-gradient(ellipse at top,#283445,transparent)}
-.paddock section svg{color:#ffcb6b;width:30px;height:30px}
-.paddock section div{width:85%;border-top:1px solid #ffffff20;padding-top:9px}
+.paddock small,.tracks small,.mapnote,.paddock #rankings div{display:block;font-size:13px;color:#b5bfcd;font-weight:500;line-height:1.65}
+.paddock #rankings,.tracks button{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.paddock #rankings{grid-area:1/2/3/3;background:radial-gradient(ellipse at top,#283445,transparent)}
+.paddock #rankings svg{color:#ffcb6b;width:30px;height:30px}
+.paddock #rankings div{width:85%;border-top:1px solid #ffffff20;padding-top:9px}
 .paddock strong{display:block;color:white;font:800 24px 'Barlow Condensed'}
 .pitActions{margin-top:14px;display:grid;grid-template-columns:1.3fr 1.2fr .8fr;gap:8px}
 .pitActions svg{width:17px}#continue{background:#e21731}.tracks svg{height:clamp(60px,19vh,142px);width:80%}.tracks button{padding:14px 3px}.tracks span{font:700 18px 'Barlow Condensed'}
 .tracks [aria-pressed=true]{border-color:#33dacc;color:#46e0cf;background:#15cdb411}.tracks :disabled{cursor:default}
 .mapnote{margin-top:16px}#pickMap strong{color:#51e0d0}#panel button:enabled:hover{filter:brightness(1.25);border-color:#ffffff70}
-@media(max-width:470px),(max-height:410px){#panel[data-kind=pause],#panel[data-kind=maps]{padding:10px 13px;font-size:14px;max-height:97dvh}.paddock button,.pitActions button{padding:6px;gap:5px}.paddock button{min-height:57px}.paddock section{gap:2px}.paddock section div{padding-top:2px}.paddock strong{font-size:18px}.paddock button svg,.paddock section svg{width:22px;height:22px}.pitActions{margin-top:7px;gap:5px}.tracks button{gap:5px;padding:8px 0}.mapnote{margin-top:6px}.paddock small{font-size:11px}}
+@media(max-width:470px),(max-height:410px){#panel[data-kind=pause],#panel[data-kind=maps]{padding:10px 13px;font-size:14px;max-height:97dvh}.paddock button,.pitActions button{padding:6px;gap:5px}.paddock button{min-height:57px}.paddock #rankings{gap:2px}.paddock #rankings div{padding-top:2px}.paddock strong{font-size:18px}.paddock button svg,.paddock #rankings svg{width:22px;height:22px}.pitActions{margin-top:7px;gap:5px}.tracks button{gap:5px;padding:8px 0}.mapnote{margin-top:6px}.paddock small{font-size:11px}}
 #race.cockpit #chase{--delta:15vw;font-size:clamp(15px,min(4.45vh,3.25vw),36px)}
 #race.cockpit :is(#chrono,#velocity){top:max(14%,58px);bottom:auto;height:fit-content}
 #race.cockpit #minimap{bottom:auto;top:0;left:22vw;width:min(17vh,15vw)}
@@ -115,8 +116,19 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #race #minimap{display:none}
 }
 #panel[data-kind=maps]{width:min(700px,96vw)}
-.tracks{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,1.4vw,12px)}
+.tracks{grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(5px,1.4vw,12px)}
 .tracks button{min-width:0;word-break:keep-all;font-variant-numeric:tabular-nums}
 .tracks button:enabled:hover{background:#ffffff15;border-color:#ffffff73}
 .tracks svg{width:90%}
-@media(max-width:500px){.tracks b{font-size:14px;min-height:2.5em;display:grid;place-items:center}.tracks small{font-size:13px}.tracks svg{height:90px}}
+@media(max-width:560px){.tracks{grid-template-columns:repeat(2,minmax(0,1fr))}.tracks b{font-size:14px;min-height:2.5em;display:grid;place-items:center}.tracks small{font-size:13px}.tracks svg{height:90px}}
+.ranking{display:grid;gap:12px;font-size:14px}
+.ranking .personal,.rankHead,#rankList li{display:flex;align-items:center;gap:12px;justify-content:space-between}
+.ranking strong{font:800 22px 'Barlow Condensed';font-variant-numeric:tabular-nums}
+.personal strong,#postResult,.mine{color:#4ee3ca}
+#rankList{margin:0;list-style:none;padding:0}
+#rankList li{border-top:1px solid #ffffff19;padding:9px 6px}
+#rankList b{width:26px;color:#cad3de}
+#rankList li:first-child b{color:#ffd461}
+#rankList span{flex:1;overflow-wrap:anywhere}
+#rankStatus{color:#b6c3d2}
+#restart:disabled,#publishTime :disabled{opacity:.48;cursor:default}

@@ -2,7 +2,7 @@
 // or a blocked signalling service prevents it, both ends can meet over WSS.
 // Neither transport needs to look up or compare the players' IP addresses.
 const prefix='triplea-guest-v3-'
-const brokers=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt']
+export const brokers=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt']
 const encode=new TextEncoder(),decode=new TextDecoder()
 
 export function openLinks(code,id,ready,receive){

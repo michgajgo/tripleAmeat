@@ -1,3 +1,4 @@
+import {resolvePairs} from './race-contact.js'
 import {Standings} from './standings.js'
 import {length,timingLine} from './circuit.js'
 import {RED_MS} from './launch.js'
@@ -93,7 +94,7 @@ export function createMultiplayer(cb={},connect=openLinks){
       send(rec,msg.type==='hello'||msg.rev!==r.rev?snapshot(r,msg.sent):{type:'pong',echo:msg.sent,clock:Date.now()})
     }else if(msg.type==='car'&&r.race&&msg.race===r.race&&msg.seq>rec.seq){
       const state=carState(msg.state);if(!state)return
-      r.board.sample(id,state.s,Date.now())
+      r.board.sample(id,state.s,Date.now(),rec.slot)
       rec.seq=msg.seq;rec.state=state;rec.moved=Date.now()
       cb.onState?.(id,state)
     }
@@ -140,6 +141,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     r.lastSeen=now
     if(msg.type==='pong'&&Number.isFinite(msg.echo))r.delay=.75*r.delay+.25*Math.max(0,(now-msg.echo)/2)
     if(!r.race||msg.race!==r.race)return
+    if(msg.type==='impact'&&r.env?.solid===true)cb.onImpact?.(msg.hit)
     if(msg.type==='board'&&Array.isArray(msg.rows)&&msg.rows.length<=MAX_PLAYERS)cb.onBoard?.(msg.rows,r.env,Math.round(2*r.delay),Math.round(100*(r.loss||0)))
     if(msg.type==='env'&&msg.env){r.env=msg.env;cb.onEnv?.(msg.env)}
     if(msg.type==='cars'&&msg.seq>r.carSeq&&Array.isArray(msg.cars)){
@@ -195,6 +197,12 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(r.state&&Date.now()-r.moved<400)cars.push(['host',r.state,r.moved])
     for(const rec of r.peers.values())if(rec.state&&Date.now()-rec.moved<400)cars.push([rec.id,rec.state,rec.moved])
     if(!cars.length)return
+    if(r.env.solid===true&&Date.now()>=r.startAt+RED_MS){
+      resolvePairs(cars,length,Date.now(),r.contacts,(id,hit)=>{
+        if(id==='host')cb.onImpact?.(hit)
+        else send(r.peers.get(id),{type:'impact',race:r.race,hit})
+      })
+    }
     const packet={type:'cars',race:r.race,cars}
     for(const rec of r.peers.values()){
       if(rec.link.kind==='relay'&&now-rec.lastSent<75)continue
@@ -238,7 +246,8 @@ export function createMultiplayer(cb={},connect=openLinks){
   function startRace(env){
     const r=room;if(r?.role!=='host')return
     r.startAt=Date.now()+650;r.race++;r.rev++;r.env={...env,startAt:r.startAt};r.state=null
-    r.board=new Standings(length,timingLine,r.startAt+RED_MS,env.laps)
+    r.contacts=new Map()
+    r.board=new Standings(length,timingLine,r.startAt+RED_MS,env.laps,env.solid===true)
     for(const rec of r.peers.values())rec.state=null
     broadcast(r,snapshot(r));emit();return r.env
   }

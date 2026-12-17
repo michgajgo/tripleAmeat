@@ -1,3 +1,4 @@
+import {openTable,validLap} from './leaderboard.js'
 import {suzuka,suzukaRoute,cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
@@ -121,6 +122,7 @@ $('#expand').onclick=$('#raceExpand').onclick=async()=>{
 }
 const heading=title=>`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" type="button" aria-label="닫기"><i data-lucide="x"></i></button></div>`
 function show(title,body,kind='info'){
+  closeBoard()
   panel.dataset.kind=kind
   panel.innerHTML=`${heading(title)}${body}`
   panel.setAttribute('aria-labelledby','panelTitle');icons()
@@ -140,7 +142,7 @@ panel.oncancel=e=>{e.preventDefault();back()}
 panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)back()}
 
 /* Multiplayer ---------------------------------------------------------- */
-let raceMode='attack'
+let raceMode='attack',solid=false
 const board=$('#standings')
 let nickname=''
 try{nickname=driverName(localStorage.getItem('triple-driver'))}catch{}
@@ -149,7 +151,8 @@ const multi=createMultiplayer({
   circuit,
   onCourse:joinCourse,
   onChange(state){
-    if(game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId)
+    if($('#restart'))$('#restart').disabled=state.role==='guest'
+    if(game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId,state.env?.solid===true)
     if(panel.open&&panel.dataset.kind==='multi'){
       const field=$('#driverName')
       const draft=field&&document.activeElement===field?field.value:null
@@ -161,6 +164,7 @@ const multi=createMultiplayer({
       const summary=$('#multiSummary');if(summary)summary.textContent=multiSummary(state)
     }
   },
+  onImpact:hit=>game?.contact(hit),
   onStart:env=>beginRaceFresh(env),
   onEnv:env=>{game?.syncConditions?.(env)},
   onState:(id,state,stamp)=>{game?.peerState?.(id,state,stamp)},
@@ -170,7 +174,7 @@ const multi=createMultiplayer({
     const state=multi.getState()
     const seconds=ms=>(Number(ms)/1000).toFixed(3)
     const own=rows.find(r=>r?.id===state.selfId)
-    const lines=[(rows[0]?.finish?'🏁 ': '')+(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(ping===null?'':' · '+ping+' ms · '+loss+'% 손실')]
+    const lines=[(rows[0]?.finish?'🏁 ': '')+(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(env.solid?' · 충돌':' · 고스트')+(ping===null?'':' · '+ping+' ms · '+loss+'% 손실')]
     for(const [i,row] of rows.entries()){
       const p=state.players.find(p=>p.id===row?.id)
       if(!p)continue
@@ -231,11 +235,11 @@ function multiMarkup(state){
       <div class="mpPlayersHead" aria-live="polite"><span><i data-lucide="users"></i> 참가자</span><b>${players.length} / ${state.max}명</b></div>
       <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
       ${isHost
-        ?`<label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option><option value="1">랩 모드 · 1랩</option><option value="3">랩 모드 · 3랩</option><option value="5">랩 모드 · 5랩</option></select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
-          <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 다른 차는 반투명 고스트로 보이고 서로 부딪히지 않아요.</p>`
+        ?`<label>차량 <select id="carMode"><option value="ghost">고스트 · 충돌 없음</option><option value="solid">실제 차량 · 충돌 적용</option></select></label><label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option><option value="1">랩 모드 · 1랩</option><option value="3">랩 모드 · 3랩</option><option value="5">랩 모드 · 5랩</option></select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
+          <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 실제 차량 모드에서는 접촉 시 감속하거나 옆으로 밀려요.</p>`
         :`<div class="mpWaiting"><i data-lucide="wifi"></i><span>방장이 게임을 시작하면 자동으로 함께 출발해요.</span></div>
           <div class="mpActions"><button type="button" class="ghostBtn" id="mpLeave"><i data-lucide="log-out"></i>방 나가기</button></div>
-          <p class="hint">다른 차는 반투명 고스트로 보이고 서로 부딪히지 않아요.</p>`}
+          <p class="hint">실제 차량 모드에서는 접촉 시 감속하거나 옆으로 밀려요.</p>`}
     </div>`
   }else{
     body=`<div class="mpLobby">
@@ -254,7 +258,7 @@ function multiMarkup(state){
           <span id="mpInvalid" role="alert" hidden>영문과 숫자로 된 6자리 방 코드를 입력해 주세요.</span>
         </section>
       </div>
-      <p class="hint">인터넷 연결이 필요해요. 기기 간 직접 연결이 어려우면 주행 정보를 암호화해 중계해요. 다른 차는 충돌하지 않는 고스트로 보여요.</p>
+      <p class="hint">기기 간 직접 연결이 어려우면 주행 정보를 암호화해 중계해요. 방장이 고스트 또는 실제 차량 모드를 고를 수 있어요.</p>
     </div>`
   }
   return `${heading('멀티플레이')}${body}`
@@ -287,11 +291,13 @@ function wireMulti(state){
   const hostBtn=$('#mpHost');if(hostBtn)hostBtn.onclick=()=>{multi.clearError();multi.host()}
   const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
   if($('#handoff'))$('#handoff').onclick=()=>multi.handoff()
+  const carMode=$('#carMode')
+  if(carMode){carMode.value=solid?'solid':'ghost';carMode.onchange=()=>solid=carMode.value==='solid'}
   const mode=$('#raceMode')
   if(mode){mode.value=raceMode;mode.onchange=()=>raceMode=mode.value}
   const start=$('#mpStart');if(start)start.onclick=()=>{
     if(!multi.connected||!game)return
-    beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1}))
+    beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,solid,mode:raceMode,laps:Number(raceMode)||1}))
   }
   if(state.status==='idle'){
     const input=$('#mpCodeInput'),join=$('#mpJoinBtn')
@@ -307,6 +313,7 @@ function wireMulti(state){
   }
 }
 function paintMulti(state=multi.getState()){
+  closeBoard()
   panel.dataset.kind='multi'
   panel.innerHTML=multiMarkup(state)
   panel.setAttribute('aria-labelledby','panelTitle');icons()
@@ -344,17 +351,17 @@ function help(){
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
    <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
-   <p>맑은 날은 소프트가 접지력이 가장 높고 하드가 오래가요. 노면이 젖기 시작하면 인터미디어트, 물이 많이 고이면 웨트 타이어가 유리해요.</p>
-   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 왼쪽 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
+   <p>타이어 종류는 외형에만 적용돼요. 노면이 젖으면 모든 차량의 접지력이 낮아져요.</p>
+   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>타이어를 교체하려면 마지막 코너를 지나 오른쪽 노란 선을 따라 피트레인으로 직접 들어가세요. 오른쪽 노란 팀 박스 안에 정차하면 타이어를 고를 수 있어요. 화면이나 숫자 1~5로 고르고 다시 가속하세요. 정차 시간도 랩 기록에 포함돼요.</p>
-   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${yas?'5번과 7번':monaco?'19번':'4번과 19번'} 코너를 지난 직선에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
+   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
-   <p>왼쪽 화살표로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
+   <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
    <p>젖은 노면에서 속도를 높이거나 웅덩이를 지나면 타이어의 물보라가 더 크게 일어요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
    ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
-   <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 다른 차는 반투명 고스트로 보이고 내 차와 부딪히지 않아요.</p>
+   <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 방장이 고스트 또는 실제 차량 모드를 고릅니다.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
 }
 function settings(){
@@ -389,6 +396,7 @@ function settings(){
     </section>
     <section class="prefGroup">
       <h3>화면 · 성능</h3>
+      <p class="hint">건물 데이터 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">ODbL 1.0</a></p>
       ${navigator.storage?.persist?'<button class="prefRow" id="keepAssets">게임 데이터 보관 <small>저장소 유지 요청</small></button>':''}
       <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="medium">중간</option><option value="low">성능 우선</option></select></div>
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
@@ -452,6 +460,58 @@ function settings(){
 }
 $('#help').onclick=help;$('#settings').onclick=settings
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
+const publicRankings=import.meta.env.VITE_PUBLIC_RANKINGS==='true'
+let leaderboard
+function closeBoard(){leaderboard?.close();leaderboard=null}
+panel.addEventListener('close',closeBoard)
+window.addEventListener('pagehide',closeBoard)
+
+function rankings(){
+  const ms=Math.round(best*1000),eligible=validLap(circuit,ms)
+  let name=nickname
+  try{name=localStorage.getItem('triple-board-name')||name}catch{}
+  show(courseName+' · 랭킹보드',`
+    <div class="ranking">
+      <div class="personal"><span>나의 최고 기록</span><strong>${eligible?format(best):'--:--.---'}</strong></div>
+      <form id="publishTime" class="mpJoin">
+        <input id="rankId" aria-label="게스트 ID" placeholder="게스트 ID · 최대 12자" value="${escapeHtml(name)}" maxlength="24" required>
+        <button class="primaryBtn" disabled>기록 올리기</button>
+      </form>
+      <p class="hint">등록하면 게스트 ID와 이 코스의 최고 기록, 임의의 참가자 번호가 공개 중계망에 올라갑니다. 기록은 중계 서버 사정에 따라 사라질 수 있어요.</p>
+      <div id="postResult" role="status">${eligible?'':'먼저 이 코스에서 한 바퀴를 완주하세요.'}</div>
+      <div class="rankHead"><b>순위 · 게스트</b><small id="rankStatus">연결 중…</small></div>
+      <ol id="rankList"></ol>
+    </div>`,'rank')
+  const form=$('#publishTime'),button=form.querySelector('button'),input=$('#rankId')
+  const list=$('#rankList'),state=$('#rankStatus'),result=$('#postResult')
+  let online=false,posted=false,sending=false
+  const enable=()=>{button.disabled=!eligible||posted||!online||sending}
+  const timeout=setTimeout(()=>{if(!online)state.textContent='연결 대기 · 저장된 기록'},6500)
+  const board=openTable(circuit,(rows,id)=>{
+    posted=rows.some(r=>r.id===id&&r.ms<=ms)
+    enable()
+    list.innerHTML=rows.map((r,i)=>`<li class="${r.id===id?'mine':''}"><b>${i+1}</b><span>${escapeHtml(r.name)}${r.id===id?' · 나':''}</span><strong>${format(r.ms/1000)}</strong></li>`).join('')||'<li>표시할 기록이 없어요.</li>'
+  },count=>{
+    online=!!count
+    state.textContent=online?'공개 기록 · 연결됨':'연결 대기 · 저장된 기록'
+    enable()
+  })
+  leaderboard={close(){clearTimeout(timeout);board.close()}}
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(button.disabled)return
+    const value=driverName(input.value)
+    if(!value){result.textContent='게스트 ID를 입력하세요.';return}
+    sending=true;enable();result.textContent='기록을 올리는 중…'
+    try{
+      await board.submit(value,ms)
+      try{localStorage.setItem('triple-board-name',value)}catch{}
+      result.textContent='기록을 등록했어요.'
+    }catch(error){result.textContent=error.message}
+    finally{sending=false;enable()}
+  }
+}
+
 function pause(){
   if(loading||race.hidden)return
   closeTyreMenu()
@@ -459,13 +519,16 @@ function pause(){
   show('일시 정지',`<div class="paddock">
     <button id="prefs"><i data-lucide="settings"></i>설정</button>
     <button id="pickMap">${outline(route)}<span>맵 선택<small>${courseName}</small></span></button>
-    <section><i data-lucide="trophy"></i><b>랭킹보드</b><small>준비 중</small><div>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div></section>
+    <button id="rankings" ${publicRankings?'':'disabled'}><i data-lucide="trophy"></i><b>랭킹보드</b><small>${publicRankings?'공개 순위 · 기록 올리기':'준비 중'}</small><div>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div></button>
   </div><div class="pitActions"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="guide">조작법</button></div>`,'pause')
   $('#pickMap').onclick=maps
+  if(publicRankings)$('#rankings').onclick=rankings
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
+  $('#restart').disabled=multi.role==='guest'
   $('#restart').onclick=()=>{
+    if(multi.role==='guest')return
     panel.close()
-    if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1}))
+    if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,solid,mode:raceMode,laps:Number(raceMode)||1}))
     else start()
   }
 }
@@ -516,11 +579,13 @@ async function prepare(){
   try{
     const {createGame}=await import('./game.js')
     game=await createGame(view,options,{camera,pause,lap,format,service:openGarage,isGuest:()=>multi.role==='guest',sendState:state=>multi.sendState(state),sendEnv:env=>multi.broadcastEnv({...env,circuit})})
-    const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId)
+    const st=multi.getState();if(st.role)game.setGhosts(st.players,st.selfId,st.env?.solid===true)
     start();await game.firstFrame();loading=false;overlay.hidden=true;overlay.removeAttribute('data-loading')
     try{
       localStorage.setItem('triple-track',circuit)
       const url=new URL(location.href);url.searchParams.delete('circuit');history.replaceState(null,'',url)
+    }catch{}
+    try{
       const rejoin=sessionStorage.getItem('rejoin');sessionStorage.removeItem('rejoin')
       if(rejoin){game.stop();paintMulti();multi.join(rejoin)}
     }catch{}
@@ -543,7 +608,7 @@ function start(tyre){
   menu.hidden=true;race.hidden=false
   const fresh=!servicing
   let env
-  if(fresh&&multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit,mode:raceMode,laps:Number(raceMode)||1})
+  if(fresh&&multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit,solid,mode:raceMode,laps:Number(raceMode)||1})
   game.start(fresh,tyre,env);servicing=false
   if(fresh)syncTyreUI(tyres[1])
   $('#compoundList').replaceChildren()

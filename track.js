@@ -1,4 +1,5 @@
 import {route as points,length,timingLine,suzuka,monaco,yas} from './circuit.js'
+import suzukaHeight from './suzuka-height.json' with {type:'json'}
 import profile from './profile.json' with {type:'json'}
 import {CatmullRomCurve3,Vector3} from 'three'
 
@@ -29,8 +30,9 @@ const path=curve.getSpacedPoints(length)
 const speed=new Float32Array(length)
 for(let s=0;s<length;s++){
   if(suzuka){
-    const phase=2*Math.PI*s/length
-    path[s].y=20-13*Math.cos(phase)-6*Math.sin(phase)-8*Math.exp(-((s-2321)**2)/68000)+9*Math.exp(-((s-4691)**2)/96000)
+    // OpenF1 10002, driver 1 lap 16, registered to this centreline (+193 m).
+    const u=s*suzukaHeight.length/length,i=Math.floor(u)
+    path[s].y=suzukaHeight[i]+(suzukaHeight[(i+1)%suzukaHeight.length]-suzukaHeight[i])*(u-i)
     speed[s]=96;continue
   }
   if(yas){
@@ -55,7 +57,7 @@ export function smooth(values,radius){
   })
 }
 const altitude=smooth(path.map(p=>p.y),9)
-const radius=yas?12:5
+const radius=yas?12:suzuka?10:5
 const east=smooth(path.map(p=>p.x),radius),south=smooth(path.map(p=>p.z),radius)
 for(let i=0;i<length;i++)path[i].set(east[i],altitude[i],south[i])
 const sample=s=>path[wrap(s)]
@@ -102,9 +104,31 @@ export const inPitBox=(s,x)=>s>=pitBox.start+.4&&s<=pitBox.end-.4&&x>=pitBox.lef
 export const drsZones=suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
-// Taper only the inside runoff of the three tightest Yas turns. Beyond the
-// local bend radius a parallel strip would invert and cut through its fence.
+// A lateral offset at the centre of curvature folds back through the road.
+// Bound the inside bank by the measured local radius, then taper the cap on
+// both approaches so fences and grass stay continuous through the apex.
+function insideMargin(side){
+  const margin=new Float32Array(length).fill(130)
+  for(let i=0;i<length;i++){
+    const curvature=angleDelta(heading(i+1)-heading(i-1))*.5*side
+    if(curvature<=.006)continue
+    const safe=Math.max(1.2,.85/curvature-roadHalf)
+    for(let d=-140;d<=140;d++){
+      const j=wrap(i+d)
+      margin[j]=Math.min(margin[j],safe+.024*d*d)
+    }
+  }
+  return margin
+}
+const leftMargin=suzuka&&insideMargin(-1),rightMargin=suzuka&&insideMargin(1)
 export function tracksideX(s,x){
+  if(suzuka&&Math.abs(x)>roadHalf){
+    const limits=x<0?leftMargin:rightMargin
+    const i=Math.floor(s),a=limits[wrap(i)],b=limits[wrap(i+1)]
+    const margin=a+(b-a)*(s-i),w=Math.abs(x)-roadHalf
+    const knee=.42*margin
+    return w<=knee?x:Math.sign(x)*(roadHalf+knee+(margin-knee)*Math.tanh((w-knee)/(margin-knee)))
+  }
   if(!yas||Math.abs(x)<=roadHalf)return x
   const distance=x<0?Math.abs(s-2446):Math.min(Math.abs(s-2508),Math.abs(s-4159))
   if(distance>=40)return x

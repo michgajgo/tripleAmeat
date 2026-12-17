@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,fitTyres,newCar,step,toggleDRS,updateSurface} from '../drive.js'
-import {grid,timingLine,pitStart,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
+import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,updateSurface} from '../drive.js'
+import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
 import {gridLine,line} from '../trajectory.js'
 import {tyres} from '../tyres.js'
 
@@ -33,18 +33,21 @@ function session(options={precision:true}){
   return {car,laps,drive}
 }
 
-test('Contact patch follows water depth and tyre choice; chassis settles after braking',()=>{
+test('Water affects all five cosmetic tyres equally and the chassis settles after braking',()=>{
   const response=(tyre,wet)=>{
-    const {car,drive}=session();car.wet=wet;car.tyre=tyre;car.dryGrip=tyre.grip
+    const {car,drive}=session();car.wet=wet;changeTyres(car,tyre)
     drive(gas,1);assert.ok(car.pitch>0)
     const v=car.speed
     drive(brake,.18);assert.ok(car.pitch<0)
     drive(coast,1.5);assert.ok(Math.abs(car.heaveRate)<.01)
     return v
   }
-  assert.ok(response(tyres[1],0)>response(tyres[4],0))
-  assert.ok(response(tyres[1],1)<response(tyres[4],1))
-  assert.ok(response(tyres[3],.5)>response(tyres[4],.5))
+  const dry=response(tyres[1],0),wet=response(tyres[1],1)
+  assert.ok(dry>wet)
+  for(const tyre of tyres){
+    assert.equal(response(tyre,0),dry)
+    assert.equal(response(tyre,1),wet)
+  }
 })
 
 test('Only a sharp pedal application on a dry moving car creates a front lock-up puff',()=>{
@@ -145,7 +148,8 @@ test('Driving into the team box stops the car once, service counts time and the 
   drive(coast,.5,c=>c.service)
   assert.deepEqual([car.s,car.speed,car.tyre.code,car.limiter],[pitStart-2,0,'M',true])
   const elapsed=car.elapsed
-  fitTyres(car,tyres[4],3.5);drive(coast,2)
+  fitTyres(car,tyres[4],3.5);drive(brake,1);drive(coast,1)
+  assert.equal(car.s,pitStart-2);assert.equal(car.gear,1)
   assert.equal(car.tyre.code,'W');assert.equal(car.speed,0)
   assert.ok(Math.abs(car.elapsed-elapsed-5.5)<.001)
   let max=0
@@ -155,30 +159,22 @@ test('Driving into the team box stops the car once, service counts time and the 
   assert.equal(laps.length,0)
 })
 
+test('The pit limiter applies on entry and the brake cannot select reverse while merging',()=>{
+  const {car,drive}=session()
+  Object.assign(car,{s:pitWallStart-.01,x:12,speed:55,pit:true,release:false})
+  drive(gas,step)
+  assert.ok(car.limiter&&car.speed<=100/3.6)
+  Object.assign(car,{s:pitWallEnd+1,speed:0,pit:false,limiter:false,accel:0})
+  drive(brake,1)
+  assert.equal(car.gear,1)
+  assert.equal(car.speed,0)
+})
+
 test('Passing the team box without stopping does not offer tyre service',()=>{
   const {car,drive}=session({precision:false})
   car.release=false;car.timed=true;car.x=16.5;car.s=pitStart-2;car.speed=30
   drive(gas,1,c=>c.s>pitStart+6)
   assert.equal(car.service,false)
-})
-
-test('Compound temperatures and mileage evolve, and a fresh set resets both',async()=>{
-  const {changeTyres}=await import('../drive.js')
-  const wear=[]
-  for(const tyre of tyres){
-    const {car,drive}=session()
-    changeTyres(car,tyre)
-    const initial=car.temperature
-    drive(gas,6)
-    assert.ok(Number.isFinite(car.temperature)&&car.temperature!==initial)
-    assert.ok(car.used>0&&car.used<1)
-    wear.push(car.used/car.progress)
-    changeTyres(car,tyre)
-    assert.equal(car.used,0)
-    assert.equal(car.temperature,initial)
-  }
-  assert.ok(wear[0]>wear[1]&&wear[1]>wear[2])
-  assert.ok(wear[4]>wear[3]&&wear[3]>wear[0])
 })
 
 test('Independent spring loads respond to a kerb and settle on straight asphalt',()=>{

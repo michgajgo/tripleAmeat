@@ -131,6 +131,9 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #mpInvalid{color:#ffb1ba;font-size:14px;line-height:1.6}
 .mpCards p,.mpLobby>.hint,.mpRoom>.hint,.mpLoading span,.mpCodeCard>span,.mpJoin input::placeholder{font-size:14px;line-height:1.7}
 .mpJoin input{font-size:16px;letter-spacing:.035em}
+#driverName,#rankId{text-transform:none}
+.mpRoom label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mpRoom select{font:inherit;background:#101824;color:#fff;border:1px solid #ffffff30;border-radius:8px;padding:8px;min-height:42px;max-width:80%}
 .mpCodeCard .copyBtn{min-height:44px}
 @media(max-width:570px){.mpCards{grid-template-columns:1fr}.mpCards section{padding:12px}.mpCodeCard{padding:13px 10px 12px}}
 @media(max-height:440px) and (min-width:571px){
@@ -149,7 +152,7 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 
 .hud{position:absolute;top:max(3vh,env(safe-area-inset-top));left:max(2.6vw,env(safe-area-inset-left));right:max(2.6vw,env(safe-area-inset-right));display:flex;gap:10px;align-items:center;z-index:5}
 .hud .circle{background:#050c172f;border:0;backdrop-filter:none;filter:drop-shadow(0 1px 3px #000a)}
-#camera{margin-left:auto}#fps{font-size:14px;font-weight:680;text-shadow:0 2px 4px #000}
+#conditions{margin-left:auto}#fps{white-space:nowrap;font-size:14px;font-weight:680;text-shadow:0 2px 4px #000}
 #minimap{position:absolute;bottom:calc(100% + .32em);left:1em;width:clamp(84px,24vh,230px);aspect-ratio:188/221;transform:translateX(-50%) skew(5deg);filter:drop-shadow(0 1px 3px #000b);pointer-events:none}
 #mini{display:block;width:100%;height:100%;overflow:visible}
 #notice,#pitLimit,#drs{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;border-radius:6px;text-shadow:0 2px 6px #0007;font-weight:700}
@@ -199,7 +202,6 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 }
 @media(max-aspect-ratio:2/3){#chase{--delta:24vw}#race.cockpit #chase{--delta:21vw}}
 @media(min-aspect-ratio:7/4) and (max-height:520px){#chase{--delta:28vh}#race.cockpit #chase{--delta:27vw}}
-#thermal{position:absolute;top:102%;left:0;white-space:nowrap;font:bold 11px system-ui;text-shadow:0 1px 3px black}
 #stick:not([hidden]){display:flex;align-items:center;width:min(38vw,190px);height:88px;pointer-events:auto;touch-action:none;background:#10172980;border:1px solid #ffffff60;border-radius:44px}
 #stick i{width:44px;height:44px;border-radius:50%;background:#eefaffca;transform:translateX(calc(min(19vw,95px) - 22px))}
 #standings{position:absolute;z-index:4;top:21%;left:1%;background:#060b15ba;color:white;font:600 clamp(9px,1.45vh,14px)/1.35 system-ui;font-variant-numeric:tabular-nums;white-space:pre;padding:6px 9px;border-left:2px solid #33d6ce;pointer-events:none}

@@ -9,6 +9,28 @@ function paintedTexture(w,h,paint){
   return t
 }
 
+// Spanwise sections form a swept, cambered airfoil with a rounded leading edge.
+function foil(halfSpan,chord,rise,sweep,tip){
+  const vertices=[],indices=[],sections=24,ring=16
+  for(let i=0;i<=sections;i++){
+    const u=i*2/sections-1,span=Math.abs(u),local=chord*(1-.16*span**3)
+    for(let j=0;j<ring;j++){
+      const a=j*Math.PI*2/ring,t=(1-Math.cos(a))*.5
+      const thickness=Math.sin(a)*(.018-.012*t)
+      const y=rise*(t-.5)+.019*Math.sin(Math.PI*t)+tip*(span**2-.28)-.018*Math.exp(-u*u*12)
+      vertices.push(u*halfSpan,y+thickness,(t-.5)*local+sweep*span**2)
+      if(i){
+        const v=i*ring+j,n=i*ring+(j+1)%ring
+        indices.push(v-ring,n-ring,v,v,n-ring,n)
+      }
+    }
+  }
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geo.setIndex(indices);geo.computeVertexNormals()
+  return geo
+}
+
 function wheels(){
   const assembly=new T.Group(),wheels=[]
   const tread=paintedTexture(512,256,g=>{
@@ -79,12 +101,15 @@ function wheels(){
     }
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
-  function animate(c,frontOnly=false){
-    const heat=Math.min(1,c.brake*Math.abs(c.speed)/52)
+  function appearance({rotor,band,tyre},compound,heat){
     rotor.color.setRGB(.055+.94*heat,.036+.094*heat,.03)
-    band.color.set(c.tyre.color)
-    const pattern=patterns[c.tyre.code==='W'?2:c.tyre.code==='I'?1:0]
+    band.color.set(compound.color)
+    const pattern=patterns[compound.code==='W'?2:compound.code==='I'?1:0]
     if(tyre.map!==pattern){tyre.map=tyre.bumpMap=pattern;tyre.bumpScale=pattern===tread?.0024:.012}
+  }
+  const materials={rotor,band,tyre}
+  function animate(c,frontOnly=false){
+    appearance(materials,c.tyre,Math.min(1,c.brake*Math.abs(c.speed)/52))
     for(const wheel of wheels){
       wheel.visible=!frontOnly||wheel.position.z<0
       // The inside wheel turns a little farther. Spin is integrated by the
@@ -94,7 +119,34 @@ function wheels(){
       wheel.rotation.x=c.spin
     }
   }
-  return {mesh:assembly,animate}
+  return {mesh:assembly,animate,materials,appearance}
+}
+
+// At distance, keep the silhouette in two draws per car. Each wheel is only
+// a few pixels wide by the time this model replaces the detailed assembly.
+function distantCar(){
+  const shell=[],dark=[]
+  const pod=(x,y,z,w,h,d)=>shell.push(new T.SphereGeometry(1,10,6).scale(w,h,d).translate(x,y,z))
+  pod(0,.39,-.41,.37,.31,2.29)
+  pod(0,.69,.69,.2,.46,.95)
+  for(const side of [-1,1]){
+    pod(.47*side,.403,.16,.36,.21,.93)
+    for(const z of [-1.54,1.58]){
+      const w=z<0?.32:.42
+      dark.push(new T.CylinderGeometry(.364,.364,w,14).rotateZ(Math.PI/2).translate(side*(1-w*.5),.365,z))
+    }
+    dark.push(new T.BoxGeometry(.05,.38,.5).translate(side*.59,.74,2.05))
+    dark.push(new T.CylinderGeometry(.035,.035,.73,5).translate(side*.23,.46,1.93))
+  }
+  dark.push(new T.BoxGeometry(1.69,.09,3.08).translate(0,.11,.36))
+  dark.push(new T.BoxGeometry(1.93,.14,.55).translate(0,.16,-2.42))
+  dark.push(new T.BoxGeometry(1.2,.24,.4).translate(0,.806,2.08))
+  function merge(parts){
+    const geo=mergeGeometries(parts)
+    for(const p of parts)p.dispose()
+    return geo
+  }
+  return {shell:merge(shell),dark:merge(dark),users:0}
 }
 
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
@@ -109,7 +161,7 @@ export function makeCar(){
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.8,roughness:.28,envMapIntensity:1})
   const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.2,roughness:.22,envMapIntensity:.8})
   const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.55,roughness:.2,envMapIntensity:1})
-  const visor=new T.MeshStandardMaterial({color:0x111a20,metalness:.9,roughness:.08,envMapIntensity:1})
+  const visor=new T.MeshPhysicalMaterial({color:0x162c3a,metalness:.85,roughness:.105,clearcoat:1,iridescence:.56,envMapIntensity:1.45})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.3,metalness:.82,envMapIntensity:1})
   const wheelGroup=wheels();root.add(car,wheelGroup.mesh)
   const glow=new T.MeshBasicMaterial({color:0xff1827,toneMapped:false})
@@ -126,7 +178,15 @@ export function makeCar(){
     add(geo,m,...a.lerp(b,.5).toArray())
   }
   function body(m,x,rings,skin){
-    const v=[],idx=[],uv=[],n=36
+    // Densify longitudinal curvature before sweeping the body cross sections.
+    const profile=new T.CatmullRomCurve3(rings.map(([z,w,h])=>new T.Vector3(z,w,h)))
+    const vertical=new T.CatmullRomCurve3(rings.map(([z,,,y])=>new T.Vector3(z,y,0)))
+    const count=(rings.length-1)*4
+    rings=Array.from({length:count+1},(_,i)=>{
+      const pt=profile.getPoint(i/count)
+      return [pt.x,Math.max(.008,pt.y),Math.max(.008,pt.z),vertical.getPoint(i/count).y]
+    })
+    const v=[],idx=[],uv=[],n=44
     rings.forEach(([z,w,h,y],i)=>{
       for(let j=0;j<n;j++){
         const r=j/n*2*Math.PI
@@ -240,8 +300,8 @@ export function makeCar(){
     for(let i=0;i<3;i++)box(carbon,side*(.625+i*.118),.171+.018*i,.684,.026,.048,.656,-.066)
   }
   for(let i=0;i<4;i++){
-    box(carbon,0,.105+.042*i,-2.6+.117*i,1.92,.037,.177,-.2)
-    if(i<2)box(carbon,0,.63+.083*i,1.94+.091*i,1.17,.036,.174,-.35)
+    add(foil(.96,.186,.035+i*.009,.046,.032),carbon,0,.11+.048*i,-2.612+.119*i)
+    if(i<2)add(foil(.586,.215,.068,.026,.075),carbon,0,.636+.083*i,1.94+.091*i)
   }
   box(carbon,0,.172,1.89,1.141,.093,.31,-.155)
   box(carbon,0,.191,2.048,1.14,.027,.533,-.231)
@@ -253,7 +313,7 @@ export function makeCar(){
   tube(carbon,[0,.513,2.14],[0,.513,2.148],.074)
   const exhaust=new T.Mesh(new T.TorusGeometry(.075,.005,8,36),bright);exhaust.position.set(0,.513,2.147);car.add(exhaust)
   box(bright,0,.86,1.94,.022,.185,.045)
-  const wing=new T.Group();wing.position.set(0,.946,2.21)
+  const wing=new T.Group();wing.name='rearWing';wing.position.set(0,.946,2.21)
   const flap=new T.Mesh(new T.BoxGeometry(1.17,.197,.044),carbon);flap.position.y=-.099;wing.add(flap)
   const livery=paintedTexture(1024,160,g=>{
     g.fillStyle='#101116';g.fillRect(0,0,1024,160)
@@ -277,19 +337,29 @@ export function makeCar(){
       add(new T.TorusGeometry(.116,.016,8,28).rotateY(Math.PI/2),carbon,x,.365,z)
     }
   }
+  // Body-space UVs keep the weave aligned across individual floor vanes.
+  for(const geo of parts.get(carbon)){
+    const xyz=geo.attributes.position,uv=new Float32Array(xyz.count*2)
+    for(let i=0;i<xyz.count;i++){
+      uv[i*2]=xyz.getX(i)+xyz.getY(i)*.65
+      uv[i*2+1]=xyz.getZ(i)*3+xyz.getY(i)
+    }
+    geo.setAttribute('uv',new T.BufferAttribute(uv,2))
+  }
+  carbon.bumpMap=carbonWeave;carbon.bumpScale=.0017
   const hotRim=bright.clone()
   hotRim.emissive.setHex(0xff4314)
   exhaust.material=hotRim
   const lip=new T.Mesh(new T.BoxGeometry(1.198,.052,.214),weave)
   lip.rotation.x=-.27;lip.position.set(0,.686,2.12);car.add(lip)
   for(const [mat,arr] of parts){car.add(new T.Mesh(mergeGeometries(arr),mat));arr.forEach(g=>g.dispose())}
-  // Shared templates make lightweight translucent rival cars. They never enter
-  // the local physics, so multiplayer ghosts cannot collide with any car.
+  // Rivals share geometry. Only solid races receive impulses from the host.
   const ghostChassis=car.clone(true),ghostWheels=wheelGroup.mesh.clone(true)
-  function makeGhost(color){
+  let simplified
+  function makeGhost(color,solid=false){
     const group=new T.Group()
-    const material=new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
-    material.onBeforeCompile=shader=>{
+    const material=solid?paint.clone():new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
+    if(!solid)material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float rim=pow(1.0-abs(dot(normalize(normal),normalize(vViewPosition))),2.2);
         outgoingLight+=emissive*(rim*1.65+0.055*sin(vViewPosition.y*94.0));
@@ -298,20 +368,52 @@ export function makeCar(){
       `)
     }
     const chassis=ghostChassis.clone(true),wheels=ghostWheels.clone(true)
-    for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){o.material=material;o.castShadow=false;o.receiveShadow=false;o.renderOrder=4}})
-    group.add(chassis,wheels)
+    const rearWing=chassis.getObjectByName(wing.name)
+    // Only mutable materials need a separate copy for each physical car.
+    const source={...wheelGroup.materials,glow,hotRim},own={},copies=new Map()
+    if(solid)for(const [key,mat] of Object.entries(source)){
+      own[key]=mat.clone()
+      copies.set(mat,own[key])
+    }
+    for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){
+      if(!solid||o.material===paint||o.material===aqua)o.material=material
+      else if(copies.has(o.material))o.material=copies.get(o.material)
+      o.castShadow=false;o.receiveShadow=solid;o.renderOrder=solid?0:4
+    }})
+    simplified??=distantCar()
+    simplified.users++
+    const far=new T.Group()
+    far.add(new T.Mesh(simplified.shell,material),new T.Mesh(simplified.dark,solid?trim:material))
+    far.visible=false
+    group.add(chassis,wheels,far)
     const wheelList=wheels.children.slice(),base=.42
     let spin=0
-    function animate(dt,speed,steer,braking=false){
+    function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,lamp=0){
+      far.visible=distance>(far.visible?51:58)
+      chassis.visible=wheels.visible=!far.visible
       spin=(spin-speed*dt/.364)%(Math.PI*2)
+      material.emissiveIntensity=base+(braking?1.05:0)
+      if(far.visible)return
+      rearWing.rotation.x+=((drs?1.43:.32)-rearWing.rotation.x)*(1-Math.exp(-dt*15))
+      if(solid){
+        if(compound)wheelGroup.appearance(own,compound,braking?Math.min(1,Math.abs(speed)/52):0)
+        updateLamp(own.glow,braking,lamp)
+        own.hotRim.emissiveIntensity=braking?0:Math.min(1,Math.abs(speed)/80)
+      }
       for(const w of wheelList){
         w.rotation.order='YXZ'
         w.rotation.y=w.position.z<0?-steer*.34:0
         w.rotation.x=spin
       }
-      material.emissiveIntensity=base+(braking?1.05:0)
     }
-    return {group,animate,material}
+    function dispose(){
+      material.dispose()
+      for(const mat of copies.values())mat.dispose()
+      if(--simplified.users===0){
+        simplified.shell.dispose();simplified.dark.dispose();simplified=null
+      }
+    }
+    return {group,animate,material,dispose}
   }
   // The rear lamps are bright lamp faces, a real point light that reaches
   // nearby bodywork, and soft additive halos that only show while the lights
@@ -338,6 +440,12 @@ export function makeCar(){
       float body=1.-smoothstep(.21,.45,max(p.x*1.31,p.y));
       gl_FragColor=vec4(.01,.01,.02,max(wheels*.97,body*.89));}` }))
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
+  function updateLamp(material,braking,lamp){
+    const flash=Math.floor(performance.now()/1000)%2===0
+    const level=flash?Math.max(braking?.68:0,clamp(lamp,0,1)):0
+    material.color.setHex(level>.04?(braking?0xffb4a8:0xff4b44):0x43070c)
+    return level
+  }
   function animate(c,delta,inside,env){
     car.visible=!inside
     car.position.y=c.heave
@@ -350,9 +458,7 @@ export function makeCar(){
     }
     hotRim.emissiveIntensity=c.gas*Math.min(1,c.rpm/12500)
     wheelGroup.animate(c,inside)
-    const braking=c.braking,flash=Math.floor(performance.now()/1000)%2===0
-    const level=inside||!flash?0:Math.max(braking?.68:0,clamp(env?.lamp??0,0,1))
-    glow.color.setHex(level>.04?(braking?0xffb4a8:0xff4b44):0x43070c)
+    const braking=c.braking,level=inside?0:updateLamp(glow,braking,env?.lamp??0)
     tailLamp.intensity=level*(braking?15:9.5)
     tailLamp.visible=!inside&&level>.02
     for(const sp of tailHalos){

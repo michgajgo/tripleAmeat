@@ -25,8 +25,9 @@ export class MotionBuffer {
     const h=this.samples[this.head]
     h.t=now;h.s=state.s;h.x=state.x;h.yaw=state.yaw||0
     h.v=state.v||0;h.st=state.st||0;h.br=!!state.b
+    h.tyre=state.tyre??1;h.drs=!!state.drs
   }
-  sample(now,dt){
+  sample(now,dt,solid=false){
     if(!this.count||now-this.time>1500)return false
     const delay=Math.min(155,Math.max(65,this.interval*1.35+this.jitter*1.7))
     const target=now-delay,n=this.samples.length
@@ -35,7 +36,11 @@ export class MotionBuffer {
       b=a;i=(i+n-1)%n;a=this.samples[i]
     }
     const u=Math.max(0,Math.min(1,(target-a.t)/Math.max(1,b.t-a.t)))
-    const ahead=Math.min(.18,Math.max(0,(target-b.t)*.001))
+    // Present physical cars at the contact clock. At 90 m/s leaving them
+    // a full interpolation buffer behind would put a car length between
+    // a visible contact and the actual impulse.
+    const compensate=solid?Math.min(delay,120,Math.max(0,now-a.t)):0
+    const ahead=Math.min(.18,(Math.max(0,target-b.t)+compensate)*.001)
     let s=a.s+this.delta(b.s-a.s)*u+Math.cos(b.yaw)*b.v*ahead
     let x=a.x+(b.x-a.x)*u+Math.sin(b.yaw)*b.v*ahead
     // Ease the correction after a loss without accumulating unbounded drift.
@@ -51,6 +56,7 @@ export class MotionBuffer {
     this.s=(s%this.length+this.length)%this.length;this.x=x
     this.yaw=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*u
     this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br
+    this.tyre=b.tyre;this.drs=b.drs
     this.playing=true
     return true
   }

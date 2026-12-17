@@ -2,7 +2,7 @@
 // road, shift and slip noise have independent envelopes.
 let spatial,remoteGain,remoteTone
 let effects,whistle,boost,crash,lastCrash=-1
-let ctx,master,load,wind,road,filter,tones,intake,scrub,shift,previousGear,overrun,tunnelSend
+let ctx,master,load,road,filter,tones,intake,scrub,shift,previousGear,overrun,tunnelSend
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
   try{
@@ -64,13 +64,14 @@ function init(){
   tones=[
     voice(1,{1:.201,2:.145,3:.037,4:.067,5:.093,6:.035,7:.028,8:.065,9:.024,10:.027,11:.021,12:.016,14:.009,17:.012},-.13,0),
     voice(.5,{1:.109,2:.04,3:.048,4:.063,5:.025,6:.031,7:.021,8:.034,9:.015,10:.018,12:.042,14:.023,16:.024,19:.021},.19,2),
-    voice(1/3,{2:.053,4:.023,5:.017,10:.028,11:.015,16:.028,17:.029,20:.02,23:.016,25:.02,29:.016,31:.011,38:.008},.1,-2)
+    voice(1/3,{2:.053,4:.023,5:.017,10:.028,11:.015,16:.028,17:.029,20:.02,23:.016,25:.02,29:.016,31:.011,38:.008},.1,-2),
+    voice(2,{1:.064,2:.029,3:.012,5:.006,7:.003},-.08,4)
   ]
   function hiss(freq,q=1){
     const {gain,band}=noiseBand('bandpass',freq,q)
     gain.connect(effects);return {node:gain,level:gain.gain,pitch:band.frequency}
   }
-  wind=hiss(2650,.48);road=hiss(122,.75);intake=hiss(1420,1.55);scrub=hiss(840,3.1)
+  road=hiss(122,.75);intake=hiss(1420,1.55);scrub=hiss(840,3.1)
   crash=hiss(120,1);shift=hiss(190,.73);overrun=hiss(410,1.67)
 }
 
@@ -133,7 +134,7 @@ export function motor(car,env,tunnel=0,mix={}){
   set(master.gain,mix.muted?0:.78*(mix.volume??1))
   set(effects.gain,mix.sfx??1)
   set(whistle.frequency,650+rate*4.5)
-  set(boost.gain,.019*pedal*Math.min(1,v/60)*(mix.engine??1))
+  set(boost.gain,.005*pedal*Math.min(1,v/60)*(mix.engine??1))
   if(car.hit&&t-lastCrash>.3){
     lastCrash=t
     set(crash.pitch,car.wall===1?640:car.wall===2?85:162)
@@ -147,7 +148,14 @@ export function motor(car,env,tunnel=0,mix={}){
   if(tunnelSend)set(tunnelSend,.91*tunnel,.033)
   if(previousGear!==undefined&&previousGear!==car.gear){
     const down=previousGear>car.gear
-    set(shift.pitch,down?285:157,.009)
+    set(shift.pitch,down?240:129,.009)
+    if(down){
+      for(const {osc,multiple} of tones){
+        osc.detune.cancelScheduledValues(t)
+        osc.detune.setTargetAtTime(125+multiple*22,t,.012)
+        osc.detune.setTargetAtTime(0,t+.046,.035)
+      }
+    }
     // Soften the cut and let the short shift transient finish even on slow frames.
     shift.level.cancelScheduledValues(t)
     set(shift.level,down?.46:.54,.003)
@@ -160,12 +168,13 @@ export function motor(car,env,tunnel=0,mix={}){
   const cut=car.shift>.041
   set(filter.frequency,870+rate*4.8+pedal*(cut?950:2600),.038)
   set(load.gain,(mix.engine??1)*(.43+pedal*.5)*(cut?.43:1),cut?.009:.034)
-  set(intake.pitch,rate*5.45);set(intake.level,.061+.13*pedal)
-  set(wind.pitch,1050+v*16);set(wind.level,(.009+v*v*.000023+(car.drs?.025:0))*(1-.38*tunnel),.071)
+  set(intake.pitch,rate*2.2);set(intake.level,.028*pedal*pedal)
+  // Only moving, loaded parts contribute. No continuous broadband wind bed.
+  set(tones[3].gain,(.18+.3*pedal)*Math.min(1,v/26),.043)
   set(road.pitch,car.kerb?74+v*1.4:car.gravel?810+v*4:car.rough?225+v:112+v*.3)
-  set(road.level,.072+v*(.0036+.002*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough?.81:0)+car.impact*.6,.028)
-  set(scrub.pitch,(513+v*6.3)*(car.tyre?.tone??1));set(scrub.level,car.skid*.6+car.brake*.17)
-  set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.23+.16*car.brake),.042)
+  set(road.level,.014+v*(.00065+.0009*(env?.wet||0))+(car.kerb?.39*(.7+.3*Math.sin(car.s*3.14)):0)+(car.rough&&!car.kerb?.42:0)+car.impact*.6,.028)
+  set(scrub.pitch,460+v*4.9);set(scrub.level,Math.max(0,car.skid-.12)*.48+car.lockSmoke*.25)
+  set(overrun.pitch,255+rate*.83);set(overrun.level,(1-pedal)*Math.min(v/35,1)*(.08+.09*car.brake),.042)
 }
 
 if(typeof window!=='undefined')window.addEventListener('pagehide',e=>{if(!e.persisted)ctx?.close()})
