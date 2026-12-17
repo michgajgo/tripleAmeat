@@ -11,5 +11,7 @@ float puddleField(vec2 p){
   return (noise2(p*.19)+.55*noise2(p*.47+vec2(7.3,2.1))+.3*noise2(p*1.35+vec2(2.1,5.7)))/1.85;
 }
 float standingWater(float field,float wet){
-  return smoothstep(.50-.14*wet,.64-.14*wet,field)*smoothstep(.08,.5,wet);
+  // Only the depressions fill. Keep patches separated even at full saturation.
+  float edge=.70-.13*wet;
+  return smoothstep(edge,edge+.075,field)*smoothstep(.13,.65,wet);
 }`

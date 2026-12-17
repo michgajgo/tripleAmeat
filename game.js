@@ -15,6 +15,7 @@ import {makeSpray} from './spray.js'
 import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
 import {tyres} from './tyres.js'
 import {motor,quiet,rival} from './engine.js'
+import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
 import {createConditions} from './conditions.js'
@@ -68,6 +69,7 @@ export async function createGame(view,options,events){
   // bodywork does not pop when the player passes a lamp.
   const lampLights=[0,1,2,3].map(()=>{const l=new T.PointLight(0xffe6c8,0,42,1.7);scene.add(l);return l})
   const garage=makeGarage();scene.add(garage)
+  preparePowerUnit()
   const guide=makeGuidance(scene)
   crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null

@@ -153,7 +153,7 @@ function suspension(c,v){
   c.bodyRoll=clamp((springs[0]+springs[2]-springs[1]-springs[3])/3.36,-.029,.029)
 }
 
-function powertrain(c,input,i,v,off,pulse){
+function powertrain(c,input,i,v,off,pulse,autoBrake){
   const reverse=c.gear<0,direction=reverse?-1:1
   const throttle=reverse?input.brake:input.gas,brake=reverse?input.gas:input.brake
   // A fast rise in pedal pressure briefly locks the fronts. Assisted corner
@@ -162,7 +162,7 @@ function powertrain(c,input,i,v,off,pulse){
   const smoke=reverse||off||c.pit?0:spike*clamp((v-12)/17,0,1)*Math.max(0,1-3*c.wet)
   c.manualBrake=approach(c.manualBrake,brake,brake>c.manualBrake?.017:.04)
   c.lockSmoke=Math.max(smoke,c.lockSmoke-.0085)
-  const auto=!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
+  const auto=autoBrake&&!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
@@ -213,7 +213,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
-  powertrain(c,input,i,v,off,pulse)
+  powertrain(c,input,i,v,off,pulse,options.autoBrake!==false)
   c.impact=Math.max(0,c.impact-step)
   c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&Math.abs(steeringCurve[i])>.00165
   c.gravel=off&&runoff(i)

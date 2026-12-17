@@ -325,16 +325,24 @@ void main(){
     // Keep the road legible on a rainy night with diffuse light, not glare.
     if(id==1)col+=vec3(.045,.047,.052)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
   }
-  // A damp, textured surface with only a weak local sheen. No mirror view,
-  // per-lamp reflection loop, or distant reflection sampling.
+  // Reuse the lamp footprint and sky colour for shallow pools on the asphalt.
   if(wet>.01&&(id==1||id==2||id==3)){
     float amount=smoothstep(.03,.73,wet);
     if(id!=1)col*=1.-.17*amount;
     if(id==1&&dist<56.){
-      float puddle=standingWater(puddleField(p),wet);
-      float gloss=pow(max(0.,1.-abs(dir.y)),4.)*amount*(.12+.88*puddle)*(1.-smoothstep(16.,56.,dist));
-      col+=gloss*(fogColor*.034+vec3(1.,.91,.76)*lampFootprint*.029);
-      float falling=uRain${monaco?'*(1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y)))':''};
+      float exposed=${monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+      float falling=uRain*exposed;
+      float nearby=1.-smoothstep(18.,56.,dist);
+      float puddle=standingWater(puddleField(p),wet)*exposed*nearby;
+      float grazing=pow(max(0.,1.-abs(dir.y)),3.);
+      col+=fogColor*.006*amount*nearby*grazing;
+      if(puddle>.001){
+        float wave=noise2(p*vec2(4.,10.)+vec2(0.,uTime*.62))-.5;
+        float fresnel=.08+.18*grazing+wave*.09*falling;
+        vec3 sky=mix(fogColor,skyTint*lightLevel,abs(dir.y)*.35);
+        vec3 light=vec3(1.,.92,.78)*lampFootprint*(.13+.17*grazing);
+        col=mix(col,mix(col*.92,sky,fresnel)+light,puddle);
+      }
       if(falling>.02&&dist<30.){
         float rip=puddle>.015?ripples(p,uTime)*puddle:0.;
         col+=vec3(.62,.73,.85)*(rip*.16+splashes(p,uTime)*.21)*falling*(1.-smoothstep(6.,30.,dist))*amount;

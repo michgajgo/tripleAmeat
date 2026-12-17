@@ -1,4 +1,4 @@
-import {openTable,validLap} from './leaderboard.js'
+import {openTable,rankLimit,validLap} from './leaderboard.js'
 import {suzuka,suzukaRoute,cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
@@ -15,13 +15,13 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:8}
+const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:9}
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,servicing=false,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
@@ -44,10 +44,15 @@ function outline(points){
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
   return `<svg aria-hidden="true" viewBox="${x-45} ${y-45} ${Math.max(...xs)-x+90} ${Math.max(...ys)-y+90}"><polygon points="${points.join(' ')}" stroke="currentColor" stroke-linejoin="round" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`
 }
+const courses=[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute],['suzuka','스즈카','5.807',suzukaRoute]]
+function bestOn(id){
+  if(id===circuit)return best
+  try{return Number(localStorage.getItem(id+'-best'))||0}catch{return 0}
+}
 function maps(){
   const role=multi.getState().role
-  show('맵 선택',`<div class="tracks">${[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute],['suzuka','스즈카','5.807',suzukaRoute]].map(([id,title,km,route])=>{
-    let record=0;try{record=Number(localStorage.getItem(id+'-best'))}catch{}
+  show('맵 선택',`<div class="tracks">${courses.map(([id,title,km,route])=>{
+    const record=bestOn(id)
     return `<button data-map="${id}" aria-pressed="${id===circuit}" ${role||id===circuit?'disabled':''}>${outline(route)}<b>${title}</b><span>${km} km</span><small>${record?format(record):'기록 없음'}</small></button>`
   }).join('')}</div><p class="mapnote">${role==='guest'?'방장이 정한 코스에서 달려요.':role?'방을 닫고 코스를 선택한 뒤 새 방을 만들어 주세요.':'다른 맵을 누르면 현재 랩이 끝나고 새 코스의 출발선에서 시작해요.'}</p>`,'maps')
   for(const button of panel.querySelectorAll('[data-map]'))button.onclick=()=>switchCourse(button.dataset.map)
@@ -347,7 +352,7 @@ function help(){
    <div><b>가속 · 제동</b><span>↑ ↓ &nbsp; / &nbsp; W S</span></div><div><b>좌우 조향</b><span>← → &nbsp; / &nbsp; A D</span></div>
    <div><b>후진</b><span>정차 후 ↓ 또는 S 길게</span></div>
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
-   <p>미디엄 타이어로 출발해요. 코너에 빠르게 접근하면 차가 조금 미리 감속해요. 방향은 직접 조작하고, 필요하면 브레이크를 더 밟으세요.</p>
+   <p>미디엄 타이어로 출발해요. 방향은 직접 조작하세요. 설정에서 ‘코너 자동 감속’을 끄면 코너 진입 전에 직접 브레이크를 밟아야 해요.</p>
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
    <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>정차한 뒤 제동을 0.45초 더 누르면 후진 기어(R)가 들어가요. 다시 전진하려면 가속을 누르세요.</p>
@@ -375,6 +380,7 @@ function settings(){
       ${flip('muted','음소거',options.muted)}
       ${[['volume','전체'],['engine','엔진'],['sfx','효과음']].map(([key,label])=>`<label class="rangeRow">${label}<input id="${key}" type="range" min="0" max="1" step=".01"></label>`).join('')}
       <h3>조작</h3>
+      ${flip('autoBrake','코너 자동 감속',options.autoBrake)}
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <label>데드존 <input type="range" id="deadzone" min="0" max=".25" step=".01"></label>
@@ -460,53 +466,61 @@ function settings(){
 }
 $('#help').onclick=help;$('#settings').onclick=settings
 function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
-const publicRankings=import.meta.env.VITE_PUBLIC_RANKINGS==='true'
 let leaderboard
 function closeBoard(){leaderboard?.close();leaderboard=null}
-panel.addEventListener('close',closeBoard)
+panel.addEventListener('close',()=>{if(!panel.open)closeBoard()})
 window.addEventListener('pagehide',closeBoard)
 
 function rankings(){
-  const ms=Math.round(best*1000),eligible=validLap(circuit,ms)
-  let name=nickname
-  try{name=localStorage.getItem('triple-board-name')||name}catch{}
-  show(courseName+' · 랭킹보드',`
-    <div class="ranking">
-      <div class="personal"><span>나의 최고 기록</span><strong>${eligible?format(best):'--:--.---'}</strong></div>
-      <form id="publishTime" class="mpJoin">
-        <input id="rankId" aria-label="게스트 ID" placeholder="게스트 ID · 최대 12자" value="${escapeHtml(name)}" maxlength="24" required>
-        <button class="primaryBtn" disabled>기록 올리기</button>
-      </form>
-      <p class="hint">등록하면 게스트 ID와 이 코스의 최고 기록, 임의의 참가자 번호가 공개 중계망에 올라갑니다. 기록은 중계 서버 사정에 따라 사라질 수 있어요.</p>
-      <div id="postResult" role="status">${eligible?'':'먼저 이 코스에서 한 바퀴를 완주하세요.'}</div>
-      <div class="rankHead"><b>순위 · 게스트</b><small id="rankStatus">연결 중…</small></div>
-      <ol id="rankList"></ol>
-    </div>`,'rank')
+  closeBoard()
+  const picker=$('#rankCourse'),course=picker.value
+  const ms=Math.round(bestOn(course)*1000),eligible=validLap(course,ms)
   const form=$('#publishTime'),button=form.querySelector('button'),input=$('#rankId')
   const list=$('#rankList'),state=$('#rankStatus'),result=$('#postResult')
   let online=false,posted=false,sending=false
-  const enable=()=>{button.disabled=!eligible||posted||!online||sending}
-  const timeout=setTimeout(()=>{if(!online)state.textContent='연결 대기 · 저장된 기록'},6500)
-  const board=openTable(circuit,(rows,id)=>{
-    posted=rows.some(r=>r.id===id&&r.ms<=ms)
+  $('#rankBest').textContent=ms>0?format(ms/1000):'--:--.---'
+  result.textContent=eligible?'아이디와 이 코스의 최고 기록이 공개됩니다.':'이 코스에서 한 바퀴를 완주하면 기록을 올릴 수 있어요.'
+  state.textContent='연결 중…'
+  state.classList.remove('online')
+  function enable(){
+    button.disabled=!eligible||posted||!online||sending||!driverName(input.value)
+    input.disabled=!eligible||posted||sending
+    picker.disabled=sending
+  }
+  input.oninput=event=>{
+    if(!event.isComposing&&input.value.length>12)input.value=Array.from(input.value).slice(0,12).join('')
     enable()
-    list.innerHTML=rows.map((r,i)=>`<li class="${r.id===id?'mine':''}"><b>${i+1}</b><span>${escapeHtml(r.name)}${r.id===id?' · 나':''}</span><strong>${format(r.ms/1000)}</strong></li>`).join('')||'<li>표시할 기록이 없어요.</li>'
-  },count=>{
-    online=!!count
-    state.textContent=online?'공개 기록 · 연결됨':'연결 대기 · 저장된 기록'
+  }
+  function connection(count){
+    online=count>0
+    state.textContent=online?'연결됨':'오프라인 · 저장된 순위'
+    state.classList.toggle('online',online)
     enable()
-  })
+  }
+  const timeout=setTimeout(()=>{if(!online)connection(0)},6500)
+  const board=openTable(course,(rows,id,own)=>{
+    posted=!!own&&own.ms<=ms
+    enable()
+    list.innerHTML=Array.from({length:rankLimit},(_,i)=>{
+      const r=rows[i],mine=r?.id===id
+      const label=r?escapeHtml(r.name)+(mine?' · 나':''):'—'
+      return `<li class="${mine?'mine':r?'':'vacant'}"><b>${i+1}</b><span>${label}</span><strong>${r?format(r.ms/1000):'--:--.---'}</strong></li>`
+    }).join('')
+    if(posted){
+      input.value=own.name
+      result.textContent=rows.includes(own)?'등록한 기록입니다. 기록을 단축하면 다시 올릴 수 있어요.':'등록한 기록은 현재 10위 밖입니다.'
+    }
+  },connection)
   leaderboard={close(){clearTimeout(timeout);board.close()}}
+  const current=leaderboard
   form.onsubmit=async e=>{
     e.preventDefault()
-    if(button.disabled)return
+    if(button.disabled||current!==leaderboard)return
     const value=driverName(input.value)
-    if(!value){result.textContent='게스트 ID를 입력하세요.';return}
     sending=true;enable();result.textContent='기록을 올리는 중…'
     try{
       await board.submit(value,ms)
       try{localStorage.setItem('triple-board-name',value)}catch{}
-      result.textContent='기록을 등록했어요.'
     }catch(error){result.textContent=error.message}
     finally{sending=false;enable()}
   }
@@ -517,12 +531,34 @@ function pause(){
   closeTyreMenu()
   game.stop()
   show('일시 정지',`<div class="paddock">
-    <button id="prefs"><i data-lucide="settings"></i>설정</button>
-    <button id="pickMap">${outline(route)}<span>맵 선택<small>${courseName}</small></span></button>
-    <button id="rankings" ${publicRankings?'':'disabled'}><i data-lucide="trophy"></i><b>랭킹보드</b><small>${publicRankings?'공개 순위 · 기록 올리기':'준비 중'}</small><div>개인 최고 기록<strong>${best?format(best):'--:--.---'}</strong></div></button>
-  </div><div class="pitActions"><button id="continue"><i data-lucide="play"></i>계속 주행</button><button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button><button id="guide">조작법</button></div>`,'pause')
+    <div class="pauseControls">
+      <button id="pickMap">${outline(route)}<span>${courseName}<small>맵 선택 <i data-lucide="chevron-right"></i></small></span></button>
+      <button id="continue"><i data-lucide="play" fill="currentColor"></i>계속 주행</button>
+      <button id="prefs"><i data-lucide="settings"></i>설정</button>
+      <button id="guide"><i data-lucide="gamepad-2"></i>조작법</button>
+      <button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button>
+    </div>
+    <section class="ranking" id="rankings" aria-labelledby="rankTitle">
+      <div class="rankHead">
+        <h3 id="rankTitle"><i data-lucide="trophy"></i>랭킹보드</h3>
+        <select id="rankCourse" aria-label="랭킹 코스">
+          ${courses.map(([id,title])=>`<option value="${id}" ${id===circuit?'selected':''}>${title}</option>`).join('')}
+        </select>
+      </div>
+      <div class="rankColumns"><span>순위</span><span>아이디</span><span>랩타임</span></div>
+      <ol id="rankList" aria-label="코스별 상위 10명"></ol>
+      <div class="personal">개인 최고 기록 <strong id="rankBest"></strong><small id="rankStatus"></small></div>
+      <form id="publishTime" class="mpJoin">
+        <input id="rankId" aria-label="공개할 아이디" aria-describedby="postResult" placeholder="아이디 · 최대 12자" maxlength="24" autocomplete="off" spellcheck="false" required>
+        <button type="submit" class="primaryBtn" disabled>기록 올리기</button>
+      </form>
+      <div id="postResult" role="status"></div>
+    </section>
+  </div>`,'pause')
   $('#pickMap').onclick=maps
-  if(publicRankings)$('#rankings').onclick=rankings
+  try{$('#rankId').value=driverName(localStorage.getItem('triple-board-name'))}catch{}
+  $('#rankCourse').onchange=rankings
+  rankings()
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#restart').disabled=multi.role==='guest'
   $('#restart').onclick=()=>{

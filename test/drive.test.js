@@ -125,6 +125,25 @@ test('The car brakes itself before a corner and keeps the driver steering',()=>{
   assert.ok(car.speed>0)
 })
 
+test('Corner assist can be switched during the lap independently of the line and manual braking',()=>{
+  const options={autoBrake:false,line:true}
+  const {car,drive}=session(options)
+  Object.assign(car,{s:205,x:0,speed:62,gear:4,gas:1,release:false})
+  drive(gas,.05)
+  assert.equal(car.brake,0)
+  assert.ok(car.speed>62)
+  options.autoBrake=true
+  options.line=false
+  drive(gas,.05)
+  assert.ok(car.braking)
+  const assisted=car.brake
+  options.autoBrake=false
+  drive(gas,.05)
+  assert.ok(car.brake<assisted)
+  drive(brake,.08)
+  assert.ok(car.brake>assisted)
+})
+
 test('Manual controls reach 270 on approach and about 350 on a long straight, with more speed under DRS',()=>{
   for(const drs of [false,true]){
     const {drive,laps}=session({precision:false})

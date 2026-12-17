@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
-import {createTable,openTable} from '../leaderboard.js'
+import {createTable,openTable,rankLimit} from '../leaderboard.js'
 
 test('Guest records are course-specific, sorted fastest first and deduplicated',()=>{
   const table=createTable('spa')
@@ -13,6 +13,20 @@ test('Guest records are course-specific, sorted fastest first and deduplicated',
   assert.ok(!table.accept({...row,ms:NaN}))
   assert.ok(table.accept({...row,id:'b'.repeat(24),ms:99219}))
   assert.deepEqual(table.sorted().map(r=>r.ms),[99219,105330])
+})
+
+test('Only ten fastest laps are shown, retaining the owner’s personal best outside the top ten',()=>{
+  const id=n=>n.toString(16).padStart(24,'0')
+  const row=n=>({id:id(n),course:'yas',name:'Driver '+n,ms:85000+n*100})
+  const table=createTable('yas',id(12))
+  for(let i=12;i>0;i--)table.accept(row(i))
+  assert.equal(rankLimit,10)
+  assert.deepEqual(table.sorted(),Array.from({length:10},(_,i)=>row(i+1)))
+  assert.deepEqual(table.get(id(12)),row(12))
+  assert.equal(table.accept({...row(12),ms:90000}),false)
+  table.accept({...row(12),ms:84500})
+  assert.equal(table.sorted()[0].id,id(12))
+  assert.equal(table.sorted().length,10)
 })
 
 test('A later visitor can see a published guest lap, even if the sender left',async()=>{
