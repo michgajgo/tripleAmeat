@@ -374,6 +374,7 @@ function settings(){
   const fixTime=guestEnv?!!guestEnv.fixedTime:!!options.fixTime,fixWeather=guestEnv?!!guestEnv.fixedWeather:!!options.fixWeather
   const flip=(key,label,checked,disabled=false)=>`<button type="button" class="prefRow prefToggle" role="switch" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}><span>${label}</span><span class="switch" aria-hidden="true"></span></button>`
   show('설정',`<div class="prefs">
+    <div class="prefRow prefGroup">제작자 <strong>성주현</strong></div>
     <button id="pickMap" class="prefRow prefGroup">맵 선택 <strong>${courseName}　›</strong></button>
     <section class="prefGroup">
       <h3>사운드</h3>
@@ -470,6 +471,9 @@ let leaderboard
 function closeBoard(){leaderboard?.close();leaderboard=null}
 panel.addEventListener('close',()=>{if(!panel.open)closeBoard()})
 window.addEventListener('pagehide',closeBoard)
+window.addEventListener('pageshow',event=>{
+  if(event.persisted&&panel.open&&panel.dataset.kind==='pause')rankings()
+})
 
 function rankings(){
   closeBoard()
@@ -478,6 +482,8 @@ function rankings(){
   const form=$('#publishTime'),button=form.querySelector('button'),input=$('#rankId')
   const list=$('#rankList'),state=$('#rankStatus'),result=$('#postResult')
   let online=false,posted=false,sending=false
+  input.value=''
+  try{input.value=driverName(localStorage.getItem('triple-board-name'))}catch{}
   $('#rankBest').textContent=ms>0?format(ms/1000):'--:--.---'
   result.textContent=eligible?'아이디와 이 코스의 최고 기록이 공개됩니다.':'이 코스에서 한 바퀴를 완주하면 기록을 올릴 수 있어요.'
   state.textContent='연결 중…'
@@ -508,7 +514,7 @@ function rankings(){
     }).join('')
     if(posted){
       input.value=own.name
-      result.textContent=rows.includes(own)?'등록한 기록입니다. 기록을 단축하면 다시 올릴 수 있어요.':'등록한 기록은 현재 10위 밖입니다.'
+      result.textContent=rows.includes(own)?'등록한 기록입니다. 기록을 단축하면 다시 올릴 수 있어요.':`등록한 기록은 현재 ${rankLimit}위 밖입니다.`
     }
   },connection)
   leaderboard={close(){clearTimeout(timeout);board.close()}}
@@ -521,8 +527,11 @@ function rankings(){
     try{
       await board.submit(value,ms)
       try{localStorage.setItem('triple-board-name',value)}catch{}
-    }catch(error){result.textContent=error.message}
-    finally{sending=false;enable()}
+    }catch(error){
+      if(current===leaderboard&&!posted)result.textContent=error.message
+    }finally{
+      if(current===leaderboard){sending=false;enable()}
+    }
   }
 }
 
@@ -546,7 +555,7 @@ function pause(){
         </select>
       </div>
       <div class="rankColumns"><span>순위</span><span>아이디</span><span>랩타임</span></div>
-      <ol id="rankList" aria-label="코스별 상위 10명"></ol>
+      <ol id="rankList" aria-label="코스별 상위 ${rankLimit}명"></ol>
       <div class="personal">개인 최고 기록 <strong id="rankBest"></strong><small id="rankStatus"></small></div>
       <form id="publishTime" class="mpJoin">
         <input id="rankId" aria-label="공개할 아이디" aria-describedby="postResult" placeholder="아이디 · 최대 12자" maxlength="24" autocomplete="off" spellcheck="false" required>
@@ -556,7 +565,6 @@ function pause(){
     </section>
   </div>`,'pause')
   $('#pickMap').onclick=maps
-  try{$('#rankId').value=driverName(localStorage.getItem('triple-board-name'))}catch{}
   $('#rankCourse').onchange=rankings
   rankings()
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help

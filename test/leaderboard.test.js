@@ -15,18 +15,18 @@ test('Guest records are course-specific, sorted fastest first and deduplicated',
   assert.deepEqual(table.sorted().map(r=>r.ms),[99219,105330])
 })
 
-test('Only ten fastest laps are shown, retaining the owner’s personal best outside the top ten',()=>{
+test('The table shows the 15 fastest laps and retains the owner’s best outside the top 15',()=>{
   const id=n=>n.toString(16).padStart(24,'0')
   const row=n=>({id:id(n),course:'yas',name:'Driver '+n,ms:85000+n*100})
-  const table=createTable('yas',id(12))
-  for(let i=12;i>0;i--)table.accept(row(i))
-  assert.equal(rankLimit,10)
-  assert.deepEqual(table.sorted(),Array.from({length:10},(_,i)=>row(i+1)))
-  assert.deepEqual(table.get(id(12)),row(12))
-  assert.equal(table.accept({...row(12),ms:90000}),false)
-  table.accept({...row(12),ms:84500})
-  assert.equal(table.sorted()[0].id,id(12))
-  assert.equal(table.sorted().length,10)
+  const table=createTable('yas',id(17))
+  for(let i=17;i>0;i--)table.accept(row(i))
+  assert.equal(rankLimit,15)
+  assert.deepEqual(table.sorted(),Array.from({length:15},(_,i)=>row(i+1)))
+  assert.deepEqual(table.get(id(17)),row(17))
+  assert.equal(table.accept({...row(17),ms:90000}),false)
+  table.accept({...row(17),ms:84500})
+  assert.equal(table.sorted()[0].id,id(17))
+  assert.equal(table.sorted().length,15)
 })
 
 test('A later visitor can see a published guest lap, even if the sender left',async()=>{

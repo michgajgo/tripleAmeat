@@ -3,7 +3,7 @@ import {brokers} from './room-links.js'
 import {driverName} from './multiplayer.js'
 
 const lengths={spa:7004,monaco:3337,yas:5281,suzuka:5807}
-export const rankLimit=10
+export const rankLimit=15
 const validKey=id=>typeof id==='string'&&/^[0-9a-f]{24}$/.test(id)
 export function validLap(course,ms){
   return Object.hasOwn(lengths,course)&&Number.isSafeInteger(ms)&&ms>=lengths[course]*1000/110&&ms<=3600000
@@ -18,7 +18,7 @@ export function createTable(course,selfId){
     const prior=records.get(row.id)
     if(prior&&prior.ms<=row.ms)return false
     records.set(row.id,{course,id:row.id,name,ms:row.ms})
-    // Keep the owner's best even outside the top ten, so a slower lap
+    // Keep the owner's best even outside the visible ranks, so a slower lap
     // cannot replace their retained record after a page reload.
     if(records.size>rankLimit){
       const overflow=sorted().slice(rankLimit)
