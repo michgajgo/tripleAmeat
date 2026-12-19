@@ -100,7 +100,8 @@ export const pitBox={start:pitStart-4,end:pitStart+4,left:14.65+WIDEN,right:19.6
 export const pitEntry=suzuka?5490:monaco?3032:yas?4970:6668,pitWallStart=suzuka?5600:monaco?3096:yas?5040:6730,pitWallEnd=monaco?42:yas?48:108
 export const apronEnd=monaco?128:yas?146:370
 export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
-export const inPitBox=(s,x)=>s>=pitBox.start+.4&&s<=pitBox.end-.4&&x>=pitBox.left+.6&&x<=pitBox.right-.6
+export const teamBox=slot=>pitStart-9*slot
+export const inPitBox=(s,x,box=pitStart)=>Math.abs(s-box)<=3.6&&x>=pitBox.left+.6&&x<=pitBox.right-.6
 export const drsZones=suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}

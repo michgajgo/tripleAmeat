@@ -14,7 +14,7 @@ export class MotionBuffer {
   push(state,now,stamp){
     if(Number.isFinite(stamp)&&stamp===this.stamp)return
     const prev=this.samples[this.head],gap=now-this.time
-    if(this.count&&(gap>550||Math.abs(this.delta(state.s-prev.s))>65))this.clear()
+    if(this.count&&(gap>550||Math.abs(this.delta(state.s-prev.s))>65||prev.recovery!==(state.recovery||0)))this.clear()
     if(this.count){
       this.jitter+=(Math.abs(gap-this.interval)-this.jitter)*.18
       this.interval+=(gap-this.interval)*.16
@@ -24,8 +24,10 @@ export class MotionBuffer {
     this.count=Math.min(this.count+1,this.samples.length)
     const h=this.samples[this.head]
     h.t=now;h.s=state.s;h.x=state.x;h.yaw=state.yaw||0
+    h.travel=state.travel??h.yaw
     h.v=state.v||0;h.st=state.st||0;h.br=!!state.b
-    h.tyre=state.tyre??1;h.drs=!!state.drs
+    h.tyre=state.tyre??1;h.drs=!!state.drs;h.damage=state.damage||0;h.lift=state.lift||0
+    h.out=state.out||0;h.recovery=state.recovery||0;h.service=!!state.service
   }
   sample(now,dt,solid=false){
     if(!this.count||now-this.time>1500)return false
@@ -41,11 +43,11 @@ export class MotionBuffer {
     // a visible contact and the actual impulse.
     const compensate=solid?Math.min(delay,120,Math.max(0,now-a.t)):0
     const ahead=Math.min(.18,(Math.max(0,target-b.t)+compensate)*.001)
-    let s=a.s+this.delta(b.s-a.s)*u+Math.cos(b.yaw)*b.v*ahead
-    let x=a.x+(b.x-a.x)*u+Math.sin(b.yaw)*b.v*ahead
+    let s=a.s+this.delta(b.s-a.s)*u+Math.cos(b.travel)*b.v*ahead
+    let x=a.x+(b.x-a.x)*u+Math.sin(b.travel)*b.v*ahead
     // Ease the correction after a loss without accumulating unbounded drift.
     if(this.playing){
-      const predicted=this.s+this.v*Math.cos(this.yaw)*dt
+      const predicted=this.s+this.v*Math.cos(this.travel)*dt
       const error=this.delta(s-predicted)
       if(Math.abs(error)<16){
         const keep=Math.exp(-dt/.035)
@@ -55,8 +57,10 @@ export class MotionBuffer {
     }
     this.s=(s%this.length+this.length)%this.length;this.x=x
     this.yaw=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*u
+    this.travel=b.travel
     this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br
-    this.tyre=b.tyre;this.drs=b.drs
+    this.tyre=b.tyre;this.drs=b.drs;this.damage=b.damage;this.lift=b.lift
+    this.out=b.out;this.service=b.service
     this.playing=true
     return true
   }

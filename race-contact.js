@@ -1,36 +1,62 @@
-// The host compares predicted track coordinates at one instant. Along-track
-// distance keeps different levels of the Suzuka crossover independent.
+// Swept oriented rectangles on the road ribbon. Checking the four separating
+// axes over a whole host interval catches a crossing between two packets.
+function sweep(ds,dx,vs,vx,a,b,window){
+  let enter=-Infinity,exit=Infinity,axis,nearest,depth=Infinity
+  for(const yaw of [a,b])for(const angle of [yaw,yaw+Math.PI/2]){
+    const ns=Math.cos(angle),nx=Math.sin(angle)
+    const radius=t=>2.47*Math.abs(Math.cos(angle-t))+.97*Math.abs(Math.sin(angle-t))
+    const extent=radius(a)+radius(b),gap=ds*ns+dx*nx,closing=vs*ns+vx*nx
+    const overlap=extent-Math.abs(gap)
+    if(overlap<depth){depth=overlap;nearest={ns,nx,sign:Math.sign(gap)||1}}
+    if(Math.abs(closing)<.0001){if(overlap<0)return;continue}
+    const start=(gap-Math.sign(closing)*extent)/closing,end=(gap+Math.sign(closing)*extent)/closing
+    if(start>enter){enter=start;axis={ns,nx,sign:Math.sign(closing)}}
+    exit=Math.min(exit,end)
+    if(enter>exit||enter>0||exit< -window)return
+  }
+  const {ns,nx,sign}=enter>=-window?axis:nearest
+  const normal=(ns*vs+nx*vx)*sign
+  if(normal<-.15)return
+  const t=Math.max(-window,enter)
+  return {ns:ns*sign,nx:nx*sign,normal:Math.max(0,normal),s:ds-vs*t,x:dx-vx*t,depth:Math.max(0,depth)}
+}
+
 export function resolvePairs(cars,length,now,contacts,send){
+  const window=Math.min(.085,Math.max(.012,(now-(contacts.last??now-45))*.001))
+  contacts.last=now
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
     const [id,a,ta]=cars[i],[other,b,tb]=cars[j]
     const ageA=(now-ta)*.001,ageB=(now-tb)*.001
-    if(ageA>.19||ageB>.19)continue
-    const alongA=a.v*Math.cos(a.yaw),alongB=b.v*Math.cos(b.yaw)
+    if(a.service||b.service||ageA>.19||ageB>.19||a.divided!==b.divided)continue
+    const alongA=a.v*Math.cos(a.travel??a.yaw),alongB=b.v*Math.cos(b.travel??b.yaw)
     let ds=b.s+alongB*ageB-a.s-alongA*ageA
     ds-=Math.round(ds/length)*length
-    const lateralA=a.v*Math.sin(a.yaw),lateralB=b.v*Math.sin(b.yaw)
+    const lateralA=a.v*Math.sin(a.travel??a.yaw),lateralB=b.v*Math.sin(b.travel??b.yaw)
     const dx=b.x+lateralB*ageB-a.x-lateralA*ageA
-    const key=id+'|'+other
-    if(Math.abs(ds)>6.3||Math.abs(dx)>2.4){contacts.delete(key);continue}
-    if(Math.abs(ds)>=4.95||Math.abs(dx)>=1.95||now<(contacts.get(key)||0))continue
-    // Estimate the axis of first contact during the last host tick, even
-    // when a fast trailing car has already passed the other car's bumper.
-    const closingS=alongA-alongB,closingX=lateralA-lateralB
-    const entryS=Math.abs(closingS)<.01?Infinity:(4.95-Math.sign(closingS)*ds)/Math.abs(closingS)
-    const entryX=Math.abs(closingX)<.01?Infinity:(1.95-Math.sign(closingX)*dx)/Math.abs(closingX)
-    const side=Math.min(entryS,entryX)<=.055?entryX<entryS:Math.abs(dx)/1.95>Math.abs(ds)/4.95
-    const sign=(side?dx:ds)>=0?1:-1
-    const approach=sign*(side?closingX:closingS)
-    if(approach<-.3)continue
-    const force=Math.min(1,.12+approach/22)
-    const impulse=Math.min(6,Math.max(1.2,approach*.55))
-    const push=side?sign*Math.min(.75,(1.95-Math.abs(dx))*.55+.025):0
-    const drag=side?Math.min(3,impulse*.18):0
-    // Keep the forward kick small. The striking car sheds the remaining
-    // closing speed instead of driving straight through the car in front.
-    const brake=Math.max(impulse,approach-impulse+1)
-    send(id,{dv:side?-drag*Math.sign(a.v):sign>0?-brake:impulse,dx:-push,force})
-    send(other,{dv:side?-drag*Math.sign(b.v):sign>0?impulse:-brake,dx:push,force})
-    contacts.set(key,now+310)
+    const key=id+'|'+other,vs=alongA-alongB,vx=lateralA-lateralB
+    if(Math.abs(ds)>5.5+Math.abs(vs)*window||Math.abs(dx)>5.5+Math.abs(vx)*window){contacts.delete(key);continue}
+    if(now<(contacts.get(key)||0))continue
+    const hit=sweep(ds,dx,vs,vx,a.yaw,b.yaw,window)
+    if(!hit)continue
+    const {ns,nx,normal,s,x,depth}=hit
+    if(normal<.35&&contacts.has(key))continue
+    const impulse=Math.min(6,Math.max(.45,normal*.56)),brake=Math.max(impulse,normal-impulse+.65)
+    const push=Math.min(.86,.035+.48*depth+normal*.025)
+    const force=Math.min(1,.08+normal/21)
+    function response(car,sign){
+      const cs=Math.cos(car.yaw),sn=Math.sin(car.yaw)
+      const offset=(x*cs-s*sn)*sign,station=(s*cs+x*sn)*sign
+      const along=Math.max(-1,Math.min(1,station/2.5)),side=Math.abs(offset)<.24?0:Math.sign(offset)
+      const fore=ns*cs+nx*sn,across=nx*cs-ns*sn
+      // Exposed wheels hook on a side hit, converting relative speed to yaw.
+      const wheel=Math.abs(offset)>1.28&&Math.abs(station)<3.95&&Math.abs(across)>.54
+      const scrub=wheel?Math.min(11,Math.abs(vs*nx-vx*ns)*.23)*Math.min(1,normal/3):0
+      const moment=(Math.max(-1,Math.min(1,offset))*fore-Math.max(-1.6,Math.min(1.6,station*.55))*across)*sign
+      const spin=Math.max(-3,Math.min(3,moment*normal*.075))
+      const dv=-sign*ns*(sign*ns*Math.sign(car.v||1)>0?brake:impulse)-Math.abs(nx)*Math.sign(car.v)*(impulse*.15+scrub*.36)
+      return {dv,dx:-sign*nx*push,force,side,along,spin,normal:normal+scrub,wheel,sideSpeed:-sign*nx*Math.min(9,normal*.48)}
+    }
+    send(id,response(a,1));send(other,response(b,-1))
+    contacts.set(key,now+230)
   }
 }

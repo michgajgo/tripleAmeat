@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,updateSurface} from '../drive.js'
+import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,updateSurface,rivalImpact} from '../drive.js'
+import {applyDamage,updateCondition,limping,limpSpeed} from '../damage.js'
+import {teamBox} from '../track.js'
 import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
 import {gridLine,line} from '../trajectory.js'
 import {tyres} from '../tyres.js'
@@ -33,7 +35,7 @@ function session(options={precision:true}){
   return {car,laps,drive}
 }
 
-test('Water affects all five cosmetic tyres equally and the chassis settles after braking',()=>{
+test('Water affects all five fresh tyres equally and the chassis settles after braking',()=>{
   const response=(tyre,wet)=>{
     const {car,drive}=session();car.wet=wet;changeTyres(car,tyre)
     drive(gas,1);assert.ok(car.pitch>0)
@@ -167,7 +169,7 @@ test('Driving into the team box stops the car once, service counts time and the 
   drive(coast,.5,c=>c.service)
   assert.deepEqual([car.s,car.speed,car.tyre.code,car.limiter],[pitStart-2,0,'M',true])
   const elapsed=car.elapsed
-  fitTyres(car,tyres[4],3.5);drive(brake,1);drive(coast,1)
+  fitTyres(car,tyres[4],3.5);drive(brake,.25);drive(coast,1.75)
   assert.equal(car.s,pitStart-2);assert.equal(car.gear,1)
   assert.equal(car.tyre.code,'W');assert.equal(car.speed,0)
   assert.ok(Math.abs(car.elapsed-elapsed-5.5)<.001)
@@ -178,22 +180,77 @@ test('Driving into the team box stops the car once, service counts time and the 
   assert.equal(laps.length,0)
 })
 
-test('The pit limiter applies on entry and the brake cannot select reverse while merging',()=>{
+test('Wear follows loaded wheels, compound and braking, and cannot be reset from the HUD',()=>{
+  function run(index){
+    const c=newCar();changeTyres(c,tyres[index]);c.brake=.7;c.load=.8
+    for(let i=0;i<3000;i++)updateCondition(c,50,.04,false)
+    return c
+  }
+  const soft=run(0),hard=run(2),d=soft.condition
+  assert.ok(d.rubber[0]<d.rubber[1]&&d.rubber[0]<d.rubber[2]);assert.ok(d.gripLoss>hard.condition.gripLoss)
+  const before=[...d.rubber];changeTyres(soft,tyres[2]);assert.deepEqual(d.rubber,before)
+  d.rubber[0]=.000001;updateCondition(soft,40,step,false)
+  assert.equal(d.flat,1);assert.ok(d.pull<0);assert.equal(limping(d),false)
+})
+
+test('A wreck slows down without teleporting and can reverse and drive back under its own power',()=>{
+  const {car:c,drive,laps}=session()
+  Object.assign(c,{s:1800,box:teamBox(9),speed:42,timed:true,release:false,elapsed:62,drs:true})
+  const hit={side:-1,along:-1,normal:32,dx:.3,force:1,spin:.5,dv:-6}
+  rivalImpact(c,hit);rivalImpact(c,hit)
+  assert.equal(c.drs,false);assert.equal(c.condition.broken,4|32)
+  assert.deepEqual(c.condition.fragments.map(f=>f.index).sort(),[2,5]);assert.ok(limping(c.condition))
+  drive(gas,3);assert.ok(c.speed>0&&c.speed<=limpSpeed);assert.ok(c.s>1800&&c.s<1900)
+  c.condition.body=0
+  drive(brake,6,c=>c.speed<-.5);assert.equal(c.gear,-1)
+  drive(gas,4,c=>c.speed>1);assert.ok(c.timed&&c.elapsed>65&&!c.service);assert.equal(laps.length,0)
+  assert.equal(c.condition.body,0)
+})
+
+test('Only the assigned stall services a running car and restores all worn and damaged parts',()=>{
+  const {car:c,drive}=session()
+  Object.assign(c,{box:teamBox(5),s:teamBox(6),x:17,pit:true,timed:true,release:false})
+  applyDamage(c,14,1,1);drive(coast,.04);assert.ok(!c.service&&c.condition.front<1)
+  c.s=c.box;drive(coast,.04);assert.equal(c.service,true)
+  fitTyres(c,tyres[2],1.75);drive(coast,.2);assert.equal(c.service,false)
+  assert.deepEqual(c.condition.rubber,[1,1,1,1]);assert.equal(c.condition.front,1);assert.equal(c.condition.body,1)
+})
+
+test('An overshot box can be reached in reverse, with the same position and lap after service',()=>{
+  const {car:c,drive}=session()
+  Object.assign(c,{s:c.box+5,x:17,pit:true,timed:true,release:false,elapsed:31})
+  applyDamage(c,34,1,1)
+  drive(brake,3,c=>c.service);assert.ok(c.service)
+  const {s,x,yaw,elapsed}=c
+  assert.ok(Math.abs(s-c.box)<=3.6&&x>16&&x<19);assert.equal(c.speed,0)
+  fitTyres(c,c.tyre,2);assert.deepEqual([c.s,c.x,c.yaw,c.elapsed],[s,x,yaw,elapsed+2])
+  assert.ok(c.timed&&!limping(c.condition));drive(gas,2,c=>c.speed>2)
+})
+
+test('The pit limiter applies on entry and the brake can select reverse while merging',()=>{
   const {car,drive}=session()
   Object.assign(car,{s:pitWallStart-.01,x:12,speed:55,pit:true,release:false})
   drive(gas,step)
   assert.ok(car.limiter&&car.speed<=100/3.6)
   Object.assign(car,{s:pitWallEnd+1,speed:0,pit:false,limiter:false,accel:0})
   drive(brake,1)
-  assert.equal(car.gear,1)
-  assert.equal(car.speed,0)
+  assert.equal(car.gear,-1)
+  assert.ok(car.speed<0)
 })
 
-test('Passing the team box without stopping does not offer tyre service',()=>{
+test('Passing the team box on the track does not offer tyre service',()=>{
   const {car,drive}=session({precision:false})
-  car.release=false;car.timed=true;car.x=16.5;car.s=pitStart-2;car.speed=30
+  car.release=false;car.timed=true;car.x=3;car.s=pitStart-2;car.speed=30
   drive(gas,1,c=>c.s>pitStart+6)
   assert.equal(car.service,false)
+})
+
+test('Entering the yellow stall at the pit limit with throttle held starts service immediately',()=>{
+  const {car,drive}=session()
+  Object.assign(car,{release:false,pit:true,x:17,s:pitStart-4,speed:100/3.6})
+  drive(gas,.04,c=>c.service)
+  assert.ok(car.service&&car.speed===0&&car.s<pitStart-3.5)
+  fitTyres(car,car.tyre,2);drive(gas,.5);assert.ok(car.speed>0&&!car.service)
 })
 
 test('Independent spring loads respond to a kerb and settle on straight asphalt',()=>{

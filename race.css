@@ -54,6 +54,31 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #race .circle{background:#09101eca;border:1px solid #edf5ff50;box-shadow:inset 0 1px 2px #fff1;filter:none}
 #race .circle:hover{background:#1e2939}
 .tyreBox{position:relative;display:flex;align-items:center;flex:none}
+#health{position:relative;flex:none;z-index:5}
+#healthToggle{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:44px;padding:5px 11px 5px 8px;background:#09101edb;border:1px solid #ffffff40;border-radius:10px;color:white;font-variant-numeric:tabular-nums}
+#healthToggle svg{width:21px;height:32px}
+#healthToggle span{display:grid;gap:2px;text-align:left}
+#healthToggle b{font:800 17px/1 'Barlow Condensed',Pretendard;color:#55efd1}
+#healthToggle small{font:600 10px/1 Pretendard;color:#dce5ef}
+#healthToggle:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#healthPanel{position:absolute;top:calc(100% + 7px);left:0;width:229px;padding:14px 16px 13px;background:#08121ff5;border:1px solid #ffffff30;border-radius:12px;box-shadow:0 8px 28px #050a1280;color:white;font:600 13px/1.5 Pretendard;max-height:calc(92dvh - 65px);overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
+#healthPanel h2{font-size:16px;margin:0 0 7px}
+#healthPanel h3{font-size:12px;margin:9px 0 3px;padding-top:9px;border-top:1px solid #ffffff30;color:#b5c4d5}
+#healthPanel div{display:grid;align-items:center;grid-template-columns:56px 1fr 40px;gap:6px;padding:3px 0}
+#healthPanel i{height:5px;border-radius:1px;background:linear-gradient(to right,var(--tint) var(--level),#303c4a var(--level))}
+#healthPanel b{text-align:right;font-variant-numeric:tabular-nums;color:var(--tint)}
+#damageNote,#serviceHud{position:absolute;z-index:5;left:50%;transform:translateX(-50%);color:white;background:#08111df2;font:700 14px/1.4 Pretendard;white-space:nowrap;font-variant-numeric:tabular-nums;border-radius:7px}
+#damageNote:not([hidden]){display:flex;align-items:center;gap:10px;top:max(11%,72px);border-left:4px solid #ffac39;padding:8px 12px}
+#damageNote.fixed{border-color:#55efd1}
+#serviceHud{bottom:max(5%,env(safe-area-inset-bottom));width:min(340px,86vw);overflow:hidden;pointer-events:none}
+#serviceHud div{display:flex;align-items:center;gap:12px;padding:10px 15px}
+#serviceHud strong{font-size:16px}#serviceHud span{color:#c8d5e2;font-size:13px}#serviceHud b{margin-left:auto;font-size:19px;color:#55efd1}
+#serviceHud i{display:block;height:4px;background:linear-gradient(90deg,#55efd1 var(--done),#445361 var(--done))}
+#race.repairing :is(.pads,#pitHint,#pitLimit,#drs,#chase,#gridSignal,#standings,#notice,.hud>*:not(#pause)){display:none!important}
+#race:has(.tyreMenu:not([hidden])) #health{visibility:hidden}
+@media(max-width:590px){#healthToggle{padding:4px}#healthToggle span{display:none}#healthPanel{left:-86px}#damageNote:not([hidden]){padding:6px 7px;gap:6px;font-size:12px;max-width:94vw;white-space:normal;word-break:keep-all}}
+@media(max-width:375px){#race .hud{gap:2px}#race #conditions{gap:2px;padding:0 5px}#race #healthToggle{min-width:34px}}
+@media(max-height:330px){#serviceHud{bottom:3%}#serviceHud div{padding:3px 10px}#serviceHud b{font-size:15px}#serviceHud strong{font-size:13px}#damageNote:not([hidden]){top:auto;bottom:4%;padding:3px 8px;font-size:12px}}
 #fitted{display:grid;place-items:center;color:#ffd428;font:900 14px/1 Arial,sans-serif;border-radius:50%;width:36px;height:36px;padding:0;border:2px solid currentColor;background:#111724;box-shadow:0 0 0 3px #12141b,0 3px 7px #10162588;cursor:pointer;transition:background-color .14s,box-shadow .14s,color .14s}
 #fitted:hover{background:#1a2335;box-shadow:0 0 0 3px #12141b,0 0 14px #ffd42840,0 3px 7px #10162588}
 #fitted[aria-expanded=true]{background:#202b3f;box-shadow:0 0 0 3px #12141b,0 0 0 2px #ffd4288a,0 0 18px #ffd42855}
@@ -190,4 +215,57 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #publishTime button{font-size:13px;padding:0 9px}
   #rankId{padding:0 6px}
   #rankId::placeholder{font-size:12px}
+}
+.pauseControls #soloMode{grid-column:1/-1;background:#123337;border-color:#307b79;color:#74f6e5;min-height:48px}
+#soloMode:disabled{opacity:.6}
+.soloSetup{display:grid;gap:18px;font-size:15px}
+.soloTrack,.resultHead{display:flex;align-items:center;gap:18px;background:#080e18;padding:14px;border-radius:10px}
+.soloTrack svg{width:29%;height:64px;color:#50e2d0}
+.soloTrack strong{font-size:18px}.soloTrack small{display:block;color:#bcc5d2;margin-top:5px}
+.soloSetup fieldset{display:flex;border:0;gap:7px;min-width:0;padding:0;margin:0}
+.soloSetup legend{margin-bottom:8px;color:#cbd6e2;font-weight:600}
+.soloSetup label{flex:1;position:relative;cursor:pointer}
+.soloSetup input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer}
+.soloSetup label span,.soloSetup button{display:flex;align-items:center;justify-content:center;gap:8px;background:#ffffff0b;border:1px solid #ffffff24;border-radius:9px;height:48px;font-weight:700}
+.soloSetup input:checked+span{background:#153d40;color:#7ffff0;border-color:#54e3d4}
+.soloSetup input:focus-visible+span{outline:2px solid white;outline-offset:2px}
+#goRace{background:#e21731;font-size:17px;height:52px}#goRace svg{width:17px}
+.resultHead{justify-content:space-between;text-align:right;font-variant-numeric:tabular-nums}
+.resultHead strong{font-size:36px;color:#60efdf}.finishOrder{overflow:auto;max-height:38dvh;touch-action:pan-y}
+#raceTower{position:absolute;z-index:3;pointer-events:none;left:max(1.5vw,env(safe-area-inset-left));top:19%;background:#080e19e8;color:white;border-radius:6px;overflow:hidden;font-size:clamp(12px,1.8vh,16px);font-weight:700;min-width:7.4em;font-variant-numeric:tabular-nums;box-shadow:0 3px 14px #0003}
+.towerTop,.towerLap{padding:0 .65em;line-height:1.65;background:#141d2c;color:#c9d2e1}.towerTop strong{font:800 1.65em 'Barlow Condensed',sans-serif;color:white}.towerLap{background:#283345;font-size:.9em}
+.driverRow{display:flex;align-items:center;gap:.48em;padding:0 .68em 0 .38em;height:1.87em;border-top:1px solid #ffffff12}
+.driverRow b{width:1.5em;text-align:center}.driverRow i{width:.27em;height:1.05em;background:var(--livery)}.driverRow.isMe{background:#58edda;color:#06161b}.driverRow.isMe i{background:#072327}
+.finishOrder .driverRow{height:34px}.driverRow small{margin-left:auto;font-variant-numeric:tabular-nums}
+@media(max-height:500px){#raceTower{top:21%;font-size:11px;min-width:6.4em}.driverRow{height:1.55em}.soloSetup{gap:10px}.soloTrack{padding:7px}.soloTrack svg{height:34px}.soloSetup label span{height:44px}.soloSetup legend{margin-bottom:4px}}
+@media(max-width:520px){#raceTower{top:18%;font-size:12px;min-width:6.6em}}
+#panel[data-kind=solo]{width:min(514px,95vw);background:linear-gradient(145deg,#1b2330,#0a101a 75%);border-radius:18px;word-break:keep-all}
+#panel[data-kind=solo] h2{display:flex;align-items:center;gap:10px}
+#panel[data-kind=solo] h2:before{content:'';width:21px;height:21px;transform:skew(-20deg);background:repeating-linear-gradient(90deg,#ff2947 0 5px,transparent 5px 8px)}
+.soloTrack{position:relative;isolation:isolate;overflow:hidden;padding:18px;background:linear-gradient(110deg,#0d2b33,#121a25 80%);border:1px solid #ffffff16}
+.soloTrack:before{content:'';position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(125deg,transparent 0 12px,#83ffff0d 12px 14px);mask-image:linear-gradient(90deg,black,transparent 60%)}
+.soloTrack svg{height:78px;filter:drop-shadow(0 0 7px #33ffe960)}.soloTrack strong{font-size:20px;letter-spacing:-.025em}.soloTrack small{font-size:14px;color:#c4d5df}
+.soloSetup legend{width:100%;font-size:14px;color:#f1f4fc;font-weight:700}
+#raceDistance{float:right;color:#7ce4db;font-variant-numeric:tabular-nums;font-size:13px}
+.soloSetup label span{gap:5px;position:relative;height:58px;border:1px solid #3a4454;background:linear-gradient(#252e3b,#1a222e);color:#dce4ef;pointer-events:none;box-shadow:inset 0 1px #ffffff0e,0 2px 3px #0003}
+.soloSetup label span b{font:800 28px/1 'Barlow Condensed',sans-serif}
+.soloSetup input{inset:0;margin:0;z-index:1;appearance:none}
+.soloSetup input:checked+span{background:#66f3da;color:#062a2b;border-color:#97ffec;box-shadow:inset 0 -3px #18bca6,0 0 16px #2be1c11f}
+.soloSetup input:checked+span:after{content:'';position:absolute;right:7px;top:6px;width:8px;height:4px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.paceBars{display:flex;gap:2px;align-items:end;transform:skew(-12deg);margin-right:4px}.paceBars u{width:4px;height:8px;background:currentColor;opacity:.22}.paceBars u:nth-child(2){height:13px}.paceBars u:last-child{height:18px}.paceBars .lit{opacity:1}
+.raceActions{display:grid;grid-template-columns:54px 1fr;gap:10px;margin-top:3px}.raceActions #raceBack,.raceActions #goRace{height:54px}
+.raceActions #goRace{background:linear-gradient(105deg,#c80e2e,#e81837);border-color:#ff5669;position:relative;box-shadow:inset 0 -3px #9b0b24}
+.raceActions #goRace svg{position:absolute;right:16px;width:21px}.chequers{width:20px;height:15px;background:repeating-conic-gradient(white 0 25%,transparent 0 50%) 0 0/10px 10px;transform:skew(-14deg)}
+.soloSetup .soloExit{border:none;background:transparent;color:#c3d0df;height:44px;margin-top:-9px;font-size:14px}
+@media(hover:hover){.soloSetup label:hover span{border-color:#80dece;filter:brightness(1.14)}}
+.soloSetup label:active span,.soloSetup button:active{transform:translateY(2px)}
+@media(max-width:395px){#panel[data-kind=solo]{padding:14px}.soloSetup label span{font-size:14px;gap:3px}.soloTrack{gap:10px;padding:12px}.soloTrack strong{font-size:17px}.soloTrack small{font-size:12px}.paceBars{margin:0}}
+@media(max-height:530px) and (min-width:620px){
+  #panel[data-kind=solo]{width:min(770px,96vw);padding:10px 18px 17px;max-height:97dvh}
+  #panel[data-kind=solo] .dialogTitle{margin-bottom:6px}
+  #panel[data-kind=solo] .soloSetup{grid-template-columns:32% 1fr;gap:12px 18px}
+  .soloTrack{grid-row:1/4;flex-direction:column;justify-content:center;text-align:center;padding:10px;gap:12px}
+  .soloTrack svg{width:86%;height:clamp(55px,25vh,116px)}.soloTrack strong{font-size:17px}.soloTrack small{font-size:13px}
+  .soloSetup label span,.raceActions #raceBack,.raceActions #goRace{height:clamp(44px,13vh,54px)}
+  #panel[data-kind=solo] .soloExit{grid-column:1/-1;margin:-8px 0 -10px}
 }

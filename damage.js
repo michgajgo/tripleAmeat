@@ -1,0 +1,82 @@
+import {clamp} from './track.js'
+
+// Wheel order throughout physics, telemetry and the wire format: FL, FR, RL, RR.
+export function newCondition(){
+  return {rubber:[1,1,1,1],stress:[0,0,0,0],mounts:[1,1,1,1],front:1,rear:1,body:1,
+    dents:[0,0],broken:0,flat:0,fragments:[],pull:0,gripLoss:0,drag:0,shake:0,spinRate:0}
+}
+
+export function applyDamage(c,normal,side,along,glancing=false){
+  if(c.durability===false||c.service||!Number.isFinite(normal)||normal<2)return
+  const d=c.condition,energy=Math.min(2.4,((normal-2)/16)**1.38)
+  const front=along>=0,axle=front?0:2,corner=axle+(side>0?1:0)
+  const part=front?'front':'rear'
+  const close=Math.abs(along)>.48
+  const loss=energy*(glancing?.76:1)
+  const breakPart=(bit,index)=>{
+    if(d.broken&bit)return
+    d.broken|=bit
+    d.fragments.push({index,side,normal,speed:c.speed,s:c.s,x:c.x,yaw:c.yaw+(d.rotation||0)})
+  }
+  d.body=Math.max(0,d.body-loss*(close?.29:.43))
+  for(let i=0;i<2;i++){
+    const direct=side===(i?1:-1)
+    d.dents[i]=Math.min(1,d.dents[i]+loss*(close?.45:.92)*(direct?1:side?.08:.48))
+  }
+  d[part]=Math.max(0,d[part]-loss*(close?1.15:.32))
+  if(!d[part])breakPart(front?16:32,front?4:5)
+  if(d.rear<.48){c.drs=false;c.eligible=false}
+  for(let i=0;i<4;i++){
+    const sameSide=side===0||i%2===corner%2
+    const factor=(i===corner||i===(corner^1)?1:close?.12:.54)*(sameSide?1:.14)
+    const hit=loss*factor*(side===0?.52:1)
+    d.mounts[i]=Math.max(0,d.mounts[i]-hit*.82)
+    d.rubber[i]=Math.max(0,d.rubber[i]-hit*1.05)
+    if(!d.rubber[i])d.flat|=1<<i
+    if(!d.mounts[i])breakPart(1<<i,i)
+    c.rates[i]+=Math.min(2.2,hit*2.1)
+  }
+  d.shake=Math.max(d.shake,Math.min(1,normal/20))
+  c.strikeSide=side;c.strikeAlong=along
+}
+
+export function updateCondition(c,v,dt,off){
+  if(c.durability===false)return
+  const d=c.condition
+  const travel=v*dt
+  const wear=c.tyre.wear*travel*(1+c.skid*3+(d.slide||0)*9+(off?2.8:0)+Math.abs(c.load)*.45)
+  const downforce=Math.min(1,v*v/4900)
+  let loss=0,resistance=0,bias=0
+  for(let i=0;i<4;i++){
+    const side=i%2?1:-1,front=i<2
+    const load=clamp(1-side*c.load*.33+(front?1:-1)*clamp(-c.accel*.013,-.19,.37),.36,1.8)
+    const scrub=front?c.lockSmoke*12+c.brake*.72:c.gas*.26
+    const edge=c.kerb&&side*c.x>0?1.9:1
+    const abrasion=wear*(load+scrub)*edge*(off&&c.gravel?1.18:1)
+    d.rubber[i]=Math.max(0,d.rubber[i]-abrasion)
+    // Accumulated casing fatigue instead of a frame-dependent random roll.
+    const thin=Math.max(0,1-d.rubber[i]/.12)
+    d.stress[i]+=abrasion*thin**2*(c.skid*42+c.lockSmoke*70+Math.max(0,load-1)*65+(c.gravel?36:0))
+    if(d.stress[i]>=1)d.rubber[i]=0
+    if(!d.rubber[i])d.flat|=1<<i
+    const gone=d.broken&(1<<i),flat=d.flat&(1<<i)
+    // A fresh set has a short plateau before mechanical grip falls off.
+    const grip=gone?1:flat?.85:.36*Math.max(0,.96-d.rubber[i])**2+.18*Math.max(0,1-d.rubber[i]/.23)**2+.23*(1-d.mounts[i])
+    loss+=grip*(front?.275:.225)
+    bias+=side*grip*(front?1:.42)
+    resistance+=gone?5.2:flat?2.8:(1-d.mounts[i])*.7
+  }
+  d.pull=clamp(bias,-1,1)
+  d.drag=resistance+(1-d.body)*1.65+downforce*((1-d.front)*1.15+(1-d.rear)*1.6)
+  d.gripLoss=Math.min(.72,loss+downforce*((1-d.front)*.17+(1-d.rear)*.21))
+  d.shake=Math.max(0,d.shake-dt*2.45)
+}
+
+export const limpSpeed=60/3.6
+export const limping=d=>!d.body||!!(d.broken&15)
+export const repairDuration=()=>1.5+Math.random()*1.5
+
+export function packCondition(d){
+  return d.broken|(d.flat<<6)|(Math.round((1-d.front)*15)<<10)|(Math.round((1-d.rear)*15)<<14)|
+    (Math.round(d.dents[0]*15)<<18)|(Math.round(d.dents[1]*15)<<22)
+}

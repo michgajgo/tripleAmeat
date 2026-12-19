@@ -519,13 +519,6 @@ export function chunk(start,end,backdrop=false){
       }
     }
   }
-  function brakingMarker(s,side,n){
-    const x=side*(10.9+W)
-    for(const offset of [-.74,.74])across(s+.06,x+offset-.04,x+offset+.04,0,1.82,0,0x555a60)
-    across(s,x-1.36,x+1.36,.48,1.99,0,0x20242e)
-    across(s-.017,x-1.3,x+1.3,.54,1.93,6,0xffffff,n/4+.002,.252,(n+1)/4-.002,.498)
-    strip(s,s+.13,x-1.36,x+1.36,1.99,1.99,0,0xbfc4c8)
-  }
   function grove(s,side,base,levels=3){
     for(let j=0;j<levels;j++){
       const dist=base+j*10+rand()*8, p=at(s+rand()*4,side*dist,(dist-20)*.21-2.3)
@@ -798,11 +791,7 @@ export function chunk(start,end,backdrop=false){
           if(s>=pitFace||s<Math.min(84,pitWallEnd)){
             strip(s,t,14.48+W,14.65+W,.018,.018,0,0xe9cd55)
             strip(s,t,15+W,19.7+W,.021,.021,10,0x6b6a70)
-            if(s>=pitBox.start&&s<pitBox.end){
-              strip(s,t,pitBox.left,pitBox.right,.028,.028,0,0x655829)
-              for(const x of [pitBox.left,pitBox.right-.19])strip(s,t,x,x+.19,.033,.033,0,0xffd938)
-            }
-            if(s===pitBox.start||s===pitBox.end)strip(s,s+.21,pitBox.left,pitBox.right,.034,.034,0,0xffd938)
+            // The highlighted stall is assigned to this driver's grid slot.
           }
         }
         if(s<apronEnd){
@@ -899,12 +888,7 @@ export function chunk(start,end,backdrop=false){
       if(s===pitFace)across(s-.12,x-.57,x+.57,1.84,2.98,13,0xffffff,.394,.126,.521,.249)
     }
     if(drsZones.some(zone=>Math.floor(zone.start/2)*2===s)){
-      across(s,-10-W,-7-W,.4,1.9,6,0xffffff,.75,.251,1,.499)
       strip(s,s+.18,-(EDGE-.07),EDGE-.07,.021,.021,0,0xf2f3ef)
-    }
-    for(const [corner,side] of brakingBoards){
-      const n=(150-corner+s)/50
-      if(n>=0&&n<3&&Number.isInteger(n))brakingMarker(s,side,n)
     }
   }
   offsets.push(index.length)
@@ -921,6 +905,9 @@ async function asset(loader,url,fallback){
     }
   }
 }
+export const markerPlan=[...brakingBoards.flatMap(([corner,side])=>[150,100,50].map(n=>({s:wrap(corner-n),side,label:String(n)}))),
+  ...drsZones.map(({start})=>({s:start,side:-1,label:'DRS'}))]
+
 export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0]]

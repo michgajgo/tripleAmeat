@@ -11,7 +11,7 @@ export class Standings {
     this.entries=new Map()
   }
   initial(slot){return -10.8-(this.solid?slot*gridGap:0)}
-  sample(id,s,now,slot=0){
+  sample(id,s,now,slot=0,recovery=0){
     const L=this.length
     if(now<this.green||!Number.isFinite(s)||s<0||s>=L)return
     let row=this.entries.get(id)
@@ -20,13 +20,21 @@ export class Standings {
       this.entries.set(id,row)
     }
     if(row.finish||now<=row.time)return
+    if(recovery>(row.recovery||0)&&s>=this.line-108&&s<=this.line-17){
+      // Tow forfeits only the unfinished lap, never awards a checkpoint.
+      const complete=Math.max(0,Math.floor((row.next-1)/3))
+      row.d=complete*L+s-this.line;row.next=3*complete;row.time=now
+      row.splits=[];row.recovery=recovery;row.restarting=true
+      for(const mark of row.marks.keys())if(mark*25>row.d)row.marks.delete(mark)
+      return
+    }
     let delta=s-this.line-row.d
     delta-=L*Math.round(delta/L)
     if(Math.abs(delta)>Math.min(L/6,4+.125*(now-row.time)))return
     const d=row.d+delta,target=row.next*L/3
     if(delta>0&&row.d<target&&d>=target){
       const stamp=row.time+(now-row.time)*(target-row.d)/delta
-      if(row.next===0)row.start=stamp
+      if(row.next===0||row.restarting){row.start=stamp;row.restarting=false}
       else{
         row.splits[(row.next-1)%3]=Math.round(stamp-row.previous)
         if(row.next%3===0){
