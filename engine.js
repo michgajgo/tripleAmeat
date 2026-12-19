@@ -1,7 +1,7 @@
 import {powerUnit} from './power-unit.js'
 
 let spatial,remoteGain,remoteTone
-let effects,engine,updateEngine,crash,lastCrash=-1
+let effects,engine,updateEngine,crash,lastCrash=-1,tools
 let ctx,master,road,intake,scrub,shift,previousGear,overrun,tunnelSend
 let wetTyres,kerb,kerbGain,previousGas=0,lift
 export const audible=()=>ctx?.state==='running'
@@ -53,6 +53,7 @@ function init(){
   intake=hiss(1420,1.1,engine);overrun=hiss(410,1.67,engine)
   lift=hiss(2300,1.45,engine)
   crash=hiss(120,1);shift=hiss(190,.73)
+  tools=hiss(900,1.4,eq)
   kerb=ctx.createOscillator();kerbGain=ctx.createGain();kerbGain.gain.value=0
   kerb.type='triangle';kerb.connect(kerbGain).connect(effects);kerb.start()
 }
@@ -90,6 +91,10 @@ function makeTunnel(){
 }
 let playing=false
 export function quiet(){
+  if(ctx&&tools){
+    tools.level.cancelScheduledValues(ctx.currentTime)
+    tools.level.setTargetAtTime(0,ctx.currentTime,.006)
+  }
   if(!ctx||!playing)return
   playing=false
   const t=ctx.currentTime
@@ -100,6 +105,22 @@ export function quiet(){
   }
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
+}
+// Short pneumatic bursts follow the jack, wheel nuts and release. Schedule
+// on the audio clock so the ratchet cadence survives slow rendering.
+export function pitSounds(duration,progress,mix){
+  if(!audible()||mix.muted)return
+  const {level,pitch}=tools,t=ctx.currentTime,volume=(mix.volume??1)*(mix.sfx??1)
+  for(const [phase,freq,count] of [[.12,230,2],[.265,1540,7],[.68,1240,7],[.84,170,2]]){
+    for(let i=0;i<count;i++){
+      const when=t+duration*(phase-progress)+i*.022
+      if(when<t)continue
+      pitch.setValueAtTime(freq*(1+i*.09),when)
+      level.setValueAtTime(.001,when)
+      level.linearRampToValueAtTime(volume*(count===2?.67:.245),when+.002)
+      level.setTargetAtTime(0,when+.005,i===count-1?.027:.005)
+    }
+  }
 }
 // A single spatial voice follows the nearest rival to bound the mix in a pack.
 export function rival(lateral,along,speed,relative){

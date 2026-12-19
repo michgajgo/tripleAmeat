@@ -76,10 +76,10 @@ export function makeSparks(scene){
   return function update(dt,p,side,front,car){
     if(car.spark){
       age=0
-      const edge=Math.sign(car.x)
+      const edge=car.strikeSide??Math.sign(car.x)
       geometry.setDrawRange(0,2*Math.ceil(count*car.spark))
       for(let i=0;i<count;i++){
-        const along=Math.random()*3-1.5,drift=Math.random()*7,forward=car.speed*Math.random()*.44
+        const along=(car.strikeAlong??0)*2.08+Math.random()*.52-.26,drift=Math.random()*7,forward=car.speed*Math.random()*.44
         points[i*6]=p.x+side.x*edge+front.x*along
         points[i*6+1]=p.y+.24
         points[i*6+2]=p.z+side.z*edge+front.z*along

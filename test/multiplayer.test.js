@@ -136,6 +136,49 @@ test('Host applies a bounded collision response only to solid cars',async t=>{
   assert.ok(hits[0].dv<0&&hits[1].dv>0)
 })
 
+test('A room relays impact damage, wheel removal, jack lift and recovery in both directions',async t=>{
+  const {newCar,rivalImpact}=await import('../drive.js')
+  const {packCondition}=await import('../damage.js')
+  const add=room(t),a=newCar(),b=newCar(),seen=[]
+  const host=add({onImpact:hit=>rivalImpact(a,hit),onState:(_,state)=>seen.push(state)})
+  host.host()
+  const guest=add({onImpact:hit=>rivalImpact(b,hit),onState:(_,state)=>seen.push(state)})
+  guest.join(host.getState().code)
+  const original=Date.now;t.after(()=>{Date.now=original})
+  const {startAt}=host.startRace({solid:true});let now=startAt+6000;Date.now=()=>now
+  host.sendState({s:103,x:0,v:66});guest.sendState({s:107,x:.6,v:32})
+  await new Promise(r=>setTimeout(r,105))
+  assert.ok(a.condition.broken&16);assert.ok(b.condition.broken&32)
+  assert.ok(a.condition.spinRate&&b.condition.spinRate)
+  now+=120
+  host.sendState({s:6858,x:17,v:0,damage:packCondition(a.condition),service:true,lift:.138,out:.54,recovery:1})
+  guest.sendState({s:6849,x:17,v:0,damage:packCondition(b.condition),service:true,lift:.138,out:.54,recovery:1})
+  await new Promise(r=>setTimeout(r,100))
+  for(const car of [a,b])assert.ok(seen.some(p=>p.service&&p.damage===packCondition(car.condition)&&p.recovery===1&&p.lift===.138&&p.out===.54))
+  now+=2500;host.sendState({s:6858,x:17,v:0,recovery:1});guest.sendState({s:6849,x:17,v:0,recovery:1})
+  await new Promise(r=>setTimeout(r,100))
+  for(const s of [6858,6849])assert.ok(seen.some(p=>p.s===s&&!p.service&&!p.damage&&!p.lift))
+})
+
+test('Continuous contacts catch a fast crossing, but skip separated pit lanes and jacked cars',async()=>{
+  const {resolvePairs}=await import('../race-contact.js')
+  const a={s:104,x:0,v:100,yaw:0},b={s:103,x:0,v:0,yaw:0},hits=[]
+  const check=()=>{const seen=new Map();seen.last=920;resolvePairs([['a',a,1000],['b',b,1000]],7004,1000,seen,(_,h)=>hits.push(h))}
+  b.service=true;check();b.service=false;b.divided=true;a.divided=false;check();assert.equal(hits.length,0)
+  b.divided=false;check();assert.equal(hits.length,2);assert.ok(hits[0].dv<0&&hits[1].dv>0)
+})
+
+test('A tow retains finished laps and cannot award a short final lap',async()=>{
+  const {Standings}=await import('../standings.js')
+  const board=new Standings(7004,6880,0,3,true),players=[{id:'a',slot:9}]
+  let t=1000
+  const drive=(start,end,rescue)=>{for(let s=start;s<=end;s+=4)board.sample('a',s%7004,t+=50,9,rescue)}
+  drive(6798,6880+7004+5200,0);const first=board.table(players)[0];assert.equal(first.lap,2)
+  drive(6777,6890,1);const next=board.table(players)[0]
+  assert.equal(next.lap,2);assert.equal(next.best,first.best);assert.equal(next.finish,0)
+  drive(6893,6880+2*7004+6,1);assert.ok(board.table(players)[0].finish)
+})
+
 test('Solid cars keep pace at the host clock even at 90 m/s',async()=>{
   const {MotionBuffer}=await import('../ghost-motion.js')
   const motion=new MotionBuffer(5807)

@@ -30,7 +30,8 @@ const player=(id,slot,name)=>({id,slot,color:PLAYER_COLORS[slot],name:driverName
 function carState(s){
   if(!s||!Number.isFinite(s.s)||!Number.isFinite(s.x))return null
   const n=(x,a,b)=>Number.isFinite(x)?Math.round(Math.min(b,Math.max(a,x))*1000)/1000:0
-  return {s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs}
+  return {s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs,
+    travel:n(s.travel??s.yaw,-Math.PI,Math.PI),damage:Math.round(n(s.damage,0,0x3ffffff)),service:!!s.service,divided:!!s.divided,recovery:Math.round(n(s.recovery,0,65535)),lift:n(s.lift,0,.18),out:n(s.out,0,.6)}
 }
 
 // One authoritative roster and race clock. A guest can retry the same hello
@@ -94,7 +95,7 @@ export function createMultiplayer(cb={},connect=openLinks){
       send(rec,msg.type==='hello'||msg.rev!==r.rev?snapshot(r,msg.sent):{type:'pong',echo:msg.sent,clock:Date.now()})
     }else if(msg.type==='car'&&r.race&&msg.race===r.race&&msg.seq>rec.seq){
       const state=carState(msg.state);if(!state)return
-      r.board.sample(id,state.s,Date.now(),rec.slot)
+      r.board.sample(id,state.s,Date.now(),rec.slot,state.recovery)
       rec.seq=msg.seq;rec.state=state;rec.moved=Date.now()
       cb.onState?.(id,state)
     }
@@ -257,7 +258,7 @@ export function createMultiplayer(cb={},connect=openLinks){
   }
   function sendState(state){
     const r=room;if(!r?.race||!state)return
-    if(r.host){r.board.sample(r.id,state.s,Date.now());r.state=carState(state);r.moved=Date.now();return}
+    if(r.host){r.board.sample(r.id,state.s,Date.now(),0,state.recovery);r.state=carState(state);r.moved=Date.now();return}
     const now=performance.now()
     if(r.link.kind==='relay'&&now-r.lastSent<75)return
     r.lastSent=now;r.link.send('host',{type:'car',race:r.race,seq:++r.seq,state:carState(state)})

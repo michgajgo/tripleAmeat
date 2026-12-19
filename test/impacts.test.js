@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Group,Scene} from 'three'
+import {makeDebris} from '../debris.js'
+import {newCar,rivalImpact,advance,step} from '../drive.js'
+import {resolvePairs} from '../race-contact.js'
+import {applyDamage,updateCondition} from '../damage.js'
+
+test('Disabled durability keeps all parts fresh without suppressing impact motion',()=>{
+  const c=newCar(false);c.speed=70;c.skid=1
+  rivalImpact(c,{normal:24,wheel:true,side:1,along:1,dv:-4,dx:-.6,spin:-2,force:1})
+  updateCondition(c,65,200,true)
+  assert.equal(c.speed,66);assert.ok(c.condition.slide>0)
+  assert.deepEqual(c.condition.rubber,[1,1,1,1]);assert.equal(c.condition.body,1)
+  assert.equal(c.condition.broken,0);assert.equal(c.condition.flat,0);assert.equal(c.condition.fragments.length,0)
+})
+
+test('A hard wheel hook spins the chassis across continuing forward momentum, a brush does not',()=>{
+  function run(yaw){
+    const c=Object.assign(newCar(),{s:1500,x:0,speed:76,release:false})
+    const a={s:c.s,x:0,v:c.speed,yaw},b={s:c.s+2,x:1.97,v:50,yaw:0}
+    let hit,peak=0
+    resolvePairs([['a',a,1000],['b',b,1000]],7004,1000,new Map(),(id,h)=>{if(id==='a')hit=h})
+    assert.ok(hit.wheel);rivalImpact(c,hit)
+    for(let n=0;n<2000;n++){
+      advance(c,{gas:0,brake:0,steer:0},{},()=>{},()=>{})
+      peak=Math.max(peak,Math.abs(c.condition.rotation||0))
+      if(n===Math.round(.4/step))assert.ok(c.s>1510&&Math.abs(c.x)<8)
+    }
+    assert.ok(!c.condition.slide&&!c.condition.omega&&Number.isFinite(c.speed))
+    return peak
+  }
+  assert.equal(run(.03),0);assert.ok(run(.27)>Math.PI)
+})
+
+test('A discarded wheel can be struck again after settling, not twice on one contact',()=>{
+  const scene=new Scene(),c=newCar(),parts=Array.from({length:6},()=>new Group())
+  const debris=makeDebris(scene,parts)
+  c.s=1000;c.x=0;debris.release(c,{index:1,speed:0,normal:0})
+  debris.update(c,8)
+  c.speed=80
+  let hit
+  for(c.x=0;!hit&&c.x<12;c.x+=.05)hit=debris.hitWheel(c)
+  assert.ok(hit?.wheel&&hit.normal>10);assert.equal(debris.hitWheel(c),undefined)
+  assert.ok(debris.update(c,.1))
+})
+
+test('A board and detached parts settle, survive a lap and reset only on restart',()=>{
+  const scene=new Scene(),c=newCar(),parts=Array.from({length:6},()=>new Group())
+  const debris=makeDebris(scene,parts,[{s:450,side:1,label:'100'}],()=>new Group())
+  Object.assign(c,{s:448,speed:62,x:6})
+  const board=scene.children[0],origin=board.position.clone()
+  assert.equal(debris.hit(c),false)
+  c.x=9;assert.ok(debris.hit(c));assert.ok(!debris.hit(c))
+  applyDamage(c,34,1,1);debris.update(c,.15)
+  assert.ok(board.position.distanceTo(origin)>2&&scene.children.length===3)
+  for(let i=0;i<100;i++)debris.update(c,.1)
+  const resting=scene.children.map(m=>m.position.clone())
+  assert.equal(debris.update(c,90),false)
+  assert.deepEqual(scene.children.map(m=>m.position),resting);assert.equal(resting.length,3)
+  debris.clear();assert.equal(scene.children.length,1);assert.deepEqual(board.position,origin);assert.ok(debris.hit(c))
+})
+
+test('Loose gravel wears faster, and a thin casing fails earlier under sustained scrub',()=>{
+  const run=(gravel,skid,rubber)=>{
+    const c=newCar();c.gravel=gravel;c.skid=skid;c.condition.rubber.fill(rubber)
+    for(let i=0;i<1300;i++)updateCondition(c,40,.002,true)
+    return c.condition
+  }
+  const grass=run(false,0,1),loose=run(true,0,1),thin=run(true,0,.045)
+  assert.ok(grass.rubber[0]>loose.rubber[0]&&thin.gripLoss>loose.gripLoss)
+  assert.equal(thin.flat,0)
+  const sliding=run(true,1,.025)
+  assert.ok(sliding.stress[0]>=1);assert.equal(sliding.flat,15)
+})
