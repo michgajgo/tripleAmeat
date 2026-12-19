@@ -11,7 +11,8 @@ function figure(cheer,distant=false){
   function oval(start,end,width,depth,color){
     const a=new T.Vector3(...start),b=new T.Vector3(...end)
     const axis=b.clone().sub(a)
-    const geo=distant?new T.SphereGeometry(1,4,2):new T.SphereGeometry(1,6,4)
+    const geo=distant?new T.OctahedronGeometry(1):new T.SphereGeometry(1,5,3)
+    if(distant)geo.setIndex(Array.from({length:geo.attributes.position.count},(_,i)=>i))
     geo.scale(width,axis.length()*.55,depth)
     geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,axis.normalize()))
     geo.translate(...a.lerp(b,.5).toArray())
@@ -23,21 +24,21 @@ function figure(cheer,distant=false){
   }
   const skin=cheer?0xae7457:0xe0ac84,shirt=0xffffff,pants=0x243449
   oval([0,.02,0],[0,.64,.08],.208,.145,shirt)
-  oval([0,.49,.06],[0,.64,.07],.235,.128,shirt)
-  oval([0,.57,.07],[0,.72,.09],.07,.075,skin)
+  if(!distant)oval([0,.49,.06],[0,.64,.07],.235,.128,shirt)
+  if(!distant)oval([0,.57,.07],[0,.72,.09],.07,.075,skin)
   oval([0,.66,.1],[0,.905,.1],.095,.109,skin)
   oval([0,.785,.078],[0,.929,.081],.108,.119,cheer?0xb92526:0x2e231f)
   if(cheer)oval([0,.826,.08],[0,.826,.255],.1,.014,0xa91b1d)
   for(const side of [-1,1]){
     const x=side*.104
     oval([x,.086,.015],[x,.05,.399],.097,.086,pants)
-    oval([x,.065,.38],[x,-.335,.435],.069,.062,pants)
-    oval([x,-.35,.386],[x,-.35,.604],.074,.06,0x18191b)
+    if(!distant)oval([x,.065,.38],[x,-.335,.435],.069,.062,pants)
+    if(!distant)oval([x,-.35,.386],[x,-.35,.604],.074,.06,0x18191b)
     const elbow=cheer?[side*.305,.822,.09]:[side*.215,.301,.18]
     const hand=cheer?[side*.225,1.083,.12]:[side*.103,.187,.356]
     oval([side*.163,.585,.063],elbow,.071,.076,shirt)
     oval(elbow,hand,.049,.048,skin)
-    oval(hand,[hand[0],hand[1]+(cheer?.103:-.05),hand[2]+.06],.05,.052,skin)
+    if(!distant)oval(hand,[hand[0],hand[1]+(cheer?.103:-.05),hand[2]+.06],.05,.052,skin)
   }
   const geo=mergeGeometries(parts)
   for(const part of parts)part.dispose()

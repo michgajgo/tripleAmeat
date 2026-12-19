@@ -1,6 +1,6 @@
 import {powerUnit} from './power-unit.js'
 
-let spatial,remoteGain,remoteTone
+let spatial,remoteGain,remoteTone,wind,rain
 let effects,engine,updateEngine,crash,lastCrash=-1,tools
 let ctx,master,road,intake,scrub,shift,previousGear,overrun,tunnelSend
 let wetTyres,kerb,kerbGain,previousGas=0,lift
@@ -34,7 +34,7 @@ function init(){
   engine=ctx.createGain();engine.connect(master)
   updateEngine=powerUnit(ctx,engine)
   spatial=ctx.createPanner();spatial.panningModel='equalpower';spatial.refDistance=6
-  remoteTone=ctx.createOscillator();remoteTone.type='triangle'
+  remoteTone=ctx.createOscillator();remoteTone.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,.31,1,.19,.43,.07,.18,0,.065])))
   remoteGain=ctx.createGain();remoteGain.gain.value=0
   remoteTone.connect(remoteGain);remoteGain.connect(spatial);spatial.connect(effects);remoteTone.start()
   const noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=noise.getChannelData(0)
@@ -49,6 +49,7 @@ function init(){
     const {gain,band}=noiseBand('bandpass',freq,q)
     gain.connect(bus);return {node:gain,level:gain.gain,pitch:band.frequency}
   }
+  wind=hiss(310,.53);rain=hiss(3850,.86)
   road=hiss(122,.75);scrub=hiss(840,3.1);wetTyres=hiss(2180,.78)
   intake=hiss(1420,1.1,engine);overrun=hiss(410,1.67,engine)
   lift=hiss(2300,1.45,engine)
@@ -81,13 +82,13 @@ function makeTunnel(){
     }
   }
   echo.normalize=false;echo.buffer=ir
-  damp.type='lowpass';damp.frequency.value=4900;damp.Q.value=.62
+  damp.type='lowpass';damp.frequency.value=4150;damp.Q.value=.62
   // Take the send after the channel gains, including the shift transient.
   engine.connect(send)
   const gearSend=ctx.createGain()
   shift.node.connect(gearSend).connect(send)
   send.connect(echo);echo.connect(damp);damp.connect(master)
-  return {level:send.gain,gear:gearSend.gain}
+  return {level:send.gain,gear:gearSend.gain,cutoff:damp.frequency}
 }
 let playing=false
 export function quiet(){
@@ -99,6 +100,9 @@ export function quiet(){
   playing=false
   const t=ctx.currentTime
   if(tunnelSend)tunnelSend.level.setTargetAtTime(0,t,.01)
+  for(const bus of [wind,rain,road,scrub,wetTyres,intake,overrun]){
+    bus.level.cancelScheduledValues(t);bus.level.setTargetAtTime(0,t,.009)
+  }
   for(const param of [lift.level,shift.level,crash.level,remoteGain.gain]){
     param.cancelScheduledValues(t)
     param.setTargetAtTime(0,t,.006)
@@ -129,7 +133,7 @@ export function rival(lateral,along,speed,relative){
   remoteGain.gain.setTargetAtTime(d<70?.048*(1-d/70):0,t,.045)
   if(d>=70)return
   const radial=relative*along/Math.max(1,d)
-  remoteTone.frequency.setTargetAtTime((145+Math.abs(speed)*2.1)*343/(343+radial),t,.04)
+  remoteTone.frequency.setTargetAtTime((106+Math.min(1,Math.abs(speed)/72)*181)*343/(343+Math.max(-145,Math.min(145,radial))),t,.04)
   spatial.positionX.setTargetAtTime(lateral,t,.04)
   spatial.positionZ.setTargetAtTime(-along,t,.04)
 }
@@ -160,7 +164,8 @@ export function motor(car,env,tunnel=0,mix={}){
   if(tunnel>0&&!tunnelSend)tunnelSend=makeTunnel()
   // Fade the input, not the return: the last shift rings out past the exit.
   if(tunnelSend){
-    set(tunnelSend.level,.83*tunnel,.033)
+    set(tunnelSend.cutoff,3100+1050*tunnel+v*8,.087)
+    set(tunnelSend.level,.75*tunnel*(mix.camera==='cockpit'?.84:1),.055)
     set(tunnelSend.gear,mix.sfx??1)
   }
   if(change){
@@ -181,6 +186,10 @@ export function motor(car,env,tunnel=0,mix={}){
     lift.level.setTargetAtTime(0,t+.048,.08)
   }
   previousGas=pedal
+  const inside=mix.camera==='cockpit'
+  set(wind.pitch,(inside?238:395)+v*3.1,.081)
+  set(wind.level,fast*fast*(inside?.112:.157)*(1-.67*tunnel),.075)
+  set(rain.level,(env?.rain||0)*(1-.97*tunnel)*(.032+.041*fast),.092)
   set(intake.pitch,650+car.rpm*.115)
   set(intake.level,(.025+.115*pedal*pedal)*(.46+.54*fast))
   set(overrun.pitch,180+car.rpm*.043)

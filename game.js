@@ -1,3 +1,5 @@
+import {line,speedPlan} from './trajectory.js'
+import {roadProfile} from './road-profile.js'
 import {spectators} from './spectators.js'
 import {gridGap} from './standings.js'
 import {localRace} from './local-race.js'
@@ -47,6 +49,7 @@ export async function createGame(view,options,events){
       if(o.material)for(const m of [o.material].flat()){assets.add(m);for(const v of Object.values(m))if(v?.isTexture)assets.add(v)}
     })
     for(const item of assets)item.dispose()
+    scene.environment?.dispose()
     renderer.dispose()
   })
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
@@ -64,7 +67,7 @@ export async function createGame(view,options,events){
   Object.assign(sun.shadow.camera,{near:1,far:150})
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
   let dirty=true
-  ;[contacts,chunks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()))])
+  ;[contacts,chunks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)))])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   const atmosphere=makeAtmosphere(scene)
@@ -293,7 +296,9 @@ export async function createGame(view,options,events){
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
   let ghostRoster=[],solid=false,gridSlot=0,local=null
   function labelMap(text,color,texture){
-    const c=texture?.image??document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d')
+    const c=texture?.image??document.createElement('canvas')
+    if(!texture){c.width=256;c.height=64}
+    const g=c.getContext('2d')
     g.clearRect(0,0,256,64)
     g.fillStyle='rgba(5,9,18,.82)';g.beginPath()
     if(g.roundRect)g.roundRect(8,10,240,44,22);else g.rect(8,10,240,44)
@@ -311,7 +316,7 @@ export async function createGame(view,options,events){
     scene.remove(g.rig.group);g.rig.dispose();g.label.material.map?.dispose();g.label.material.dispose();ghosts.delete(id)
   }
   function paintGhost(g,player){
-    g.name=player.name||'게스트';g.color=player.color||'#ffb923';g.slot=player.slot??0
+    g.caption=null;g.name=player.name||'게스트';g.color=player.color||'#ffb923';g.slot=player.slot??0
     g.label.material.map?.dispose();g.label.material.map=labelMap(g.name,g.color);g.label.material.needsUpdate=true
     g.rig.material.color.set(g.color);if(!solid)g.rig.material.emissive.set(g.color)
     g.marker.setAttribute('fill',g.color)
@@ -347,6 +352,7 @@ export async function createGame(view,options,events){
     g.motion.push(state,performance.now(),stamp)
   }
   function updateGhosts(now,delta,economical){
+    const projectionScale=1440*Math.tan(camera.fov*Math.PI/360)/Math.max(1,renderer.domElement.height)*(economical?1.38:1)
     let nearest=70,across=0,along=70,speed=0
     for(const g of ghosts.values()){
       g.mapActive=g.bot?!g.bot.retired:running&&g.motion.sample(now,delta,solid)
@@ -378,7 +384,8 @@ export async function createGame(view,options,events){
       if(g.bot){g.rank=g.bot.rank;g.label.visible=gap<39&&gap>5&&s!==c.s}
       if(g.label.visible&&now>=(g.nextLabel||0)){
         g.nextLabel=now+300
-        labelMap((g.rank?'P'+g.rank+' ':'')+g.name+' '+Math.round(gap)+'m',g.color,g.label.material.map)
+        const caption=(g.rank?'P'+g.rank+' ':'')+g.name+' '+Math.round(gap)+'m'
+        if(caption!==g.caption){labelMap(caption,g.color,g.label.material.map);g.caption=caption}
         const scale=clamp(gap/19,1,8)
         g.label.scale.set(2.4*scale,.6*scale,1)
       }
@@ -394,7 +401,7 @@ export async function createGame(view,options,events){
       g.rig.group.position.copy(ghostAt)
       g.rig.group.quaternion.setFromRotationMatrix(ghostBasis.makeBasis(ghostSide,ghostBank,ghostNeg))
       g.rig.group.visible=true
-      g.rig.animate(delta,v,steer,brake,g.bot&&economical?gap*2.4:gap,tyres[motion.tyre],motion.drs,env.lamp,damage,lift,out)
+      g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,env.lamp,damage,lift,out)
       if(gap<64&&env.wet>.012){
         const wet=env.wet*(1-tunnelDepth(s)*.96)
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*.76,economical,true)
@@ -424,7 +431,7 @@ export async function createGame(view,options,events){
     if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.78)
     crowd(s,economical)
-    chunks(s,economical?3:5,serviceApron||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0)
+    chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0)
     guide(c,!repair&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
     const shade=clamp((x-(17+WIDEN))/4,0,1)
@@ -433,6 +440,9 @@ export async function createGame(view,options,events){
     hemi.color.setRGB(env.hemiSky[0],env.hemiSky[1],env.hemiSky[2],T.SRGBColorSpace)
     hemi.groundColor.setRGB(env.hemiGround[0],env.hemiGround[1],env.hemiGround[2],T.SRGBColorSpace)
     const tunnel=tunnelDepth(s)
+    // Gradual eye adaptation confined to the physical scene, never the HUD.
+    const exposure=1.008+.095*env.night+.04*env.cloud+.17*tunnel
+    renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*3.9):1)
     sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)
     hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)+.92*tunnel
     scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)

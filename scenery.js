@@ -29,7 +29,7 @@ function signs(){
     const grad=ctx.createLinearGradient(0,821,0,1024);grad.addColorStop(0,'#727a81');grad.addColorStop(1,'#222634');ctx.fillStyle=grad;ctx.fillRect(x+20,828,216,196)
     ctx.fillStyle='#242830';for(let y=830;y<1024;y+=9)ctx.fillRect(x+20,y,216,2)
   }
-  const t=new T.CanvasTexture(c);t.wrapS=T.RepeatWrapping;t.anisotropy=4;return t
+  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.anisotropy=4;return t
 }
 
 // Original team and event marquees, shared by the bridge fascias and track walls.
@@ -90,7 +90,7 @@ function boards(){
     ramp.addColorStop(0,'#1013223b');ramp.addColorStop(.22,'#ffffff03');ramp.addColorStop(1,'#0b0e191f')
     g.fillStyle=ramp;g.fillRect(0,0,2048,256);g.restore()
   }
-  const texture=new T.CanvasTexture(c);texture.wrapS=T.RepeatWrapping;texture.anisotropy=4;return texture
+  const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;texture.wrapS=T.RepeatWrapping;texture.anisotropy=4;return texture
 }
 
 // All trackside surfaces in one shader. UVs for roads and grass use metres, not chunk indices.
@@ -110,7 +110,7 @@ const frag=`
 #include <common>
 #include <packing>
 #include <shadowmap_pars_fragment>
-uniform sampler2D asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
+uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
 varying vec3 world, tone;
@@ -160,16 +160,36 @@ float splashes(vec2 p,float t){
 }
 void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
+  // Palette, noise fields and lamp footprints are authored in display
+  // units. Keep sampled colour in linear space until the final lighting mix.
+  vec3 albedo=vec3(1.);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
     float grit=texture2D(asphalt,p/2.1).r;
-    float dx=abs(abs(p.x+sin(p.y*.017)*1.65)-1.02);
+    vec2 plan=texture2D(racingLine,vec2(p.y/${length.toFixed(1)},.5)).rg;
+    float lane=p.x-(plan.x-.5)*12.;
+    float dx=abs(abs(lane)-.82);
     float rubber=smoothstep(.06,1.47,dx);
-    float streak=texture2D(asphalt,vec2(p.x*.81,p.y*.008)).r;
+    float streak=texture2D(asphalt,vec2(lane*.81,p.y*.008)).r;
     float marbles=smoothstep(${(EDGE-2.37).toFixed(2)},${(EDGE-.02).toFixed(2)},abs(p.x));
-    col*=(.64*tex+.68*grit)*mix(.77,1.,rubber)*(.79+.64*streak);
+    col*=(.64*tex+.68*grit)*mix(.78,1.,rubber)*(.79+.64*streak);
+    // Paired braking traces follow the minimum-curvature path. Patch
+    // dimensions in metres stay continuous at every chunk boundary.
+    float brakeMark=(1.-smoothstep(.09,.26,dx))*plan.y;
+    col*=1.-brakeMark*(.12+.23*streak);
+    if(dist<95.){
+      float close=1.-smoothstep(40.,95.,dist);
+      vec2 tile=(p+vec2(.019*grit,.044*tex))/vec2(3.12,13.8);
+      vec2 edge=abs(fract(tile)-.5);
+      float idPatch=hash21(floor(tile));
+      float seam=max(edge.x*2.1,edge.y*2.43);
+      float aa=max(.007,fwidth(seam));
+      float resurfaced=(1.-smoothstep(.88-aa,.88+aa,seam))*step(.8,idPatch);
+      col*=1.-close*resurfaced*(.056+smoothstep(.83,.88,seam)*.065);
+      col*=1.+.095*close*(noise2(p*vec2(.3,.061))-.5);
+    }
     // XY normal and roughness share a single filtered sample. Fade the
     // aggregate at grazing distances rather than shimmering at high speed.
     if(dist<48.){
@@ -178,7 +198,7 @@ void main(){
       float relief=dot(chip.rg-.5,sunDir.xz);
       col*=1.+detail*(relief*.77*sunPower+(chip.b-.77)*.34);
       vec3 grainNormal=normalize(vec3((chip.r-.5)*.32,1.,(chip.g-.5)*.32));
-      float polish=(1.-rubber)*.25+(1.-chip.b)*.75;
+      float polish=clamp((1.-rubber)*.22+(1.-chip.b)*.63+.36*wet,.0,1.);
       float glint=pow(max(0.,dot(reflect(dir,grainNormal),sunDir)),mix(12.,34.,polish));
       col+=vec3(.11,.115,.124)*glint*sunPower*detail*polish;
     }
@@ -187,8 +207,8 @@ void main(){
     col*=mix(1.,.68,wet);
     if(abs(p.x)>${(EDGE-.19).toFixed(2)}) col=vec3(.99,.99,.98)*tone*(.89+grit*.48)*(1.-.25*wet);
   } else if(id==2){
-    col*=texture2D(grass,p/6.).rgb*(1.14+.06*sin(p.x*1.4)+.09*sin(p.y*.16));
-  } else if(id==3){col*=texture2D(sand,p/5.).rgb;}
+    albedo=texture2D(grass,p/6.).rgb;col*=(1.14+.06*sin(p.x*1.4)+.09*sin(p.y*.16));
+  } else if(id==3){albedo=texture2D(sand,p/5.).rgb;}
   else if(id==4){
     vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
     vec2 wire=abs(fract(lattice)-.5);
@@ -197,12 +217,12 @@ void main(){
     if(coverage>.5){
       alpha=(1.-smoothstep(.02-aa,.02+aa,bar))*min(1.,.089/aa);
       if(alpha<.09)discard;
-    }else if(bar>.026||aa>.37)discard;
+    }else if(bar>.026*(1.-smoothstep(.12,.35,aa))||aa>.35)discard;
     col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist));
   } else if(id==5){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
-    col*=t.rgb*(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
-  } else if(id==6){col*=texture2D(labels,p).rgb;}
+    albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
+  } else if(id==6){albedo=texture2D(labels,p).rgb;}
   else if(id==7){float w=sin(p.y*24.);
     col*=.73+.26*w+.27*pow(abs(w),6.)+.13*sun+.12*texture2D(asphalt,p*.31).r;}
   else if(id==8){
@@ -219,12 +239,21 @@ void main(){
     if(tile.y>.97)col=vec3(.49,.54,.61);
     if(tile.x<.015)col+=.19*sunPower;
   }
-  else if(id==9){col*=.86+.3*texture2D(asphalt,p*.38).r;}
+  else if(id==9){
+    float grit=texture2D(asphalt,p*.38).r;
+    col*=.86+.3*grit;
+    if(abs(p.x)>${EDGE.toFixed(3)}&&abs(p.x)<${(EDGE+1.13).toFixed(3)}&&dist<38.){
+      float chip=noise2(p*vec2(31.,19.))*.46+grit;
+      float wear=smoothstep(.753,.86,chip)*(1.-smoothstep(9.,38.,dist));
+      col=mix(col,vec3(.41,.396,.373),wear*.83);
+    }
+  }
   else if(id==10){col*=.72+.7*texture2D(pitSurface,p/5.).r;}
   else if(id==20){
     vec2 tile=fract(p*vec2(.167,1.));
     col*=(.78+.32*texture2D(concrete,p*.34).r)*(.74+.26*smoothstep(.0,.23,tile.y));
-    if(tile.x<.008)col*=.54;
+    float joint=min(tile.x,1.-tile.x),width=max(.001,fwidth(p.x)*.13);
+    col*=1.-.37*(1.-smoothstep(.002,.006+width,joint))*.005/(.005+width);
   }else if(id==21){
     float rib=fract(p.x*3.);
     col*=.7+.18*texture2D(concrete,p*.31).r+.16*smoothstep(0.,.28,rib);
@@ -248,17 +277,17 @@ void main(){
     col*=.82+.12*cos(floor(p.x*1.9)*48.+row*19.);
     if(seat<.08||fract(p.y)<.17)col*=.51;
     if(mod(p.x,22.)<1.7)col=vec3(.38,.40,.44);
-  }else if(id==13){col*=texture2D(media,p).rgb*(.94+.08*texture2D(asphalt,world.xy*.43).r);}
+  }else if(id==13){albedo=texture2D(media,p).rgb;col*=(.94+.08*texture2D(asphalt,world.xy*.43).r);}
   if(id==1||id==2||id==3||id==9||id==10){
     vec2 pebble=floor(world.xz*57.);
     vec3 n=fract(vec3(pebble.xyx)*.1031);
     n+=dot(n,n.yzx+33.33);
     float grain=fract((n.x+n.y)*n.z);
-    col+=(grain-.52)*.114*(1.-smoothstep(7.,21.,dist));
+    col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
   }
   col*=skyTint*lightLevel;
   ${monaco?`if(id==1||id==10||id==9){
-    float cover=smoothstep(1476.,1486.,p.y)*(1.-smoothstep(1890.,1904.,p.y));
+    float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
   }`:''}
   if(id==18){
@@ -284,7 +313,7 @@ void main(){
     vec2 diamond=abs(fract(vec2(uv.x+uv.y,uv.x-uv.y))-.5);
     float line=smoothstep(.42,.49,max(diamond.x,diamond.y));
     vec3 leds=mix(vec3(.29,.23,.97),vec3(.04,.86,.98),.5+.5*sin(uv.x*.17+uv.y*.53));
-    col=mix(vec3(.1,.21,.33)*lightLevel+leds*(.18+.56*uLamp),vec3(.94,.98,1.),line);
+    col=mix(vec3(.1,.21,.33)*lightLevel+leds*(.14+.54*uLamp+.13*(1.-smoothstep(36.,200.,dist))),vec3(.94,.98,1.),line);
   }
   if(id==16)col=vec3(1.45,1.2,.83);
   if(id==17)col+=vec3(.53,.67,.83)*pow(noise2(world.xz*vec2(.8,4.)+uTime*.45),4.)*lightLevel;
@@ -350,9 +379,17 @@ void main(){
     }
   }
   float fog=1.-exp(-dist*dist*haze*fogScale);
-  col=mix(col,fogColor+vec3(.2,.12,.06)*pow(sun,5.)*sunPower,fog);
+  ${!yas&&!suzuka&&!monaco?`if(id==5){
+    float depth=smoothstep(15.,170.,dist);
+    col*=mix(vec3(.87,.93,.92),vec3(.69,.85,.94),depth);
+    fog+=.075*depth*(1.-fog);
+  }`:''}
+  vec3 air=fogColor+vec3(.2,.12,.06)*pow(sun,5.)*sunPower;
   col+=vec3(1.,.76,.5)*pow(sun,25.)*.12*sunPower;
-  gl_FragColor=vec4(col,alpha);
+  vec3 lit=sRGBTransferEOTF(vec4(max(vec3(0.),col),1.)).rgb*albedo;
+  vec3 scatter=sRGBTransferEOTF(vec4(air,1.)).rgb;
+  gl_FragColor=vec4(mix(lit,scatter,fog),alpha);
+  #include <colorspace_fragment>
 }`
 
 // Keep foliage cut-outs in the sun pass. Omit asphalt and fine wire, which
@@ -908,7 +945,7 @@ async function asset(loader,url,fallback){
 export const markerPlan=[...brakingBoards.flatMap(([corner,side])=>[150,100,50].map(n=>({s:wrap(corner-n),side,label:String(n)}))),
   ...drsZones.map(({start})=>({s:start,side:-1,label:'DRS'}))]
 
-export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
+export async function landscape(scene,software,invalidate,coverage,maxAniso=8,racingLine){
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0]]
   const base=import.meta.env.BASE_URL
@@ -917,12 +954,13 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     asset(loader,base+'aggregate.webp',[128,128,196,255]),
     asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255])
   ])
+  for(const tex of [grass,sand,trees])tex.colorSpace=T.SRGBColorSpace
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(16,maxAniso)}
   for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(4,maxAniso)}
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
-  Object.assign(mat.uniforms,{aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
+  Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
@@ -1031,19 +1069,20 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
   function update(s,far,sideView=false,gridRed=0,gridGreen=0){
-    const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),key=base*10+far
+    const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),key=base*20+far*2+Number(sideView)
     const distance=far===3?395:736
     mat.uniforms.haze.value=1.62/(distance*distance)
     mat.uniforms.gridLights.value=gridRed
     mat.uniforms.gridGreen.value=gridGreen
     // Looking across the straight from the garage exposes track behind the car too.
-    const behind=monaco?160:sideView?155:32
+    const behind=sideView?310:monaco?160:32
     for(const [n,obj] of chunks){
       const delta=wrap(n*200-s+length/2)-length/2, offsets=obj.userData.offsets
       const crossing=suzuka&&((n===23&&Math.abs(s-2321)<450)||(n===11&&Math.abs(s-4691)<450))
       const start=crossing?0:Math.max(0,Math.floor((-delta-behind)/2))
       const end=crossing?offsets.length-1:Math.min(offsets.length-1,Math.ceil((distance-delta)/2))
       obj.visible=end>start
+      obj.castShadow=crossing||(delta<80&&delta> -277)
       if(obj.visible){obj.geometry.setDrawRange(offsets[start],offsets[end]-offsets[start]);obj.renderOrder=Math.round(delta)}
     }
     if(key===last)return
@@ -1061,6 +1100,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
     if(suzuka&&Math.abs(base-23)<=3)request(11)
     for(let i=2;i<=far+1;i++)request((base+i)%chunkCount)
     request((base+chunkCount-2)%chunkCount)
+    if(sideView)request((base+chunkCount-3)%chunkCount)
     for(const [n,obj] of chunks)if(!wanted.has(n)){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
@@ -1080,7 +1120,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8){
   update.dispose=()=>{
     stopWorkers()
     wanted.clear();pending.clear()
-    for(const tex of [road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
+    for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
     depth.dispose()
   }
   update(pitStart,3)

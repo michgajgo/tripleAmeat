@@ -1,3 +1,6 @@
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {twill} from './finishes.js'
+import {detailLevel,horizonGeometry,middleRig,loadFormula} from './formula-lod.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {clamp} from './track.js'
@@ -32,7 +35,7 @@ function foil(halfSpan,chord,rise,sweep,tip){
 }
 
 function wheels(){
-  const assembly=new T.Group(),wheels=[]
+  const assembly=new T.Group(),wheels=[],rubbers=[]
   const tread=paintedTexture(512,256,g=>{
     const shade=g.createLinearGradient(0,0,0,256)
     ;['#131417','#26282c','#1c1f24','#292b30','#23252a','#292b30','#15171d','#111318'].forEach((col,i)=>shade.addColorStop(i/7,col))
@@ -58,8 +61,13 @@ function wheels(){
       g.lineWidth=wet?8:5;g.strokeStyle='#121315';g.stroke();g.lineWidth=2;g.strokeStyle='#050506';g.stroke()
     }
   }))]
-  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.8,metalness:.04,bumpMap:tread,bumpScale:.0028,envMapIntensity:.8})
-  const hub=new T.MeshStandardMaterial({color:0x3f434e,metalness:.86,roughness:.28,envMapIntensity:.9})
+  // Height data and colour use separate sampler encodings.
+  const heights=patterns.map(pattern=>{
+    const map=pattern.clone();map.colorSpace=T.NoColorSpace;map.needsUpdate=true;return map
+  })
+  const tyre=new T.MeshStandardMaterial({map:tread,roughness:.82,metalness:0,bumpMap:heights[0],bumpScale:.0028,envMapIntensity:.62})
+  const wall=new T.MeshStandardMaterial({color:0x16181b,roughness:.68,metalness:0})
+  const hub=new T.MeshStandardMaterial({color:0x555863,metalness:.86,roughness:.32,envMapIntensity:.9})
   const alloy=paintedTexture(512,512,g=>{
     g.translate(256,256)
     const disc=(r,color)=>{g.beginPath();g.arc(0,0,r,0,2*Math.PI);g.fillStyle=color;g.fill()}
@@ -91,7 +99,17 @@ function wheels(){
   for(const side of [-1,1])for(const z of [-1.54,1.58]){
     const wheel=new T.Group(),w=z>0?.211:.161
     const points=[[.215,-w],[.282,-w],[.329,-w+.007],[.353,-w+.024],[.361,-w+.048],[.364,0],[.361,w-.048],[.353,w-.024],[.329,w-.007],[.282,w],[.215,w]]
-    const tire=new T.Mesh(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),76),tyre)
+    const material=tyre.clone(),corner=(z>0?2:0)+(side>0?1:0)
+    rubbers[corner]=material
+    const tire=new T.Mesh(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),76),material)
+    // Map the circumference along U. Shoulders occupy the outer rows.
+    const uv=tire.geometry.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setY(i,.5+points[i%points.length][1]/(2*w))
+    for(const sign of [side,-side]){
+      const cheek=new T.Mesh(new T.RingGeometry(.229,.305,56),wall)
+      cheek.rotation.y=sign*Math.PI/2;cheek.position.x=sign*(w+.001)
+      wheel.add(cheek)
+    }
     tire.rotation.z=Math.PI/2;wheel.add(tire)
     const rim=new T.Mesh(new T.CylinderGeometry(.229,.229,2*w+.012,40),hub);rim.rotation.z=Math.PI/2;wheel.add(rim)
     for(const sign of z<0?[side,-side]:[side]){
@@ -99,14 +117,14 @@ function wheels(){
         const disk=new T.Mesh(material===rotor?new T.RingGeometry(.156,.182,48):new T.CircleGeometry(radius,72),material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
       }
     }
-    wheel.userData.corner=(z>0?2:0)+(side>0?1:0)
+    wheel.name='wheel'+corner;wheel.userData.corner=corner
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
   function appearance({rotor,band,tyre},compound,heat){
     rotor.color.setRGB(.055+.94*heat,.036+.094*heat,.03)
     band.color.set(compound.color)
     const pattern=patterns[compound.code==='W'?2:compound.code==='I'?1:0]
-    if(tyre.map!==pattern){tyre.map=tyre.bumpMap=pattern;tyre.bumpScale=pattern===tread?.0024:.012}
+    if(tyre.map!==pattern){tyre.map=pattern;tyre.bumpMap=heights[patterns.indexOf(pattern)];tyre.bumpScale=pattern===tread?.0024:.012}
   }
   const materials={rotor,band,tyre}
   function animate(c,frontOnly=false){
@@ -116,18 +134,24 @@ function wheels(){
       const installed=c.install??0,fresh=installed>.55
       const flat=!fresh&&(d.flat&bit)
       wheel.visible=(!frontOnly||wheel.position.z<0)&&(!(d.broken&bit)||fresh)
-      wheel.position.y=.365-(flat?.083:0)+(frontOnly?c.lift||0:0)
+      const wear=fresh?0:1-d.rubber[i],rubber=rubbers[i]
+      rubber.map=tyre.map;rubber.bumpMap=tyre.bumpMap
+      rubber.bumpScale=tyre.bumpScale*(1-.46*wear)/(1+.00078*c.speed*c.speed)
+      rubber.roughness=.84-.13*wear-.09*c.wet
+      rubber.color.setScalar(1+.32*wear)
+      const hop=c.kerb||c.rough?clamp(c.springs[i]-c.heave,-.009,.021):0
+      wheel.position.y=.365-(flat?.083:0)+(frontOnly?c.lift||0:0)+hop
       wheel.position.x=(i%2?1:-1)*((i<2?.839:.789)+(c.wheelOut||0))
       wheel.scale.set(1,flat?.77:1,flat?.77:1)
       // The inside wheel turns a little farther. Spin is integrated by the
       // physics loop, so it is continuous across camera changes and in reverse.
       wheel.rotation.order='YXZ'
       wheel.rotation.y=wheel.position.z<0?-Math.atan2(Math.tan(c.wheelAngle),1-wheel.position.x*Math.tan(c.wheelAngle)/3.58):0
-      wheel.rotation.x=c.spin
+      wheel.rotation.x=c.spin+(i<2?c.lockSmoke*.16:-.11*c.skid)
       wheel.rotation.z=fresh?0:(i%2?1:-1)*(1-d.mounts[i])*.18
     }
   }
-  return {mesh:assembly,animate,materials,appearance}
+  return {mesh:assembly,animate,materials,appearance,rubbers}
 }
 
 // At distance, keep the silhouette in two draws per car. Each wheel is only
@@ -154,7 +178,7 @@ function distantCar(){
     for(const p of parts)p.dispose()
     return geo
   }
-  return {shell:merge(shell),dark:merge(dark),users:0}
+  return {shell:merge(shell),dark:merge(dark),horizon:horizonGeometry(),users:0}
 }
 
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
@@ -172,10 +196,10 @@ export function makeCar(){
   }
   // Clear-coated paint, satin carbon and polished metal react to the track
   // environment and floodlights, giving the car a deeper, more physical finish.
-  const paint=new T.MeshPhysicalMaterial({color:0xe4eaf1,metalness:.34,roughness:.24,clearcoat:.85,clearcoatRoughness:.11,envMapIntensity:1.06})
-  const coated=[paint]
-  const carbon=new T.MeshStandardMaterial({color:0x090b10,metalness:.42,roughness:.4,envMapIntensity:.55})
-  const aqua=new T.MeshPhysicalMaterial({color:0x00acaa,metalness:.35,roughness:.24,clearcoat:.8})
+  const paint=new T.MeshPhysicalMaterial({color:0xe4eaf1,metalness:.035,roughness:.24,clearcoat:.85,clearcoatRoughness:.11,envMapIntensity:1.06})
+    const carbon=new T.MeshStandardMaterial({color:0x191d23,metalness:.09,roughness:.4,envMapIntensity:.55})
+  const aqua=new T.MeshPhysicalMaterial({color:0x00acaa,metalness:.035,roughness:.24,clearcoat:.8})
+  const coated=[paint,aqua]
   const trim=new T.MeshStandardMaterial({color:0x30333b,metalness:.8,roughness:.28,envMapIntensity:1})
   const ivory=new T.MeshStandardMaterial({color:0xfff9e8,metalness:.2,roughness:.22,envMapIntensity:.8})
   const gold=new T.MeshStandardMaterial({color:0xffb923,metalness:.55,roughness:.2,envMapIntensity:1})
@@ -189,7 +213,11 @@ export function makeCar(){
     const p=g.index?g.toNonIndexed():g;p.deleteAttribute('uv');parts.get(m).push(p)
     p.userData.assembly=z< -2?nose:z>1.8&&y>.54?tail:car
   }
-  const box=(m,x,y,z,w,h,d,tilt=0)=>add(new T.BoxGeometry(w,h,d).rotateX(tilt),m,x,y,z)
+  const box=(m,x,y,z,w,h,d,tilt=0)=>{
+    const bevel=Math.min(.006,w*.22,h*.22,d*.22)
+    const g=Math.max(w,h,d)>.35&&bevel>.002?new RoundedBoxGeometry(w,h,d,1,bevel):new T.BoxGeometry(w,h,d)
+    add(g.rotateX(tilt),m,x,y,z)
+  }
   function tube(m,from,to,r){
     const a=new T.Vector3(...from),b=new T.Vector3(...to),diff=b.clone().sub(a)
     const geo=new T.CylinderGeometry(r,r,diff.length(),10)
@@ -209,10 +237,13 @@ export function makeCar(){
     rings.forEach(([z,w,h,y],i)=>{
       for(let j=0;j<n;j++){
         const r=j/n*2*Math.PI
-        v.push(x+w*Math.sin(r),y+h*Math.cos(r),z)
+        const a=Math.sin(r),b=Math.cos(r),pod=Math.abs(x)>.5
+        const cut=pod?.56*Math.max(0,-b)*clamp((.93-z)/1.23,0,1):0
+        const profile=pod?.68:x===0&&z<-.5?.79:.92
+        v.push(x+w*Math.sign(a)*Math.abs(a)**profile*(1-cut),y+h*Math.sign(b)*Math.abs(b)**profile,z)
         uv.push((z-rings[0][0])/(rings.at(-1)[0]-rings[0][0]),.5+.5*Math.cos(r))
-        const a=i*n+j,b=i*n+(j+1)%n
-        if(i)idx.push(a,b,a-n,b,b-n,a-n)
+        const k=i*n+j,l=i*n+(j+1)%n
+        if(i)idx.push(k,l,k-n,l,l-n,k-n)
       }
     })
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setIndex(idx);geo.computeVertexNormals()
@@ -281,8 +312,17 @@ export function makeCar(){
     box(carbon,.88*side,.148,.26,.035,.064,1.86)
     tube(bright,[side*.88,.18,-.68],[side*.88,.18,.96],.006)
     for(let i=0;i<6;i++)box(carbon,.537*side,.571-i*.011,.32+i*.043,.19+i*.003,.012,.028,.3)
-    body(paint,x,[[-.61,.19,.09,.53],[-.5,.31,.16,.48],[-.19,.33,.19,.43],[.34,.29,.2,.37],[.78,.18,.14,.32],[1.35,.035,.045,.24]],panels)
-    add(new T.SphereGeometry(.2,32,16).scale(1.1,.45,.17),carbon,x,.522,-.615)
+    body(paint,x,[[-.65,.212,.07,.538],[-.57,.298,.118,.512],[-.27,.337,.185,.441],[.09,.326,.212,.401],[.46,.267,.18,.347],[.93,.12,.109,.264],[1.35,.031,.034,.218]],panels)
+    add(new T.SphereGeometry(.2,32,16).scale(1.07,.32,.14),carbon,x,.542,-.654)
+    // Scalloped inlet lip, floor scroll and canard all follow the undercut.
+    for(const path of [
+      [[.315,.535,-.649],[.364,.603,-.665],[.654,.607,-.661],[.758,.57,-.639],[.771,.53,-.583]],
+      [[.32,.479,-.65],[.49,.473,-.68],[.728,.476,-.666],[.81,.505,-.541]],
+      [[.53,.138,-.99],[.79,.192,-.88],[.893,.224,-.64],[.894,.201,-.32],[.884,.173,.42],[.839,.2,.93]]
+    ]){
+      const curve=new T.CatmullRomCurve3(path.map(([x,y,z])=>new T.Vector3(side*x,y,z)))
+      add(new T.TubeGeometry(curve,24,.012,8),aqua,0,0,0)
+    }
     tube(carbon,[x*.6,.59,-.58],[x*1.32,.704,-.72],.012);box(aqua,x*1.32,.718,-.72,.24,.045,.079)
     box(visor,x*1.32,.718,-.678,.212,.03,.008)
     for(const z of [-1.55,1.57]){
@@ -300,7 +340,8 @@ export function makeCar(){
     }
     for(let j=0;j<3;j++)box(carbon,(.46+j*.14)*side,.145,-2.47,.012,.135,.42,-.2)
     box(aqua,.87*side,.175,.19,.013,.013,1.66)
-    box(carbon,.96*side,.205,-2.36,.034,.305,.66,-.12)
+    const tip=new T.Shape([[-2.7,.064],[-2.7,.182],[-2.567,.298],[-2.094,.366],[-2.027,.279],[-2.053,.135],[-2.37,.093]].map(p=>new T.Vector2(...p)))
+    add(new T.ExtrudeGeometry(tip,{depth:.022,bevelThickness:.004,bevelSize:.004,bevelSegments:2}).rotateY(-Math.PI/2).translate(0,0,2.36),carbon,.96*side+.011,0,-2.36)
     box(aqua,.977*side,.331,-2.39,.014,.043,.634,-.12)
     box(ivory,.979*side,.289,-2.39,.017,.016,.632,-.12)
     box(carbon,.595*side,.727,2.045,.028,.37,.464,.11)
@@ -338,7 +379,7 @@ export function makeCar(){
   const exhaust=new T.Mesh(new T.TorusGeometry(.075,.005,8,36),bright);exhaust.position.set(0,.513,2.147);car.add(exhaust)
   box(bright,0,.86,1.94,.022,.185,.045)
   const wing=new T.Group();wing.name='rearWing';wing.position.set(0,.946,2.21)
-  const flap=new T.Mesh(new T.BoxGeometry(1.17,.197,.044),carbon);flap.position.y=-.099;wing.add(flap)
+  const flap=new T.Mesh(new RoundedBoxGeometry(1.17,.197,.044,2,.012),carbon);flap.position.y=-.099;wing.add(flap)
   const livery=paintedTexture(1024,160,g=>{
     g.fillStyle='#101116';g.fillRect(0,0,1024,160)
     g.fillStyle='#00b6c5';g.fillRect(0,0,1024,9)
@@ -346,12 +387,7 @@ export function makeCar(){
   })
   const label=new T.Mesh(new T.PlaneGeometry(1.171,.198),new T.MeshStandardMaterial({map:livery,roughness:.56}))
   label.position.set(0,-.098,.023);wing.add(label);wing.position.sub(tail.position);tail.add(wing)
-  const carbonWeave=paintedTexture(128,128,g=>{
-    g.fillStyle='#19191b';g.fillRect(0,0,128,128);g.fillStyle='#262629'
-    for(let i=0;i<32;i++)for(let j=0;j<32;j++)if((i+j)%4<2)g.fillRect(4*i,4*j,3,4)
-  })
-  carbonWeave.wrapS=carbonWeave.wrapT=T.RepeatWrapping;carbonWeave.repeat.set(6,1.4)
-  const weave=new T.MeshStandardMaterial({map:carbonWeave,bumpMap:carbonWeave,bumpScale:.003,roughness:.37,metalness:.38})
+  const weave=new T.MeshStandardMaterial({color:0x171a22,normalMap:twill(11,2),normalScale:new T.Vector2(.26,.26),roughness:.39,metalness:.08})
   flap.material=weave
   for(const side of [-1,1]){
     // Rear wing actuator linkage and brake duct lips, merged with existing parts.
@@ -370,7 +406,7 @@ export function makeCar(){
     }
     geo.setAttribute('uv',new T.BufferAttribute(uv,2))
   }
-  carbon.bumpMap=carbonWeave;carbon.bumpScale=.0017
+  carbon.normalMap=twill(9,3);carbon.normalScale.setScalar(.23)
   const hotRim=bright.clone()
   hotRim.emissive.setHex(0xff4314)
   exhaust.material=hotRim
@@ -388,7 +424,9 @@ export function makeCar(){
   }
   // Rivals share geometry. Only solid races receive impulses from the host.
   const ghostChassis=car.clone(true),ghostWheels=wheelGroup.mesh.clone(true)
-  let simplified
+  let simplified,model
+  // Start off the critical path. A failed or slow GLB never blocks the grid.
+  loadFormula().then(template=>{model=template})
   function makeGhost(color,solid=false){
     const group=new T.Group()
     const material=solid?paint.clone():new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
@@ -412,6 +450,7 @@ export function makeCar(){
     }
     for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){
       if(!solid||o.material===paint||o.material===aqua)o.material=material
+      else if(wheelGroup.rubbers.includes(o.material))o.material=own.tyre
       else if(copies.has(o.material))o.material=copies.get(o.material)
       o.castShadow=false;o.receiveShadow=solid;o.renderOrder=solid?0:4
     }})
@@ -420,15 +459,31 @@ export function makeCar(){
     const far=new T.Group()
     far.add(new T.Mesh(simplified.shell,material),new T.Mesh(simplified.dark,solid?trim:material))
     far.visible=false
-    group.add(chassis,wheels,far)
+    const horizon=new T.Mesh(simplified.horizon,material)
+    horizon.visible=false
+    group.add(chassis,wheels,far,horizon)
+    const contact=solid?shadow.clone():null
+    if(contact)group.add(contact)
+    let level=0,medium=null
     const wheelList=wheels.children.slice(),base=.42
     let spin=0
     function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,lamp=0,damage=0,lift=0,out=0){
-      far.visible=distance>(far.visible?51:58)
-      chassis.visible=wheels.visible=!far.visible
+      // distance is normalized to a 720 px vertical projection.
+      level=detailLevel(level,1440/Math.max(.01,distance),damage&1023)
+      if(level===1&&model&&solid&&!medium){
+        medium=middleRig(model,material,own.glow)
+        group.add(medium.model)
+      }
+      const middle=level===1&&!!medium
+      if(medium)medium.model.visible=middle
+      const fallback=level===1&&!middle
+      far.visible=level===2||(fallback&&distance>39&&!(damage&1023))
+      horizon.visible=level===3
+      chassis.visible=wheels.visible=!(middle||far.visible||horizon.visible)
+      if(contact)contact.visible=level<2
       spin=(spin-speed*dt/.364)%(Math.PI*2)
       material.emissiveIntensity=base+(braking?1.05:0)
-      if(far.visible)return
+      if(far.visible||horizon.visible)return
       fore.visible=!(damage&16);aft.visible=!(damage&32)
       crush(sides[0],-1,((damage>>18)&15)/15);crush(sides[1],1,((damage>>22)&15)/15)
       fore.rotation.z=((damage>>10)&15)*.008;aft.rotation.z=-((damage>>14)&15)*.013
@@ -438,6 +493,10 @@ export function makeCar(){
         if(compound)wheelGroup.appearance(own,compound,braking?Math.min(1,Math.abs(speed)/52):0)
         updateLamp(own.glow,braking,lamp)
         own.hotRim.emissiveIntensity=braking?0:Math.min(1,Math.abs(speed)/80)
+      }
+      if(middle){
+        medium.pose(spin,steer,rearWing.rotation.x,damage,lift,out)
+        return
       }
       for(const w of wheelList){
         const bit=1<<w.userData.corner,flat=damage&(bit<<6)
@@ -449,10 +508,11 @@ export function makeCar(){
       }
     }
     function dispose(){
+      medium?.dispose()
       material.dispose()
       for(const mat of copies.values())mat.dispose()
       if(--simplified.users===0){
-        simplified.shell.dispose();simplified.dark.dispose();simplified=null
+        simplified.shell.dispose();simplified.dark.dispose();simplified.horizon.dispose();simplified=null
       }
     }
     const pieces=wheelList.slice().sort((a,b)=>a.userData.corner-b.userData.corner).concat(fore,aft)
@@ -482,7 +542,7 @@ export function makeCar(){
       float wheels=1.-smoothstep(.036,.128,length((p-vec2(.229,.24))*vec2(1.,1.32)));
       float body=1.-smoothstep(.21,.45,max(p.x*1.31,p.y));
       gl_FragColor=vec4(.01,.01,.02,max(wheels*.97,body*.89));}` }))
-  shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;car.add(shadow)
+  shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;root.add(shadow)
   function updateLamp(material,braking,lamp){
     const flash=Math.floor(performance.now()/1000)%2===0
     const level=flash?Math.max(braking?.68:0,clamp(lamp,0,1)):0
@@ -499,7 +559,8 @@ export function makeCar(){
     tail.position.z=2.08+(fresh&&d.rear<1?(c.wheelOut||0)*.64:0)
     car.visible=!inside
     car.position.y=c.heave
-    shadow.position.y=.025-(c.lift||0)-c.heave
+    shadow.position.y=.025-(inside?0:c.lift||0)
+    shadow.visible=!inside
     car.rotation.set(c.pitch,0,c.bodyRoll)
     const wet=env?.wet||0
     for(const panel of coated){

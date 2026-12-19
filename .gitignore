@@ -5,3 +5,5 @@ dist/
 .baze-files/
 .wrangler/
 .dev.vars
+.replay-dist/
+reports/

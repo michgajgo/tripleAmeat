@@ -1,0 +1,168 @@
+"""blender -b --factory-startup --python tools/formula.py
+Original 1:1 medium-distance race car. Inputs use Three's X right, Y up, -Z forward.
+The two front hubs steer about Y, all four tyres spin about local X.
+"""
+import bpy, bmesh, math
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from pathlib import Path
+from math import pi, sin, cos, copysign
+root = Path(__file__).resolve().parents[1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene=bpy.context.scene
+scene.unit_settings.system='METRIC'
+def xyz(v): return Vector((v[0],-v[2],v[1]))
+def signed(v,n): return copysign(abs(v)**n,v)
+nodes={}
+def node(name,origin=(0,0,0)):
+    global part
+    part=nodes[name]=[xyz(origin),[],[],[]]
+def surface(rows,col,caps=True):
+    origin,vs,fs,cs=part
+    start=len(vs)
+    n=len(rows[0])
+    for i,row in enumerate(rows):
+        vs.extend(xyz(v)-origin for v in row)
+        cs.extend([col]*n)
+        if i:
+            for j in range(n):
+                a=start+(i-1)*n+j
+                b=start+(i-1)*n+(j+1)%n
+                fs.append((a,b,b+n,a+n))
+    if caps: fs.extend([tuple(range(start,start+n)),tuple(range(len(vs)-1,len(vs)-n-1,-1))])
+def loft(sections,col,n=14,exp=.72):
+    rows=[]
+    for x,y,z,w,h,cut in sections:
+        row=[]
+        for j in range(n):
+            a=2*pi*j/n
+            t=signed(sin(a),exp)
+            row.append((x+w*signed(cos(a),exp)*(1+cut*min(0,t)),y+h*t,z))
+        rows.append(row)
+    surface(rows,col)
+def bar(a,b,r,col,n=7):
+    axis=Vector(b)-Vector(a)
+    u=axis.orthogonal().normalized()*r
+    v=axis.normalized().cross(u)
+    surface([[Vector(p)+u*cos(2*pi*i/n)+v*sin(2*pi*i/n) for i in range(n)] for p in (a,b)],col)
+def blade(x,y,z,span,chord,rise,sweep,camber,col):
+    rows=[]
+    for i in range(9):
+        f=i/4-1
+        rows.append([(x+span*f,y+rise*(t-.5)+h+camber*f*f,z+chord*(t-.5)+sweep*f*f)
+          for t,h in [(0,0),(.12,.016),(.4,.019),(.98,.005),(1,0),(.42,-.004),(.1,-.009)]])
+    surface(rows,col)
+def plate(x,profile,col,width=.019):
+    surface([[(x+d,y,z) for y,z in profile] for d in (-width/2,width/2)],col)
+carbon=(.019,.023,.031)
+black=(.005,.007,.01)
+teal=(.002,.48,.54)
+steel=(.31,.34,.4)
+white=(.91,.95,1)
+node('Paint')
+loft([(0,y,z,w,h,cut) for z,y,w,h,cut in [
+ (-2.72,.199,.064,.04,0),(-2.56,.254,.119,.085,0),(-1.48,.443,.202,.15,.1),
+ (-.72,.481,.343,.244,.19),(-.37,.456,.371,.244,.17),(.46,.43,.415,.25,.15),
+ (1.11,.37,.335,.19,0),(1.81,.31,.18,.14,0),(2.07,.283,.107,.123,0)]],white)
+loft([(0,y,z,w,h,0) for z,y,w,h in [(.21,.89,.136,.194),(.34,.91,.194,.262),(.65,.813,.19,.293),
+ (1.04,.705,.142,.252),(1.55,.558,.105,.19),(1.93,.465,.062,.085)]],white)
+plate(0,[(1.084,.63),(.862,1.65),(.635,1.69),(.8,.55)],white)
+for side in [-1,1]:
+    loft([(side*x,y,z,w,h,cut) for z,x,y,w,h,cut in [
+      (-.659,.536,.557,.214,.063,.28),(-.53,.542,.487,.309,.152,.55),(-.29,.537,.429,.334,.207,.53),
+      (.09,.52,.399,.316,.214,.42),(.46,.476,.343,.284,.192,.15),(.89,.384,.277,.187,.126,.08),(1.4,.334,.214,.07,.052,0)]],white)
+    loft([(side*.69,.719,-.76,.108,.028,0),(side*.69,.72,-.712,.127,.042,0),(side*.69,.72,-.671,.116,.032,0)],white,10)
+node('Aero')
+loft([(0,.114,z,w,.041,0) for z,w in [(-1.12,.46),(-.84,.881),(.58,.89),(1.11,.76),(1.54,.58),(2.14,.55)]],carbon,10,.3)
+loft([(0,.51,z,.079,.079,0) for z in [1.61,2.14]],steel,12,1)
+bar((0,.51,2.14),(0,.51,2.154),.067,black,14)
+for side in [-1,1]:
+    x=side*.53
+    loft([(x,.546,z,.195,.058,0) for z in [-.674,-.65]],black,10)
+    bar((side*.25,.59,-.58),(side*.68,.717,-.725),.015,carbon)
+    bar((side*.875,.156,-.76),(side*.874,.19,.86),.017,teal)
+    for z in [-1.54,1.58]:
+        for y in [.22,.46]:
+            for dz in [-.34,.34]: bar((side*.156,y,z+dz),(side*.69,.35,z),.022,carbon,5)
+        bar((side*.18,.56,z+.12),(side*.69,.27,z),.014,steel,5)
+        bar((side*.554,.365,z),(side*.693,.365,z),.126,carbon,10)
+    for k in range(4):
+        bar((side*.421,.598-k*.019,.145+k*.065),(side*.683,.585-k*.019,.145+k*.065),.014,carbon,5)
+    bar((side*.14,.317,1.7),(side*.17,.797,2.04),.032,carbon)
+    bar((side*.318,.671,.21),(side*.297,.887,-.219),.029,carbon)
+    bar((side*.297,.887,-.219),(0,.935,-.549),.028,carbon)
+bar((0,.935,-.549),(0,.613,-.64),.022,carbon)
+bar((0,1.012,.238),(0,1.012,.182),.113,black,12)
+loft([(0,.815,z,w,w,0) for z,w in [(-.207,.055),(-.154,.121),(-.06,.143),(.04,.092)]],(.96,.57,.012),12,1)
+bar((0,.837,-.22),(0,.837,-.18),.082,carbon,10)
+for i in range(-4,5): plate(.133*i,[(.077,1.56),(.164,1.56),(.327,2.27),(.086,2.27)],carbon,.014)
+blade(0,.205,2.031,.575,.49,.093,0,0,carbon)
+node('FrontWing',(0,.18,-2.4))
+for i in range(4): blade(0,.115+i*.048,-2.614+i*.135,.96,.189,.038+i*.009,.041,.036,carbon if i!=3 else teal)
+for side in [-1,1]:
+    plate(side*.955,[(.066,-2.719),(.173,-2.71),(.334,-2.41),(.376,-2.066),(.166,-2.014),(.08,-2.13)],carbon,.027)
+    bar((side*.958,.341,-2.41),(side*.958,.381,-2.068),.017,teal)
+node('RearWing',(0,.73,2.08))
+for i in range(2):blade(0,.641+i*.083,1.941+i*.097,.591,.214,.068,.019,.067,carbon)
+for side in [-1,1]:
+    plate(side*.598,[(.531,1.892),(.73,1.78),(.952,2.004),(.956,2.262),(.602,2.278)],carbon,.029)
+    bar((side*.603,.953,2.002),(side*.603,.957,2.265),.015,teal)
+node('Flap',(0,.946,2.21))
+blade(0,-.099+.946,2.208,.581,.028,.191,0,0,carbon)
+node('RainLight',(0,.316,2.253))
+loft([(0,.316,z,.064,.079,0) for z in [2.218,2.27]],white,8,.34)
+for i in range(4):
+    side=1 if i%2 else -1
+    w=.161 if i<2 else .211
+    x,z=side*(1-w),-1.54 if i<2 else 1.58
+    node('Hub'+str(i),(x,.365,z))
+    surface([[(x+u,.365+r*cos(pi*j/10),z+r*sin(pi*j/10)) for j in range(20)] for u,r in
+        [(-w,.231),(-w,.312),(-w+.026,.354),(0,.364),(w-.026,.354),(w,.312),(w,.231)]],(.024,.025,.028))
+    bar((x+side*w,.365,z),(x+side*(w+.009),.365,z),.213,carbon,18)
+    bar((x+side*w,.365,z),(x+side*(w+.016),.365,z),.065,steel,10)
+    for j in range(7):
+        a=j*2*pi/7
+        bar((x+side*(w+.011),.365,z),(x+side*(w+.011),.365+.19*cos(a),z+.19*sin(a)),.011,steel,4)
+# Bake a short-range ambient visibility term into linear vertex colours.
+all_v=[]; all_f=[]
+for name,(pivot,vs,fs,cs) in nodes.items():
+    base=len(all_v)
+    all_v.extend(v+pivot for v in vs)
+    all_f.extend([tuple(i+base for i in face) for face in fs])
+tree=BVHTree.FromPolygons(all_v,all_f)
+for name,(pivot,vs,fs,cs) in nodes.items():
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(vs,[],fs)
+    assert not mesh.validate()
+    bm=bmesh.new();bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+    bm.to_mesh(mesh);bm.free();mesh.update()
+    obj=bpy.data.objects.new(name,mesh)
+    scene.collection.objects.link(obj);obj.location=pivot
+    col=mesh.color_attributes.new(name='COLOR_0',type='FLOAT_COLOR',domain='POINT')
+    for v in mesh.vertices:
+        normal=v.normal
+        tangent=normal.orthogonal().normalized()
+        other=normal.cross(tangent)
+        hits=0
+        for j in range(8):
+            a=j*pi/4
+            d=normal*.66+tangent*cos(a)+other*sin(a)
+            if tree.ray_cast(v.co+pivot+normal*.004,d,.21)[0] is not None: hits+=1
+        occ=1-.055*hits if name!='RainLight' else 1
+        col.data[v.index].color=(*[k*occ for k in cs[v.index]],1)
+    for p in mesh.polygons:p.use_smooth=len(p.vertices)==4
+    mat=bpy.data.materials.new(name);mat.use_nodes=True
+    shader=mat.node_tree.nodes.get('Principled BSDF')
+    color=mat.node_tree.nodes.new('ShaderNodeVertexColor');color.layer_name='COLOR_0'
+    mat.node_tree.links.new(color.outputs['Color'],shader.inputs['Base Color'])
+    shader.inputs['Roughness'].default_value=.26 if name=='Paint' else .6
+    obj.data.materials.append(mat)
+    if name in ('FrontWing','RearWing','Aero','Flap'):
+        bevel=obj.modifiers.new('Edge radii','BEVEL');bevel.width=.0025;bevel.segments=1;bevel.angle_limit=1.03
+        bevel.harden_normals=True
+    print(name,len(vs),'vertices',obj.location[:])
+(root/'art').mkdir(exist_ok=True)
+bpy.context.preferences.filepaths.save_version=0
+bpy.ops.wm.save_as_mainfile(filepath=str(root/'art/formula.blend'),compress=True)
+bpy.ops.export_scene.gltf(filepath=str(root/'art/formula.glb'),export_format='GLB',export_apply=True,export_yup=True,export_vertex_color='ACTIVE')

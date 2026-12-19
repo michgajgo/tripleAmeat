@@ -5,6 +5,7 @@ export default {
   build:{rollupOptions:{output:{
     manualChunks(id){
       if(id.includes('/@dimforge/'))return 'physics'
+      if(id.includes('/loaders/GLTFLoader.js'))return 'bodywork'
       if(id.includes('/node_modules/three/'))return 'three'
     }
   }}},

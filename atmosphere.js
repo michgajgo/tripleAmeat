@@ -45,7 +45,7 @@ void main(){
     float c1=uDetail>.5?fbm(cp*.52+drift):fbmLow(cp*.52+drift);
     float c2=uDetail>.5?fbm(cp*1.22-drift*.62+vec2(4.7,1.3)):fbmLow(cp*1.22-drift*.62+vec2(4.7,1.3));
     float shape=c1*.85+c2*.42;
-    float cover=smoothstep(1.10-.60*cloud,1.42-.58*cloud,shape);
+    float cover=smoothstep(.885-.42*cloud,1.19-.38*cloud,shape);
     float mask=cover*smoothstep(.0,.11,dir.y);
     vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
     lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
@@ -234,12 +234,13 @@ function makeGlass(){
 // Small, generated studio-like sky for car paint and metal. The visible sky
 // is animated separately; this map never contains photographed scenery.
 function skyLighting(){
-  const w=64,h=32,bytes=new Uint8Array(w*h*4)
+  const w=128,h=64,bytes=new Uint8Array(w*h*4)
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const az=((x+.5)/w-.5)*Math.PI*2,el=((y+.5)/h-.5)*Math.PI
     const up=Math.sin(el),side=Math.cos(el)*Math.cos(az+.8)
     const sky=Math.max(0,up),base=.11+.34*Math.max(0,1-Math.abs(up-.1)*2)
-    const softbox=Math.max(0,side*.72+up*.69)**18*.43
+    const horizon=Math.exp(-((up-.055)**2)*240)
+    const softbox=Math.max(0,side*.72+up*.69)**38*.51+.17*horizon
     const i=(y*w+x)*4
     bytes[i]=255*Math.min(1,base+sky*.13+softbox)
     bytes[i+1]=255*Math.min(1,base+sky*.23+softbox)
@@ -281,6 +282,8 @@ export function makeAtmosphere(scene){
     u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
     u.uTime.value=reduced?0:elapsed;u.uWind.value=env.wind
     sky.position.copy(cameraPosition);sky.visible=visible
+    // Rotate the one cached sky probe instead of rebuilding PMREM for daylight.
+    scene.environmentRotation.y=.8+Math.atan2(env.sunDir[2],env.sunDir[0])
     const day=Math.max(0,Math.min(1,env.day))
     tint.set(.5+.38*day+env.lamp*.1,.6+.33*day+env.lamp*.07,.74+.25*day+env.lamp*.03)
     const rainfall=env.rain*(1-cover),show=visible&&rainfall>.02

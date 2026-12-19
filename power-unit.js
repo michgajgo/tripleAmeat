@@ -2,7 +2,16 @@
 // then let Web Audio resample both load states on the same crank clock.
 const referenceRPM=10000
 const sampleRate=48000
-const firingInterval=sampleRate*20/referenceRPM
+export const firingHz=rpm=>rpm/60*3
+const firingInterval=sampleRate/firingHz(referenceRPM)
+
+// Estimate torque at the contact patch including drag at steady top speed.
+// Filtering and boost decay live on the audio clock, independent of render FPS.
+export function torqueDemand(car){
+  const drag=.43+.00102*car.speed*car.speed
+  const tractive=Math.max(0,car.accel+drag)
+  return Math.min(1,car.gas*(.35+.65*Math.min(1,tractive/10))*(1-.64*car.brake))
+}
 const cylinders=[1,.89,1.05,.84,.97,.92]
 const lengths=[0,7,2,6,-2,9]
 
@@ -47,6 +56,11 @@ function makeCombustion(coast){
       near[(i+echo)%size]-=pressure*.33
       far[(i+echo+9)%size]-=pressure*.23
     }
+  }
+  // Periodic low-pass before pitch conversion. Keep loop boundaries seamless.
+  for(const data of [left,right]){
+    const tmp=data.slice()
+    for(let i=0;i<size;i++)data[i]=.25*(tmp[(i+size-1)%size]+2*tmp[i]+tmp[(i+1)%size])
   }
   return [left,right]
 }
@@ -100,22 +114,37 @@ export function powerUnit(ctx,output){
   spool.gain.value=0
   turbo.connect(spool).connect(output);turbo.start()
 
+  const gearbox=ctx.createOscillator(),meshGain=ctx.createGain()
+  const teeth=new Float32Array([0,1,.21,.065])
+  gearbox.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(4),teeth))
+  meshGain.gain.value=0
+  gearbox.connect(meshGain).connect(output);gearbox.start()
+  let boost=0,last=now
   function update(car,camera,change,fresh){
     const t=ctx.currentTime,gas=car.gas,rpm=car.rpm
     const speed=Math.min(1,Math.abs(car.speed)/96)
     const cockpit=camera==='cockpit',behind=camera==='chase'
     const target=(param,value,tau=.024)=>param.setTargetAtTime(value,t,tau)
     const follow=fresh?.002:car.shift>0?.009:.014
-    const ratio=rpm/referenceRPM
+    const ratio=rpm/referenceRPM,load=torqueDemand(car)
+    const pressure=load*Math.min(1,ratio*ratio)
+    if(fresh)boost=0
+    boost+=(pressure-boost)*-Math.expm1(-Math.min(.1,t-last)/(pressure>boost?.19:.36))
+    last=t
+    const mesh=16+Math.min(8,Math.abs(car.gear))
+    target(gearbox.frequency,Math.min(ctx.sampleRate*.144,mesh*rpm/60),.029)
+    target(meshGain.gain,(cockpit?.022:.008)*speed*(.41+.59*load+.45*car.brake),.035)
+    target(collector.frequency,1150+460*ratio+245*load,.045)
+    target(collector.gain,1.4+2.9*load,.04)
     target(power.playbackRate,ratio,follow)
     target(coast.playbackRate,ratio,follow)
     target(drive.frequency,rpm/40,follow)
     target(driveGain.gain,(cockpit?1:.55)*(.45+speed*.55+car.brake*.18))
-    target(turbo.frequency,740+ratio*1670+gas*390,gas>.5?.135:.24)
-    target(spool.gain,.010*speed*(.2+.8*gas),.085)
-    target(tone.frequency,(cockpit?3450:4400)+gas*2850+speed*1050,.035)
-    target(onLoad.gain,(.12+.82*gas)*(behind?1.1:.9),.016)
-    target(offLoad.gain,(.15+.44*(1-gas)+car.brake*.11),.025)
+    target(turbo.frequency,725+ratio*1130+boost*1420+Math.sin(34*t)*boost*9,.051)
+    target(spool.gain,.013*boost*(.51+.49*speed),.075)
+    target(tone.frequency,(cockpit?3450:4400)+load*2990+speed*1050,.035)
+    target(onLoad.gain,(.1+.27*gas+.61*load)*(behind?1.1:.9),.016)
+    target(offLoad.gain,(.125+.43*(1-load)+car.brake*.11),.025)
     // Schedule the interruption on the audio clock so the whole shift
     // is audible even if the graphics thread skips a frame.
     if(fresh||change){
