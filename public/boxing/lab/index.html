@@ -1,0 +1,8 @@
+<!doctype html><html lang="ko"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>복싱</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:black;color:white;font:500 17px system-ui;overscroll-behavior:none}
+canvas,main{position:fixed;inset:0;width:100%;height:100%}main{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#000}
+button{background:#fff;color:#101010;border:none;border-radius:999px;padding:16px 42px;font:650 20px system-ui;letter-spacing:-.04em;cursor:pointer;touch-action:manipulation}button:active{background:#ccc;transform:scale(.97)}
+video{width:min(85vw,74vh);max-height:65vh;object-fit:contain;transform:scaleX(-1)}
+video.off{position:absolute;width:2px;height:2px;bottom:1px;opacity:.001} [hidden],:empty:is(p){display:none}p{margin:0}
+</style><body><canvas id="ring" tabindex="-1"></canvas><main><video class="off" playsinline muted autoplay></video><p role="status"></p><button>플레이</button></main><script type="module" src="./main.mjs"></script></body></html>
