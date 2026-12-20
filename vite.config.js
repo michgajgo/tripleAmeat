@@ -1,5 +1,26 @@
 import {readFileSync,readdirSync} from 'node:fs'
 import {createHash} from 'node:crypto'
+import {dirname,resolve} from 'node:path'
+
+// A restored preview can have older, unversioned modules in a mobile cache.
+// Share one revision across the entry scripts and their local imports (touch
+// also runs in the HTML). Published chunks already have content hashes.
+function previewModules(){
+  const revision=`?race=${Date.now().toString(36)}`
+  let root
+  return {
+    name:'race-preview-modules',apply:'serve',enforce:'pre',
+    configResolved(config){root=config.root},
+    transformIndexHtml(html){
+      return html.replace(/((?:src|href)="\/[\w-]+\.(?:js|css))"/g,`$1${revision}"`)
+    },
+    resolveId(source,importer){
+      if(importer&&dirname(importer)===root&&/^\.\/[\w-]+\.js$/.test(source)){
+        return resolve(root,source)+revision
+      }
+    }
+  }
+}
 
 export default {
   build:{rollupOptions:{output:{
@@ -11,7 +32,7 @@ export default {
   }}},
 
   base: './',
-  plugins: [{
+  plugins: [previewModules(),{
     name:'asset-cache',apply:'build',
     generateBundle(_,bundle){
       const files=Object.keys(bundle).filter(k=>k.startsWith('assets/')).sort()
@@ -30,8 +51,6 @@ export default {
         : html
     }
   }],
-  // Preview modules keep their filenames between edits. Avoid mixing old
-  // exports with the new race code when a phone reopens a suspended tab.
   server: { allowedHosts: true, headers: { 'Cache-Control': 'no-store' } },
   optimizeDeps: { include: ['three', 'three/addons/utils/BufferGeometryUtils.js','three/addons/loaders/HDRLoader.js'] }
 }
