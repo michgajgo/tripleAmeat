@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,toggleBoost,updateSurface,rivalImpact} from '../drive.js'
+import {advance,capacity,changeTyres,fitTyres,newCar,step,toggleDRS,toggleBoost,updateSurface,rivalImpact} from '../drive.js'
 import {applyDamage,updateCondition,limping,limpSpeed} from '../damage.js'
 import {teamBox} from '../track.js'
 import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
@@ -38,9 +38,9 @@ function session(options={precision:true}){
 test('Boost stays selected through braking, coasting and reverse without recharging',()=>{
   const normal=session(),hybrid=session(),c=hybrid.car
   toggleBoost(c);hybrid.drive(coast,.5)
-  assert.equal(c.energy,80e6)
+  assert.equal(c.energy,capacity)
   hybrid.drive(gas,2);normal.drive(gas,2)
-  assert.ok(c.speed>normal.car.speed+5);assert.ok(c.energy<80e6)
+  assert.ok(c.speed>normal.car.speed+5);assert.ok(c.energy<capacity)
   const stored=c.energy
   hybrid.drive(coast,.4);hybrid.drive(brake,.18)
   assert.deepEqual([c.energy,c.boost,c.ersPower],[stored,true,0])
@@ -59,9 +59,15 @@ test('Only completed pit service replaces an empty pack and preserves the switch
   Object.assign(c,{s:c.box,x:17,pit:true,release:false})
   drive(gas,.1);assert.ok(c.service);assert.equal(c.energy,0)
   fitTyres(c,c.tyre,2);drive(gas,.25)
-  assert.deepEqual([c.energy,c.ersPower,c.boost],[80e6,0,true])
+  assert.deepEqual([c.energy,c.ersPower,c.boost],[capacity,0,true])
   Object.assign(c,{s:1300,x:0,speed:60,pit:false,limiter:false})
-  drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<80e6)
+  drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<capacity)
+})
+
+test('Continuous boost spends most of one pack over a Spa lap without recharging',()=>{
+  const {car,laps,drive}=session()
+  toggleBoost(car);drive(driver,125,()=>laps.length===1)
+  assert.ok(car.boost&&car.energy>0&&car.energy<capacity*.25,`Charge at finish: ${car.energy/capacity}`)
 })
 
 test('Boost wins a rolling sprint and stops spending after manual switch-off',()=>{

@@ -170,7 +170,6 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #boost svg{width:16px;height:18px;color:var(--accent)}
 #boost:after{content:'';position:absolute;inset:auto 10% 4px;height:3px;border-radius:4px;background:linear-gradient(to right,var(--accent) var(--charge,100%),#ffffff30 var(--charge,100%))}
 #powerPair #boost[aria-pressed=true]{--accent:#ffcf68;background:#533407f5;border-color:var(--accent);color:#ffdf95}
-#powerPair #boost.delivering{--accent:#402600;background:#ffcd61;color:#281b08;border-color:#fff1be}
 #pitLimit,#pitHint{pointer-events:none;font-family:Pretendard;letter-spacing:normal;font-size:14px}
 #pitHint{position:absolute;top:calc(4% + 40px);left:50%;transform:translateX(-50%);padding:7px 10px;border:1px solid #d8b550;border-radius:6px;background:#201b10f2;color:#ffed9e;white-space:nowrap;z-index:4}
 #chase{position:absolute;inset:0;pointer-events:none;--delta:min(22vh,26vw);font-variant-numeric:tabular-nums;font-weight:670;font-size:clamp(20px,min(3.95vh,3.9vw),55px);text-shadow:0 2px 6px #14140c99,0 1px 2px #0005}

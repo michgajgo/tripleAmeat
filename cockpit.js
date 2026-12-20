@@ -233,8 +233,8 @@ function instrument(wheel){
       for(let i=0;i<15;i++)row.setColorAt(i,color.setHex(i>=n?0x343942:i<5?0x2dff84:i<11?0xff3734:0x79cfff))
       row.instanceColor.needsUpdate=true;lit=n
     }
-    const charge=energyPercent(car),active=car.ersPower>0
-    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}/${charge}/${active}/${car.boost}`
+    const charge=energyPercent(car)
+    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}/${charge}/${car.boost}`
     if(previous===key)return
     previous=key
     g.fillStyle='#04060a';g.fillRect(0,0,384,184)
@@ -243,7 +243,7 @@ function instrument(wheel){
     g.textAlign='center';text('LAP  '+car.lap,63,27,29)
     if(car.limiter||car.eligible||car.drs)text(car.limiter?'PIT':'DRS',191,29,34,car.drs||car.limiter?'#030812':'#72fea0')
     else text('ES '+charge+'%',191,27,29,!charge?'#ff685f':car.boost?'#ffc359':'#80ebff')
-    g.fillStyle=active?'#fff2bd':car.boost?'#ffc359':'#65dbef';g.fillRect(133,37,116*charge/100,6)
+    g.fillStyle=car.boost?'#ffc359':'#65dbef';g.fillRect(133,37,116*charge/100,6)
     text('TYRE',300,26,23,'#c6cbd5');text(car.tyre.code,352,29,33,car.tyre.color)
     text(speed,64,113,74);text('KM/H',64,150,28,'#b4c2d3')
     text(gear,190,145,132,gear==='R'?'#ff7258':n>=14?'#ffda42':'#fcfcff');text(rpm,317,110,53);text('RPM',317,149,28,'#b4c2d3')

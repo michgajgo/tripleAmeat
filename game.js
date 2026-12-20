@@ -111,15 +111,15 @@ export async function createGame(view,options,events){
   boost.onclick=pressBoost
   let lastEnergy=''
   function energyHud(){
-    const percent=energyPercent(c),available=boostAvailable(c),active=c.ersPower>0&&available
-    const key=`${percent}/${available}/${c.boost}/${active}/${c.pit}`
+    const percent=energyPercent(c),available=boostAvailable(c)
+    const key=`${percent}/${available}/${c.boost}/${c.pit}`
     if(lastEnergy===key)return
     lastEnergy=key;powerPair.hidden=c.pit
     boost.disabled=!available&&!c.boost;boost.setAttribute('aria-pressed',String(c.boost))
-    const status=!percent?'피트박스에서 교체':active?'출력 중':c.boost?'대기 중':'꺼짐'
+    const status=!percent?'피트박스에서 교체':!available?'사용 제한':c.boost?'켜짐':'꺼짐'
     boost.title=`배터리 부스트 (B) · ${status}`
     boost.setAttribute('aria-label',`배터리 부스트 ${percent}% ${status}`)
-    boost.classList.toggle('delivering',active);boost.style.setProperty('--charge',percent+'%')
+    boost.style.setProperty('--charge',percent+'%')
     charge.textContent=percent+'%'
   }
   clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}

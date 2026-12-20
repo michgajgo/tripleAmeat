@@ -1,4 +1,4 @@
-import {monaco} from './circuit.js'
+import {circuit,monaco} from './circuit.js'
 import {apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
@@ -7,7 +7,8 @@ import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 
 export const step=.002
-export const capacity=80_000_000 // joules per replacement pack
+// One pack is sized for a lap with boost selected, allowing a small reserve.
+export const capacity={spa:7_500_000,monaco:6_000_000,yas:12_500_000,suzuka:12_500_000}[circuit]
 const mass=800,delivery=340_000
 export const energyPercent=c=>c.energy>0?Math.max(1,Math.round(100*c.energy/capacity)):0
 export const boostAvailable=c=>c.energy>0&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
@@ -214,14 +215,16 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const damageDrag=limp?Math.min(2.7,d.drag)*Math.min(1,v/24)+clamp((v-limpSpeed)*4,0,16):d.drag*Math.min(1,v/24)
   const slide=d.slide||0
   // The switch is latched. Only torque is interrupted by braking or a lockout.
-  const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!auto&&!c.braking&&!off&&!slide
+  const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!off&&!slide
+  // Taper at the edge of the corner assist instead of repeatedly cutting torque.
+  const brakeMargin=clamp(1-Math.max(auto,c.brake)/.045,0,1)
   const cap=reverse?reverseSpeed:c.limiter?pitSpeed:((c.drs?372:360)+(deploy?10:0))/3.6
   // Coast down from boost or DRS without an instantaneous speed cut.
   const maxSpeed=limp?Math.max(v,limpSpeed):reverse||c.limiter?cap:Math.max(v,cap)
   c.ersPower=0
   let assist=0
-  if(deploy&&v<cap){
-    assist=motorAssist(c,v,c.grip,c.gas*clamp((cap-v)/4,0,1),step)
+  if(deploy&&brakeMargin>0&&v<cap){
+    assist=motorAssist(c,v,c.grip,c.gas*brakeMargin*clamp((cap-v)/4,0,1),step)
   }
   c.accel=approach(c.accel,direction*(thrust*(1-slide)+assist-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
