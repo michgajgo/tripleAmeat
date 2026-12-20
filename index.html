@@ -92,7 +92,13 @@
     </div>
     <div id="pitLimit" hidden>피트 100 km/h</div>
     <div id="pitHint" role="status" hidden>오른쪽 노란 팀 박스 안에 정차하세요</div>
-    <button id="drs" hidden aria-label="DRS 전환" aria-pressed="false" aria-keyshortcuts="E">DRS <span class="keyboard" aria-hidden="true">E</span></button>
+    <div id="powerPair" role="group" aria-label="추월 조작">
+      <button id="drs" disabled aria-label="DRS 전환" aria-pressed="false" aria-keyshortcuts="E">DRS <span class="keyboard" aria-hidden="true">E</span></button>
+      <button id="boost" aria-label="배터리 부스트" aria-pressed="false" aria-keyshortcuts="B" title="배터리 부스트 (B)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 1 4 14h7l-1 9 10-13h-7z" fill="currentColor"/></svg>
+        <b>100%</b><span class="keyboard" aria-hidden="true">B</span>
+      </button>
+    </div>
     <div class="touch pads">
       <div id="stick" hidden><i></i></div><div class="steer"><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
       <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>

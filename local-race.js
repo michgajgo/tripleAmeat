@@ -3,6 +3,7 @@ import {line} from './trajectory.js'
 import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
+import {capacity,motorAssist} from './drive.js'
 
 const names='KAI SOL RIO LEO JIN NOA TEA REN VIC ARI YUN ZEN IAN TOM LUZ MAX SAM BEN LEE ROY ELI'.split(' ')
 const colors=['#ff3038','#2275ff','#ffaf07','#932fff','#24da63','#ff5baf','#00bbef','#dfef16','#e05d28','#8874ff','#26cfbd','#cc194b','#84baff','#fa7431','#8fea32','#c446e7','#f0ce8e','#055f46','#ec91a9','#3547cc','#b3cbdb']
@@ -20,7 +21,8 @@ export function localRace(car,{laps,level},report,impact){
     const r={slot,self,trackLength:length,id:self?'me':'cpu'+slot,name:self?'나':names[i],color:self?'#ffffff':colors[i],
       distance,s:wrap(timingLine+distance),x:slot%2?-grid.x:grid.x,v:0,yaw:0,st:0,br:false,tyre:1,damage:0,lift:0,out:0,
       startX:slot%2?-grid.x:grid.x,pace:[.835,.91,.979][level]-.003*slot+.033*Math.sin(slot*13.7),
-      reaction:.12+.035*(2-level)+.14*((slot*7)%13)/13,lateral:0,pass:0}
+      reaction:.12+.035*(2-level)+.14*((slot*7)%13)/13,lateral:0,pass:0,
+      energy:capacity,ersPower:0,coverUntil:0,nextCover:0,coverX:0}
     field.push(r);if(!self)bots.push(r)
   }
   const me=field[10]
@@ -42,6 +44,7 @@ export function localRace(car,{laps,level},report,impact){
     r.drs=!car.raining&&inZone(r.s)&&v>32&&speedCap>v
     let desired=Math.min(speedCap,(r.drs?102:97)*Math.sqrt(pace))
     let ahead=null,gap=120,lo=-bound,hi=bound,behind=120
+    let challenger=null,backGap=44,alongside=false
     const horizon=.95+.35*wet,clearance=2.07+Math.min(1,v/15)*(.41+.18*wet)
     // Reserve space for cars already alongside and for those closing from
     // behind. Estimate overlap at arrival, not just at the current station.
@@ -50,6 +53,10 @@ export function localRace(car,{laps,level},report,impact){
       const ds=separation(other.s,r.s),dx=other.x-r.x
       if(ds>135||ds< -75)continue
       if(ds<0&&Math.abs(dx)<2.28)behind=Math.min(behind,-ds)
+      if(Math.abs(ds)<8.5)alongside=true
+      if(ds<0&&-ds<backGap&&Math.abs(dx)<4.6&&other.v>v+.6){
+        challenger=other;backGap=-ds
+      }
       const closing=v-other.v,arrival=clamp((Math.abs(ds)-5.5)/Math.max(.01,Math.sign(ds)*closing),0,horizon)
       const drift=clamp(other.lateral,-5,5)*Math.min(.48,arrival)
       const extra=other.self?Math.min(.5,v*.032):0
@@ -60,17 +67,27 @@ export function localRace(car,{laps,level},report,impact){
         else hi=Math.min(hi,other.x+Math.min(0,drift)-width)
       }
     }
+    const approach=wrap(i+Math.round(22+v*.85))
+    const bend=steeringCurve[approach],inside=Math.sign(bend)
+    const brakingZone=car.limit[approach]*pace<v-3
     if(ahead){
       const closing=Math.max(0,v-ahead.v),margin=clearance+(ahead.self?.85:.43)
       const safe=7.3+v*(.115+.09*wet)+(ahead.self?2:0)
-      if(gap<safe+Math.max(12,closing*1.65)&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
+      if(gap<safe+Math.max(13,closing*1.85)&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
         // Hold the chosen corridor through the pass. Avoid a dive into a
         // narrowing turn or into a car approaching in the adjacent lane.
         let best=Infinity
         for(const side of [-1,1]){
-          const lane=clamp(ahead.x+side*margin,-bound,bound)
+          const futureX=ahead.x+clamp(ahead.lateral*clamp((gap-5)/Math.max(1,closing),0,.48),-1.25,1.25)
+          const lane=clamp(futureX+side*margin,-bound,bound)
           if(lane<lo||lane>hi||Math.abs(lane-ahead.x)<clearance+.055)continue
-          let cost=Math.abs(lane-target)+.45*Math.abs(lane-r.x)
+          if(side*(lane-futureX)<clearance)continue
+          // Weigh the exit and the time needed to move clear before braking.
+          const shift=Math.abs(lane-r.x),eta=(gap-5.5)/Math.max(.1,closing)
+          let cost=.63*Math.abs(lane-target)+.48*shift+.52*Math.abs(lane-line[approach])
+          if(eta<shift/5+.22)cost+=5
+          if(Math.abs(bend)>.002)cost+=side===inside?-.85:1.1
+          if(brakingZone&&gap>safe&&side!==inside)cost+=4
           for(const o of field){
             if(o===r||o===ahead||o.pit||o.retired)continue
             const ds=separation(o.s,r.s),future=ds+(o.v-v)*horizon
@@ -80,18 +97,40 @@ export function localRace(car,{laps,level},report,impact){
               cost+=12
             }
           }
-          if(cost<best){best=cost;r.lane=lane;r.pass=time+1.35}
+          if(cost<best){best=cost;r.lane=lane;r.pass=time+clamp(eta+.42,1.15,2.35)}
         }
       }
-      const room=gap-safe-.23*closing
+      const escaping=r.pass>time&&r.lane>=lo&&r.lane<=hi&&Math.abs(r.lane-ahead.x)>clearance&&
+        Math.abs(r.x-ahead.x)>1.5&&r.lateral*(r.x-ahead.x)>0
+      const room=gap-(escaping?Math.max(7,safe*.63):safe)-.23*closing
       const leader=Math.max(0,ahead.v)
       const follow=Math.min(leader+room*1.45,Math.sqrt(leader**2+2*(24-7*wet)*Math.max(0,room)))
       desired=Math.max(0,Math.min(desired,follow))
     }
-    if(time<r.pass)target=r.lane
+    // Commit to one early cover, never chase the attacker's second move.
+    // The overlap constraint below always outranks the planned lane.
+    if(launch===1&&challenger&&time>=r.nextCover&&time>=r.pass&&!r.slide&&!alongside&&
+       v>24&&gap>24&&backGap>10&&backGap<16+.3*v&&!brakingZone&&Math.abs(steeringCurve[i])<.0035){
+      const closing=challenger.v-v,arrival=(backGap-6)/closing
+      if(arrival>1.1+wet*.4&&arrival<4.5){
+        r.nextCover=time+6.5
+        const tendency=((r.slot*37+Math.floor(r.distance/180)*19+challenger.slot*11)%100)/100
+        const intent=challenger.x+clamp(challenger.lateral*.42,-1.35,1.35)
+        const cover=Math.abs(intent-r.x)>.65?intent:r.x+1.6*(Math.abs(bend)>.001?inside:Math.sign(-r.x)||1)
+        const lane=clamp(cover,r.x-2.45,r.x+2.45)
+        if(tendency<.28+level*.26-.19*wet&&lane>=lo&&lane<=hi){
+          r.coverX=lane;r.coverUntil=time+Math.min(3.1,arrival+.25)
+        }
+      }
+    }
+    const attacking=time<r.pass
+    if(attacking||alongside||brakingZone||r.slide||gap<13)r.coverUntil=0
+    const defending=time<r.coverUntil
+    if(attacking)target=r.lane
+    else if(defending)target=r.coverX
     // Leave a corridor for a late-braking player. Stay predictable if there
     // is no escape lane; never steer across the nose of an overtaking car.
-    if(!me.pit&&!me.service){
+    if(!me.pit&&!me.service&&!defending){
       const back=separation(r.s,me.s),closing=me.v-v
       if(back>3&&closing>2&&back<8+closing*1.45){
         const future=me.x+clamp(me.lateral*.45,-1.6,1.6)
@@ -108,7 +147,10 @@ export function localRace(car,{laps,level},report,impact){
     const accel=Math.min(12+.074*v,1080/Math.max(25,v))-.43-(r.drs?.00087:.00102)*v*v
     const emergency=ahead&&gap<9+Math.max(0,v-ahead.v)*.6
     if(r.slide)desired*=1-r.slide*.87
-    r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt,Math.max(.4,accel)*pace*dt))
+    r.ersPower=0
+    const spend=(attacking||defending)&&!brakingZone&&!r.slide&&v>14&&desired>v+1
+    const assist=spend?motorAssist(r,v,1-wet*.38,.64+.14*level,dt):0
+    r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt,(Math.max(.4,accel)*pace+assist)*dt))
     r.br=r.v<v-.05
     const lateral=clamp((target-r.x)*3.3,-5.6,5.6)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
     r.lateral+=clamp(lateral-r.lateral,-dt*17,dt*17)

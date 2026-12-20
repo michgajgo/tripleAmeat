@@ -4,6 +4,44 @@ import {newCar} from '../drive.js'
 import {localRace} from '../local-race.js'
 import {timingLine,wrap,length} from '../track.js'
 
+// Stage a straight-line duel away from the grid, with real race stepping.
+function duel(level,index,lead,speed,x,side=0){
+  const car=newCar();let contacts=0
+  const race=localRace(car,{laps:1,level},()=>{},()=>contacts++)
+  const bot=race.bots[index]
+  for(const r of race.bots)r.retired=r!==bot
+  const start=(r,s,x,v)=>Object.assign(r,{retired:false,s,x,v,reaction:0,distance:wrap(s-timingLine)})
+  start(bot,1300,0,58)
+  if(side)start(race.bots[1],1301,side*3.2,60)
+  Object.assign(car,{s:1300+lead,speed,x})
+  return {car,bot,run(ticks){
+    for(let i=0;i<ticks;i++){car.s+=speed*.01;race.advance(.01)}
+    assert.equal(contacts,0)
+  }}
+}
+
+test('Drivers vary their early defense by skill and keep a lane open once alongside',()=>{
+  const covers=[0,1,2].map(level=>{
+    let n=0
+    for(let i=0;i<21;i++){
+      const {bot,run}=duel(level,i,-27,67,2.2)
+      run(70);if(bot.x>1.4)n++
+    }
+    return n
+  })
+  assert.ok(covers[0]>0&&covers[0]<covers[1]&&covers[1]<covers[2]&&covers[2]<21)
+  const {bot,run}=duel(2,0,-3,67,2.5)
+  run(65);assert.ok(bot.x<.3)
+})
+
+test('An overtaking driver selects the free side and clears the slower player',()=>{
+  for(const side of [-1,1]){
+    const {bot,car,run}=duel(2,0,22,43,0,side)
+    run(220);assert.ok(bot.x*side< -2.2)
+    run(60);assert.ok(bot.s>car.s+6)
+  }
+})
+
 test('The field can pass a stationary driver and pro pace beats normal over a complete race',()=>{
   function run(level){
     const c=newCar();let rows,contacts=0

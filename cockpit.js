@@ -1,6 +1,7 @@
 import {twill} from './finishes.js'
 import {cockpitMap,wordmark,brass} from './apx-livery.js'
 import * as T from 'three'
+import {energyPercent} from './drive.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {clamp,ease} from './track.js'
@@ -123,7 +124,7 @@ function finishes(){
   const metal=material(0xa9b0ba,.24,.82,{envMapIntensity:1.08}),white=material(0xfdf5e9,.34,.16,{envMapIntensity:.6})
   const gold=material(brass,.31,.49,{envMapIntensity:.92})
   const visor=new T.MeshStandardMaterial({color:0xc5dfef,metalness:.96,roughness:.103,envMapIntensity:1.9})
-  const livery=new T.MeshPhysicalMaterial({map:cockpitMap(),roughness:.35,metalness:.18,clearcoat:.58,clearcoatRoughness:.22,envMapIntensity:.66})
+  const livery=new T.MeshPhysicalMaterial({map:cockpitMap(),roughness:.31,metalness:.18,clearcoat:.68,clearcoatRoughness:.18,envMapIntensity:.82})
   livery.side=T.DoubleSide
   // Matte black canopy underside. Pure black and unlit, so the top of the
   // viewport stays dark like the helmet/halo surround in the photo.
@@ -232,7 +233,8 @@ function instrument(wheel){
       for(let i=0;i<15;i++)row.setColorAt(i,color.setHex(i>=n?0x343942:i<5?0x2dff84:i<11?0xff3734:0x79cfff))
       row.instanceColor.needsUpdate=true;lit=n
     }
-    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}`
+    const charge=energyPercent(car),active=car.ersPower>0
+    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}/${charge}/${active}/${car.boost}`
     if(previous===key)return
     previous=key
     g.fillStyle='#04060a';g.fillRect(0,0,384,184)
@@ -240,7 +242,8 @@ function instrument(wheel){
     g.fillStyle=car.limiter?'#fac633':car.drs?'#27f990':'#0e1319';g.fillRect(129,0,124,35)
     g.textAlign='center';text('LAP  '+car.lap,63,27,29)
     if(car.limiter||car.eligible||car.drs)text(car.limiter?'PIT':'DRS',191,29,34,car.drs||car.limiter?'#030812':'#72fea0')
-    else wordmark(g,191,18,103,21,'#ebc081')
+    else text('ES '+charge+'%',191,27,29,!charge?'#ff685f':car.boost?'#ffc359':'#80ebff')
+    g.fillStyle=active?'#fff2bd':car.boost?'#ffc359':'#65dbef';g.fillRect(133,37,116*charge/100,6)
     text('TYRE',300,26,23,'#c6cbd5');text(car.tyre.code,352,29,33,car.tyre.color)
     text(speed,64,113,74);text('KM/H',64,150,28,'#b4c2d3')
     text(gear,190,145,132,gear==='R'?'#ff7258':n>=14?'#ffda42':'#fcfcff');text(rpm,317,110,53);text('RPM',317,149,28,'#b4c2d3')
@@ -252,7 +255,7 @@ function instrument(wheel){
   }
 }
 
-const buttons={drs:[-.095,.051],pit:[.095,.051],tyre:[.099,.024]}
+const buttons={drs:[-.095,.051],pit:[.095,.051],tyre:[.099,.024],es:[.097,-.004]}
 function controls(wheel,m){
   const {add,block,dome,tube,finish}=assembly(wheel)
   const {lining,carbon,rim,rubber,white,metal,gold}=m
@@ -288,7 +291,7 @@ function controls(wheel,m){
     for(const [x,y] of [[.076,.063],[.073,-.031],[.112,-.063]])screw(sign*x,y)
     const keys=[[.095,.051],[.119,.05],[.099,.024],[.097,-.004],[.094,-.032]]
     keys.forEach(([x,y],i)=>{
-      const action=i===0?(sign<0?'drs':'pit'):sign>0&&i===2?'tyre':null
+      const action=i===0?(sign<0?'drs':'pit'):sign>0&&i===2?'tyre':sign>0&&i===3?'es':null
       const paint=paints[(i+(sign>0?3:0))%paints.length]
       disc(rim,sign*x,y,.019,.0125,.005)
       disc(lining,sign*x,y,.022,.0113,.006)
@@ -324,7 +327,7 @@ function controls(wheel,m){
     label('DRS',-.095,.068,41);label('PIT',.095,.068,41)
     wordmark(g,0,-361,245,39)
     for(const sign of [-1,1]){
-      const keys=sign<0?['N','R','+','−']:['P','TY','+1','−1']
+      const keys=sign<0?['N','R','+','−']:['P','TY','ES','−1']
       ;[[.119,.05],[.099,.024],[.097,-.004],[.094,-.032]].forEach(([x,y],i)=>label(keys[i],sign*x,y,35))
     }
     for(const [x,caption] of [[-.052,'DIFF'],[0,'STRAT'],[.052,'ENG']])label(caption,x,-.025,28)
@@ -337,7 +340,7 @@ function controls(wheel,m){
     for(const key in caps){
       const {pad,shade}=caps[key],pressed=motion[key]
       pad.position.z=.029-.0041*pressed
-      const active=(key==='drs'&&car.drs)||(key==='pit'&&car.limiter)
+      const active=(key==='drs'&&car.drs)||(key==='pit'&&car.limiter)||(key==='es'&&car.boost)
       shade.emissiveIntensity=pressed*.95+(active?.83:.15)
     }
     paddles[0].rotation.y=.21*motion.down;paddles[1].rotation.y=-.21*motion.up
@@ -473,7 +476,7 @@ export function makeCockpit(){
   const updateDisplay=controls(wheel,m),moveArms=driver(wheel,cabin,m)
   wheel.name='steeringWheel'
   wheel.position.set(0,.686,-.442);wheel.rotation.order='XZY';wheel.rotation.x=-.23
-  const motion={right:'pit',drs:0,tyre:0,pit:0,up:0,down:0,leftReach:0,rightReach:0}
+  const motion={right:'pit',drs:0,tyre:0,pit:0,es:0,up:0,down:0,leftReach:0,rightReach:0}
   let left=1,right=1,shift=1,up=false,previous,limiter,lastGear
   function press(key){
     if(key==='drs')left=0
@@ -491,7 +494,7 @@ export function makeCockpit(){
     const active=left<1||right<1||shift<1
     left=Math.min(1,left+dt/.43);right=Math.min(1,right+dt/.43);shift=Math.min(1,shift+dt/.15)
     motion.leftReach=reach(left);motion.rightReach=reach(right)
-    motion.drs=push(left);motion.pit=motion.tyre=0;motion[motion.right]=push(right)
+    motion.drs=push(left);motion.pit=motion.tyre=motion.es=0;motion[motion.right]=push(right)
     motion.up=up?reach(shift):0;motion.down=up?0:reach(shift)
     wheel.position.y=.686+.019*clamp((aspect-1.42)/.67,0,1)
     wheel.rotation.z=-clamp(car.wheelAngle*4.4,-1.31,1.31)-(reduced?0:car.lockSmoke*.007*Math.sin(car.spin*2))

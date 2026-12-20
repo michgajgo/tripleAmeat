@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,updateSurface,rivalImpact} from '../drive.js'
+import {advance,changeTyres,fitTyres,newCar,step,toggleDRS,toggleBoost,updateSurface,rivalImpact} from '../drive.js'
 import {applyDamage,updateCondition,limping,limpSpeed} from '../damage.js'
 import {teamBox} from '../track.js'
 import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
@@ -34,6 +34,43 @@ function session(options={precision:true}){
   }
   return {car,laps,drive}
 }
+
+test('Boost stays selected through braking, coasting and reverse without recharging',()=>{
+  const normal=session(),hybrid=session(),c=hybrid.car
+  toggleBoost(c);hybrid.drive(coast,.5)
+  assert.equal(c.energy,80e6)
+  hybrid.drive(gas,2);normal.drive(gas,2)
+  assert.ok(c.speed>normal.car.speed+5);assert.ok(c.energy<80e6)
+  const stored=c.energy
+  hybrid.drive(coast,.4);hybrid.drive(brake,.18)
+  assert.deepEqual([c.energy,c.boost,c.ersPower],[stored,true,0])
+  hybrid.drive(gas,.7);assert.ok(c.energy<stored&&c.ersPower>0)
+  hybrid.drive(brake,2,c=>c.speed===0)
+  const stopped=c.energy
+  hybrid.drive(brake,1);assert.equal(c.energy,stopped);assert.equal(c.gear,-1)
+  assert.equal(c.boost,true);toggleBoost(c);toggleBoost(c);assert.equal(c.boost,false)
+})
+
+test('Only completed pit service replaces an empty pack and preserves the switch',()=>{
+  const {car:c,drive}=session()
+  c.energy=50;toggleBoost(c);drive(gas,.5);drive(brake,.15)
+  changeTyres(c,tyres[2]);fitTyres(c,c.tyre,2)
+  assert.deepEqual([c.energy,c.ersPower,c.boost],[0,0,true])
+  Object.assign(c,{s:c.box,x:17,pit:true,release:false})
+  drive(gas,.1);assert.ok(c.service);assert.equal(c.energy,0)
+  fitTyres(c,c.tyre,2);drive(gas,.25)
+  assert.deepEqual([c.energy,c.ersPower,c.boost],[80e6,0,true])
+  Object.assign(c,{s:1300,x:0,speed:60,pit:false,limiter:false})
+  drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<80e6)
+})
+
+test('Boost wins a rolling sprint and stops spending after manual switch-off',()=>{
+  const a=session(),b=session()
+  for(const {car} of [a,b])Object.assign(car,{s:1300,x:0,speed:60,release:false,gas:1,gear:5})
+  toggleBoost(a.car);a.drive(gas,1.5);b.drive(gas,1.5)
+  assert.ok(a.car.s>b.car.s+3&&a.car.speed>b.car.speed+4)
+  toggleBoost(a.car);const left=a.car.energy;a.drive(gas,.5);assert.equal(a.car.energy,left)
+})
 
 test('Water affects all five fresh tyres equally and the chassis settles after braking',()=>{
   const response=(tyre,wet)=>{

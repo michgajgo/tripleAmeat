@@ -27,7 +27,7 @@ export function makeTelemetry(root){
     if(repair){
       alert.hidden=true
       const t=repair.progress
-      const task=serviceStage(t)
+      const task=t>=.41&&t<.69?'타이어·배터리 교체':serviceStage(t)
       if(stage.textContent!==task)stage.textContent=task
       clock.textContent=`${Math.max(0,repair.duration-repair.elapsed).toFixed(2)}초`
       service.style.setProperty('--done',`${t*100}%`)

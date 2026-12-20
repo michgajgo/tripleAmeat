@@ -191,7 +191,7 @@ export function makeAtmosphere(scene){
   const glass=makeVisor()
   const tint=new T.Vector3()
   let elapsed=0
-  function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car){
+  function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car,wake=0){
     elapsed+=dt
     const u=skyMat.uniforms
     u.uDetail.value=detail
@@ -211,7 +211,7 @@ export function makeAtmosphere(scene){
       r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
-    glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced)
+    glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake)
   }
   return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}
 }

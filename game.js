@@ -16,7 +16,7 @@ import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSparks,makeSmoke} from './effects.js'
 import {makeSpray} from './spray.js'
-import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
+import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface,toggleBoost,boostAvailable,energyPercent} from './drive.js'
 import {packCondition,repairDuration,setDurability} from './damage.js'
 import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
@@ -28,6 +28,7 @@ import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
 import {createConditions} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
+import {wakeWater} from './visor.js'
 import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
 
@@ -101,6 +102,26 @@ export async function createGame(view,options,events){
     toggleDRS(c);dirty=true
   }
   drs.onclick=pressDRS
+  const powerPair=view.root.querySelector('#powerPair'),boost=powerPair.querySelector('#boost'),charge=boost.querySelector('b')
+  function pressBoost(){
+    if(!running||(!c.boost&&!boostAvailable(c)))return
+    if(options.camera==='cockpit')cockpit?.press('es')
+    toggleBoost(c);dirty=true
+  }
+  boost.onclick=pressBoost
+  let lastEnergy=''
+  function energyHud(){
+    const percent=energyPercent(c),available=boostAvailable(c),active=c.ersPower>0&&available
+    const key=`${percent}/${available}/${c.boost}/${active}/${c.pit}`
+    if(lastEnergy===key)return
+    lastEnergy=key;powerPair.hidden=c.pit
+    boost.disabled=!available&&!c.boost;boost.setAttribute('aria-pressed',String(c.boost))
+    const status=!percent?'피트박스에서 교체':active?'출력 중':c.boost?'대기 중':'꺼짐'
+    boost.title=`배터리 부스트 (B) · ${status}`
+    boost.setAttribute('aria-label',`배터리 부스트 ${percent}% ${status}`)
+    boost.classList.toggle('delivering',active);boost.style.setProperty('--charge',percent+'%')
+    charge.textContent=percent+'%'
+  }
   clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.randomizeWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
@@ -151,6 +172,7 @@ export async function createGame(view,options,events){
     if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
     if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
     if(gamepad.buttons[5]?.pressed&&!buttons[5])pressDRS()
+    if(gamepad.buttons[4]?.pressed&&!buttons[4])pressBoost()
     for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
   const stick=document.querySelector('#stick')
@@ -217,6 +239,7 @@ export async function createGame(view,options,events){
   }
   window.addEventListener('keydown',e=>{
     if(e.code==='KeyE'&&!e.repeat)pressDRS()
+    if(e.code==='KeyB'&&!e.repeat&&!e.ctrlKey&&!e.metaKey)pressBoost()
     if(!running||!action[e.code])return
     if(e.code==='Space'&&e.target.closest('button'))return
     e.preventDefault()
@@ -366,7 +389,7 @@ export async function createGame(view,options,events){
   }
   function updateGhosts(now,delta,economical){
     const projectionScale=1440*Math.tan(camera.fov*Math.PI/360)/Math.max(1,renderer.domElement.height)*(economical?1.38:1)
-    let nearest=70,across=0,along=70,speed=0
+    let nearest=70,across=0,along=70,speed=0,wake=0
     for(const g of ghosts.values()){
       g.mapActive=g.bot?!g.bot.retired:running&&g.motion.sample(now,delta,solid)
       if(!g.mapActive){
@@ -417,10 +440,12 @@ export async function createGame(view,options,events){
       g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,env.lamp,damage,lift,out)
       if(gap<64&&env.wet>.012){
         const wet=env.wet*(1-tunnelDepth(s)*.96)
+        if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*.76,economical,true)
       }
     }
     rival(across,along,speed,speed-c.speed)
+    return wake
   }
   function tunnelDepth(s){return monaco?clamp(Math.min(s-1472,1908-s)/16,0,1):0}
   function draw(delta=0){
@@ -469,8 +494,8 @@ export async function createGame(view,options,events){
     sun.target.position.copy(p).addScaledVector(front,9)
     sun.position.copy(sun.target.position).add(lightVector)
     const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
-    const rainSoftness=1-.44*clamp(env.rain/.55,0,1)
-    const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?34:48)
+    const rainSoftness=1-.25*clamp(env.rain/.55,0,1)
+    const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?42:60)
     if(!lampGain)for(const lamp of lampLights)lamp.intensity=0
     else for(let k=0;k<2;k++){
       const station=lampBase+k*lampSpacing>=length?0:lampBase+k*lampSpacing
@@ -538,7 +563,6 @@ export async function createGame(view,options,events){
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
     const glassWasActive=atmosphere.glass.active
-    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,tunnel,reduced,c)
     chunks.setConditions(env,delta)
     const wet=env.wet*(1-tunnel*.96)
     spray.update(delta,env,front,c.speed)
@@ -587,7 +611,9 @@ export async function createGame(view,options,events){
     const smokeWasActive=smoke.active
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
-    updateGhosts(now,Math.min(delta,.05),economical)
+    const wake=updateGhosts(now,Math.min(delta,.05),economical)
+    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,tunnel,reduced,c,wake)
+    if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
@@ -626,8 +652,9 @@ export async function createGame(view,options,events){
     }
     telemetry.update(c,repair,now)
     pitHint.hidden=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+4)
-    if(!pitHint.hidden)pitHint.textContent=s<c.box-3.6?`내 피트 박스까지 ${Math.ceil(c.box-s)} m · 오른쪽 노란 구역`:'내 노란 구역에 들어가면 바로 정비해요'
-    pitLimit.hidden=!c.limiter;drs.hidden=drs.disabled=!c.eligible
+    if(!pitHint.hidden)pitHint.textContent=s<c.box-3.6?`내 피트 박스까지 ${Math.ceil(c.box-s)} m · 오른쪽 노란 구역`:'노란 구역에서 수리하고 배터리를 교체해요'
+    pitLimit.hidden=!c.limiter;drs.disabled=!c.eligible
+    energyHud()
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
     if(options.mini)updateMap(s,x)
     envClock+=delta

@@ -325,7 +325,7 @@ void main(){
     vec3 off=vec3(.075,.09,.115)*(.72+.28*(1.-r));
     vec3 lit=mix(vec3(.94,.73,.45),vec3(1.,.975,.9),core);
     lit=mix(lit,vec3(.045,.055,.07),bezel*.92);
-    col=mix(off,lit*mix(1.04,.76,smoothstep(.04,.55,uRain)),smoothstep(.015,.32,uLamp));
+    col=mix(off,lit*mix(1.28,1.14,smoothstep(.04,.55,uRain)),smoothstep(.015,.32,uLamp));
   }
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if(id!=4&&id!=5&&id!=11&&dist<58.){
@@ -349,7 +349,7 @@ void main(){
       pool+=exp(-ds*ds-lat*lat);
     }
     float exposure=mix(1.,.26,smoothstep(.26,.78,lightLevel));
-    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.25,.61,rainy);
+    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.46,.91,rainy);
     col+=(col*.71+tone*vec3(.36,.31,.24))*lampFootprint;
     // Keep the road legible on a rainy night with diffuse light, not glare.
     if(id==1)col+=vec3(.045,.047,.052)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
@@ -364,12 +364,15 @@ void main(){
       float nearby=1.-smoothstep(18.,56.,dist);
       float puddle=standingWater(puddleField(p),wet)*exposed*nearby;
       float grazing=pow(max(0.,1.-abs(dir.y)),3.);
-      col+=fogColor*.006*amount*nearby*grazing;
+      // Broken reflections stretch along the wet racing surface at grazing angles.
+      float sheen=amount*nearby*exposed*grazing;
+      float grain=noise2(p*vec2(8.,.68));
+      col+=(fogColor*.035+vec3(1.,.88,.67)*lampFootprint*(.06+.21*grain*grain))*sheen;
       if(puddle>.001){
         float wave=noise2(p*vec2(4.,10.)+vec2(0.,uTime*.62))-.5;
-        float fresnel=.08+.18*grazing+wave*.09*falling;
+        float fresnel=.1+.24*grazing+wave*.11*falling;
         vec3 sky=mix(fogColor,skyTint*lightLevel,abs(dir.y)*.35);
-        vec3 light=vec3(1.,.92,.78)*lampFootprint*(.13+.17*grazing);
+        vec3 light=vec3(1.,.92,.78)*lampFootprint*(.16+.22*grazing);
         col=mix(col,mix(col*.92,sky,fresnel)+light,puddle);
       }
       if(falling>.02&&dist<30.){
@@ -965,11 +968,12 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
   const beams=(()=>{
-    const pos=[],uv=[],index=[]
+    const pos=[],uv=[],index=[],lenses=[]
     const segs=12,rings=4
     const axis=new T.Vector3(),sideV=new T.Vector3(),upV=new T.Vector3(),center=new T.Vector3(),top=new T.Vector3(),bottom=new T.Vector3(),ref=new T.Vector3(0,0,1)
     const addCone=(ts,side)=>{
       top.copy(at(ts,side*(lampX-.1),lampHeight-.42))
+      lenses.push(top.x,top.y+.36,top.z)
       bottom.copy(at(ts,side*(lampX-5.2),.04))
       axis.copy(bottom).sub(top)
       const L=axis.length();axis.divideScalar(L)
@@ -1010,10 +1014,34 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
            float facing=max(0.,dot(normalize(vN),normalize(vV)));
            float shape=facing*facing*smoothstep(.04,.21,vUv.y)*(1.-smoothstep(.58,1.,vUv.y));
            float fade=smoothstep(3.,12.,vD)*(1.-smoothstep(65.,156.,vD));
-           float a=shape*fade*mix(.16,.055,smoothstep(.04,.55,uRain))*uLamp;
+           float a=shape*fade*mix(.19,.09,smoothstep(.04,.55,uRain))*uLamp;
            gl_FragColor=vec4(vec3(.96,.88,.73),a);
         }`})
     const mesh=new T.Mesh(geo,material);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false;scene.add(mesh)
+    // One depth-tested billboard batch instead of blurring the whole frame.
+    const halos=new T.InstancedBufferGeometry(),quad=new T.PlaneGeometry(2,2)
+    halos.setIndex(quad.index);halos.setAttribute('position',quad.attributes.position)
+    halos.setAttribute('centerPos',new T.InstancedBufferAttribute(new Float32Array(lenses),3))
+    halos.instanceCount=lenses.length/3
+    const bloom=new T.Mesh(halos,new T.ShaderMaterial({uniforms:material.uniforms,
+      transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false,
+      vertexShader:`attribute vec3 centerPos; varying vec2 local; varying float gain;
+        void main(){
+          vec4 center=modelViewMatrix*vec4(centerPos,1.);
+          float d=-center.z;
+          gain=smoothstep(3.,14.,d)*(1.-smoothstep(64.,205.,d));
+          local=position.xy;
+          center.xy+=local*vec2(5.3,4.3);center.z+=.32;
+          gl_Position=projectionMatrix*center;
+        }`,
+      fragmentShader:`uniform float uLamp,uRain; varying vec2 local; varying float gain;
+        void main(){
+          float r=dot(local,local);
+          float glow=.36*exp(-r*22.)+(.12+.13*uRain)*exp(-r*4.8);
+          float streak=.17*exp(-abs(local.y)*38.-local.x*local.x*3.7);
+          gl_FragColor=vec4(1.,.88,.7,(glow+streak)*gain*uLamp);
+        }`}))
+    bloom.frustumCulled=false;bloom.renderOrder=3;mesh.add(bloom)
     return mesh
   })()
   // A single level water surface cannot fold over a neighbouring street.
