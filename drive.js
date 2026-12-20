@@ -7,6 +7,20 @@ import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 
 export const step=.002
+export const capacity=80_000_000 // joules per replacement pack
+const mass=800,delivery=340_000
+export const energyPercent=c=>c.energy>0?Math.max(1,Math.round(100*c.energy/capacity)):0
+export const boostAvailable=c=>c.energy>0&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
+export function toggleBoost(c){if(c.boost||boostAvailable(c))c.boost=!c.boost}
+
+// Shared by the player's 2 ms powertrain and the 10 ms local race field.
+export function motorAssist(c,v,grip,fraction,dt){
+  const shaftSpeed=Math.max(4,v)
+  c.ersPower=Math.min(c.energy/dt,fraction*Math.min(delivery,4.3*grip*mass*shaftSpeed))
+  c.energy=Math.max(0,c.energy-c.ersPower*dt)
+  if(c.energy<.001)c.energy=0
+  return .92*c.ersPower/(mass*shaftSpeed)
+}
 const pitSpeed=100/3.6,reverseSpeed=11.2
 const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
@@ -30,7 +44,7 @@ export function newCar(durability=true){
   const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
     durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
-    pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
+    pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
     springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   return c
 }
@@ -49,6 +63,7 @@ export function changeTyres(c,tyre){
 }
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
+  c.energy=capacity;c.ersPower=0
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
@@ -198,9 +213,17 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   const damageDrag=limp?Math.min(2.7,d.drag)*Math.min(1,v/24)+clamp((v-limpSpeed)*4,0,16):d.drag*Math.min(1,v/24)
   const slide=d.slide||0
-  c.accel=approach(c.accel,direction*(thrust*(1-slide)-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
-  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:(c.drs?372:360)/3.6
-  const maxSpeed=limp?Math.min(cap,Math.max(v,limpSpeed)):cap
+  // The switch is latched. Only torque is interrupted by braking or a lockout.
+  const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!auto&&!c.braking&&!off&&!slide
+  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:((c.drs?372:360)+(deploy?10:0))/3.6
+  // Coast down from boost or DRS without an instantaneous speed cut.
+  const maxSpeed=limp?Math.max(v,limpSpeed):reverse||c.limiter?cap:Math.max(v,cap)
+  c.ersPower=0
+  let assist=0
+  if(deploy&&v<cap){
+    assist=motorAssist(c,v,c.grip,c.gas*clamp((cap-v)/4,0,1),step)
+  }
+  c.accel=approach(c.accel,direction*(thrust*(1-slide)+assist-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
@@ -221,7 +244,7 @@ function pitLane(c){
   c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
   if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
-  if(c.pit){c.drs=false;c.eligible=false}
+  if(c.pit){c.drs=false;c.eligible=false;c.ersPower=0}
   if(!c.pit||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
   if(!c.boxServed){
     Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})

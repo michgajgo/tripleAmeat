@@ -37,7 +37,9 @@ const fragment=`
     vec2 bend=(q*(.82+1.46*r2)+vec2(0.,.19))*lens.z/viewport;
     vec3 col=texture2D(image,uv-bend).rgb;
     vec3 soft=texture2D(image,uv-bend*.6).rgb;
-    col=mix(col,soft,.22);
+    // Reflected highlights follow the curvature of the moving bead.
+    vec3 reflected=texture2D(image,uv+bend*1.34).rgb;
+    col=mix(col,soft,.17);
     float rim=smoothstep(.34,.75,r2);
     float crown=clamp(.58+q.y*.78,0.,1.);
     col*=1.-rim*(.28+.54*crown);
@@ -47,12 +49,20 @@ const fragment=`
     float glint=exp(-dot(a,a)*30.);
     float crescent=exp(-abs(r2-.51)*16.)*smoothstep(.28,.67,q.y-q.x*.43);
     col+=vec3(.87,.94,1.)*(glint*.92+crescent*.7)*(.52+.48*light);
+    col+=max(reflected-.48,vec3(0.))*(.15+.55*rim)*(1.-.55*light);
     float edge=max(.34,.84-2./max(1.,lens.z));
     gl_FragColor=vec4(col,lens.x*(1.-smoothstep(edge,.96,r2)));
   }`
 
-const maxBeads=212,maxTrail=112,limit=maxBeads+maxTrail
+const maxRain=204,maxBeads=maxRain+76,maxTrail=128,limit=maxBeads+maxTrail
 const clamp=(x,lo=0,hi=1)=>Math.min(hi,Math.max(lo,x))
+
+// Gap is signed along the racing surface, not a straight line through a bend.
+export function wakeWater(gap,offset,speed,wet){
+  if(gap<=2||gap>=48||speed<3||wet<.012)return 0
+  const width=1.75+gap*.074
+  return clamp((speed-3)/48)*Math.sqrt(wet)*clamp((48-gap)/37)*clamp(1-(offset/width)**2)
+}
 
 export function makeVisor(){
   const layer=new T.Scene(),camera=new T.Camera(),quad=new T.PlaneGeometry(2,2)
@@ -66,15 +76,17 @@ export function makeVisor(){
     depthTest:false,depthWrite:false,toneMapped:false,fog:false})
   const screen=new T.Mesh(geo,material);screen.frustumCulled=false;layer.add(screen)
   const drops=Array.from({length:limit},()=>({r:0}))
-  let seed=8271,clock=0,cursor=0,active=false,aspect=1,film=0
+  let seed=8271,clock=0,cursor=0,active=false,aspect=1,film=0,mist=0
   const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
-  function land(d,initial){
-    const large=random()<.26
+  function land(d,initial,spray){
+    const large=random()<(spray?.12:.26)
     d.x=random();d.y=random()
+    if(spray)d.y=.16+d.y*.54
     const center=Math.abs(d.x-.5)<.17&&Math.abs(d.y-.49)<.105
     d.r=(large?.0055+random()*.009:.0015+random()*.0034)*(center?.6:1)
     d.phase=random()*6.283;d.stick=.003+random()*.008
     d.age=initial?.3+random():0;d.life=1.85+random()*4.4
+    if(spray){d.life*=.32;d.stick*=.62}
     d.vx=d.vy=d.trail=0;d.strength=.63+random()*.35
   }
   function leaveTrail(d){
@@ -84,35 +96,38 @@ export function makeVisor(){
   }
   function clear(){
     if(active)for(const d of drops)d.r=0
-    active=false;film=0;geo.instanceCount=0
+    active=false;film=mist=0;geo.instanceCount=0
   }
-  function update(env,dt,inside,cover,speed,lateral,reduced){
+  function update(env,dt,inside,cover,speed,lateral,reduced,wake=0){
     if(!inside){clear();return}
-    const rain=env.rain*(1-cover),air=reduced?0:clamp(Math.abs(speed)/88)
-    if(!active&&rain<.015)return
+    const rain=env.rain*(1-cover),air=reduced?0:clamp(Math.abs(speed)/97)
     const step=clamp(dt,0,.09)
+    mist+=(clamp(wake)*(1-cover)-mist)*(1-Math.exp(-step*(wake>mist?13:5)))
+    const water=clamp(rain+mist)
+    if(!active&&water<.015)return
     clock+=step
-    film=rain>film?rain:Math.max(rain,film-step*(.54+air*.81))
+    film=Math.max(water,film-step*(.54+air*.81))
     if(film<.008){clear();return}
-    const count=Math.round((146+52*air)*Math.sqrt(rain)),dx=Math.min(1,1/aspect),dy=Math.min(1,aspect)
+    const count=Math.round((142+62*air)*rain),total=count+Math.round(76*mist)
+    const dx=Math.min(1,1/aspect),dy=Math.min(1,aspect)
     u.light.value=clamp(.17+.82*env.day)
     let n=0
     for(let i=0;i<limit;i++){
       const d=drops[i],main=i<maxBeads
-      if(main&&i<count&&!d.r)land(d,!active||reduced)
+      if(i<total&&!d.r)land(d,!active||reduced,i>=count)
       if(!d.r)continue
-      if(!reduced||i>=count)d.age+=step*(i<count?1:4)
+      if(!reduced||i>=total)d.age+=step*(main&&i>=total?4:1)
       if(d.age>d.life||d.x<-.02||d.x>1.02||d.y<-.02||d.y>1.02){d.r=0;continue}
       if(main&&!reduced){
         // Surface tension pins small drops. Merged drops overcome it and
         // gravity draws them down until the slipstream drives them up/out.
-        const slip=clamp((d.r*(1+air*1.6)-d.stick)*129)
-        const pressure=air*air,relax=1-Math.exp(-step*7)
-        const stream=pressure*(.42+d.r*25)
-        d.vx+=((stream*((d.x-.5)*2.2-lateral*.32)+Math.sin(clock*4+d.phase)*.023+env.wind*.014)*slip-d.vx)*relax
-        d.vy+=((stream*(.33+d.y*.63)-.037-d.r*6.7)*slip-d.vy)*relax
+        const slip=clamp((d.r*(1+air*2.5)-d.stick+air*air*.004)*155)
+        const pressure=air*(.42+.58*air),relax=1-Math.exp(-step*10)
+        const stream=pressure*(.78+d.r*39)
+        d.vx+=((stream*((d.x-.5)*1.12-lateral*.25)+Math.sin(clock*4+d.phase)*.023+env.wind*.014)*slip-d.vx)*relax
+        d.vy+=((stream*(.75+d.y*.62)-.037-d.r*6.7)*slip-d.vy)*relax
         if(slip>.1){
-          for(let j=0;j<count;j++){
+          for(let j=0;j<total;j++){
             const b=drops[j]
             if(!b.r||b.r>=d.r)continue
             const x=(d.x-b.x)/dx,y=(d.y-b.y)/dy
@@ -123,13 +138,13 @@ export function makeVisor(){
       const v=Math.hypot(d.vx,d.vy)
       if(main&&v>.075){
         d.trail+=v*step
-        if(d.trail>d.r*1.54){leaveTrail(d);d.r*=.984;d.trail=0}
+        if(d.trail>d.r*2.2){leaveTrail(d);d.r*=.984;d.trail=0}
       }
       d.x+=d.vx*step*dx;d.y+=d.vy*step*dy
       const opacity=clamp(d.age*19)*clamp((d.life-d.age)*2.8)*d.strength*clamp(film*3.7)
       const radius=d.r*(1+.18*Math.exp(-d.age*22))
       beads.setXYZW(n,d.x,d.y,radius,opacity)
-      flows.setXYZW(n,v>.01?d.vx/v:0,v>.01?d.vy/v:1,1+Math.min(1.85,v*3.6),d.phase)
+      flows.setXYZW(n,v>.01?d.vx/v:0,v>.01?d.vy/v:1,1+Math.min(1.85,v*1.86),d.phase)
       n++
     }
     geo.instanceCount=n;beads.needsUpdate=flows.needsUpdate=true;active=true

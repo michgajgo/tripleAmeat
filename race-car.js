@@ -573,9 +573,9 @@ export function makeCar(){
     car.rotation.set(c.pitch,0,c.bodyRoll)
     const wet=env?.wet||0
     for(const panel of coated){
-      panel.roughness=.32-.127*wet
-      panel.clearcoatRoughness=.275-.18*wet
-      panel.envMapIntensity=.88+wet*.29
+      panel.roughness=.3-.14*wet
+      panel.clearcoatRoughness=.23-.15*wet
+      panel.envMapIntensity=1.02+wet*.38
     }
     hotRim.emissiveIntensity=c.gas*Math.min(1,c.rpm/12500)
     wheelGroup.animate(c,inside)
