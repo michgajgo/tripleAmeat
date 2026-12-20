@@ -26,10 +26,12 @@ export default {
     name: 'pages-share-links',
     transformIndexHtml(html) {
       return process.env.GITHUB_ACTIONS === 'true'
-        ? html.replaceAll('https://tripleameat-app.baze.cloud/', 'https://michgajgo.github.io/tripleAmeat/')
+        ? html.replaceAll('https://tripleameat.baze.cloud/', 'https://michgajgo.github.io/tripleAmeat/')
         : html
     }
   }],
-  server: { allowedHosts: true },
+  // Preview modules keep their filenames between edits. Avoid mixing old
+  // exports with the new race code when a phone reopens a suspended tab.
+  server: { allowedHosts: true, headers: { 'Cache-Control': 'no-store' } },
   optimizeDeps: { include: ['three', 'three/addons/utils/BufferGeometryUtils.js','three/addons/loaders/HDRLoader.js'] }
 }

@@ -6,6 +6,17 @@ export function newCondition(){
     dents:[0,0],broken:0,flat:0,fragments:[],pull:0,gripLoss:0,drag:0,shake:0,spinRate:0}
 }
 
+// Switching off suspends wear and its consequences until re-enabled or
+// serviced. Momentum belongs to the running car, not the stored parts.
+export function setDurability(c,enabled){
+  if(c.durability===enabled)return
+  const current=c.condition,next=enabled&&c.savedParts?c.savedParts:newCondition()
+  current.fragments.length=0;current.shake=0
+  for(const key of ['spinRate','omega','rotation','slide','drift'])next[key]=current[key]??0
+  c.durability=enabled;c.savedParts=enabled?null:current;c.condition=next
+  if(limping(next)||next.rear<.48){c.drs=false;c.eligible=false}
+}
+
 export function applyDamage(c,normal,side,along,glancing=false){
   if(c.durability===false||c.service||!Number.isFinite(normal)||normal<2)return
   const d=c.condition,energy=Math.min(2.4,((normal-2)/16)**1.38)

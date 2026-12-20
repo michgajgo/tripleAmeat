@@ -30,9 +30,9 @@ if(typeof document!=='undefined'){
     const rapid=last&&now-last.time<380&&Math.hypot(t.clientX-last.x,t.clientY-last.y)<52
     last={time:now,x:t.clientX,y:t.clientY}
     if(surface(e.target))cancel(e)
-    else if(tap&&(rapid||tap.multi)&&e.cancelable&&!e.target.closest('select')){
-      // Cancelling touchend suppresses the synthetic click too. Deliver a real
-      // second button press exactly once, without suppressing drags in lists.
+    else if(tap&&(rapid||tap.multi||e.target.closest('#panel[data-kind=car] button'))&&e.cancelable&&!e.target.closest('select')){
+      // Some browsers also swallow the first tap after a fast canvas drag.
+      // Cancel the synthetic click and send a single press for an actual tap.
       cancel(e)
       const button=e.target.closest('button')
       if(button?.contains(document.elementFromPoint(t.clientX,t.clientY)))button.click()

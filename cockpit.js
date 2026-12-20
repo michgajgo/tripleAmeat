@@ -1,8 +1,9 @@
 import {twill} from './finishes.js'
+import {cockpitMap,wordmark,brass} from './apx-livery.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {clamp} from './track.js'
+import {clamp,ease} from './track.js'
 
 const V=(...p)=>new T.Vector3(...p)
 const material=(color,roughness=.55,metalness=.14,extra={})=>new T.MeshStandardMaterial({color,roughness,metalness,...extra})
@@ -38,7 +39,7 @@ function assembly(parent){
     if(!pieces.has(mat))pieces.set(mat,[])
     geo.translate(x,y,z)
     const part=geo.index?geo.toNonIndexed():geo
-    if(!mat.map&&!mat.bumpMap)part.deleteAttribute('uv')
+    if(!mat.map&&!mat.bumpMap&&!mat.normalMap)part.deleteAttribute('uv')
     pieces.get(mat).push(part)
   }
   function block(mat,p,w,h,d,r=0,tilt=0){
@@ -120,49 +121,14 @@ function finishes(){
   const rubber=material(0x1c1e25,.65,.09,{envMapIntensity:.34})
   const rim=material(0x2c313a,.3,.78,{envMapIntensity:.95})
   const metal=material(0xa9b0ba,.24,.82,{envMapIntensity:1.08}),white=material(0xfdf5e9,.34,.16,{envMapIntensity:.6})
-  const red=new T.MeshPhysicalMaterial({color:0xd90a1c,metalness:.42,roughness:.23,clearcoat:.62,clearcoatRoughness:.15,envMapIntensity:.62})
-  const gold=material(0xffb21b,.28,.6,{envMapIntensity:.92})
+  const gold=material(brass,.31,.49,{envMapIntensity:.92})
   const visor=new T.MeshStandardMaterial({color:0xc5dfef,metalness:.96,roughness:.103,envMapIntensity:1.9})
-  // Same white / teal / carbon livery as the exterior body.
-  const liveryMap=surface(512,512,g=>{
-    g.fillStyle='#e7edf4';g.fillRect(0,0,512,512)
-    for(let i=0;i<2400;i++){
-      g.fillStyle=Math.random()<.5?'rgba(255,255,255,.075)':'rgba(10,20,32,.04)'
-      g.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2)
-    }
-    // Cyan pinstripe and a recessed gasket on the driver-facing lip.
-    g.fillStyle='#0c1e2b';g.fillRect(0,0,512,42)
-    g.fillStyle='#008c98';g.fillRect(0,16,512,23)
-    g.fillStyle='#0cd8d9';g.fillRect(0,32,512,6)
-    for(const side of [-1,1]){
-      g.save();g.translate(256,0);g.scale(side,1)
-      g.fillStyle='#008895';g.beginPath();g.moveTo(54,38);g.bezierCurveTo(92,62,188,64,256,125);g.lineTo(256,38);g.fill()
-      g.fillStyle='#253546';g.fillRect(79,57,1,246)
-      for(const y of [74,255]){
-        g.fillStyle='#37414c';g.beginPath();g.ellipse(86,y,2,6,0,0,2*Math.PI);g.fill()
-        g.fillStyle='#c7d3d9';g.fillRect(85,y-3,2,3)
-      }
-      g.restore()
-    }
-    g.fillStyle='#009bad';g.fillRect(0,337,512,175)
-    g.fillStyle='#00c7ce';g.fillRect(0,330,512,10)
-    g.fillStyle='#15202b';g.fillRect(0,320,512,6)
-    g.font='italic 900 82px Arial';g.textAlign='center'
-    for(const x of [118,394])g.fillText('TRIPLE A',x,187,100)
-    g.fillStyle='#b4c3d5'
-    for(let i=-1;i<=1;i++){
-      g.beginPath();g.moveTo(256+i*26-12,42);g.lineTo(256+i*26,286);g.lineTo(256+i*26+12,42);g.fill()
-    }
-  })
-  liveryMap.wrapS=liveryMap.wrapT=T.ClampToEdgeWrapping;liveryMap.anisotropy=8
-  const livery=new T.MeshPhysicalMaterial({color:0xffffff,map:liveryMap,roughness:.25,metalness:.025,clearcoat:.81,clearcoatRoughness:.13,envMapIntensity:.72})
-  const pearl=new T.MeshPhysicalMaterial({color:0xe6ecf4,roughness:.25,metalness:.025,clearcoat:.72,clearcoatRoughness:.14,envMapIntensity:.72})
-  const teal=new T.MeshPhysicalMaterial({color:0x008e9c,roughness:.3,metalness:.025,clearcoat:.65,clearcoatRoughness:.16,envMapIntensity:.7})
+  const livery=new T.MeshPhysicalMaterial({map:cockpitMap(),roughness:.35,metalness:.18,clearcoat:.58,clearcoatRoughness:.22,envMapIntensity:.66})
   livery.side=T.DoubleSide
   // Matte black canopy underside. Pure black and unlit, so the top of the
   // viewport stays dark like the helmet/halo surround in the photo.
   const shell=new T.MeshBasicMaterial({color:0x000000,side:T.DoubleSide,fog:false,toneMapped:false})
-  return {carbon,lining,dashMat,rubber,rim,metal,white,red,gold,visor,pearl,teal,halo,podMat,livery,shell}
+  return {carbon,lining,dashMat,rubber,rim,metal,white,gold,visor,halo,podMat,livery,shell}
 }
 
 function tub(group,m){
@@ -199,7 +165,7 @@ function tub(group,m){
   block(halo,[0,1.065+crownLift,-.705],.046,.057,.023,.011)
   block(shell,[0,1.065+crownLift,-.692],.034,.04,.007,.009)
   block(m.rim,[0,1.066+crownLift,-.686],.009,.009,.006,.003)
-  // The white rim and the inner lining share an edge, even at full lock.
+  // Rolled gold trim around the cockpit opening, sharing the lining's edge.
   const edge=x=>.795-.46*x*x-.038*(1-Math.exp(-x*x*17))
   const back=x=>-.556+.48*x*x
   add(livery,grid(74,20,(u,v)=>{
@@ -217,6 +183,7 @@ function tub(group,m){
     seal.push([x,edge(x)-.005,back(x)+.001])
   }
   tube(carbon,seal,.005,60,8)
+  tube(m.gold,seal.map(([x,y,z])=>[x,y+.007,z-.002]),.0024,60,7)
   for(const side of [-1,1]){
     for(const x of [.115,.314]){
       add(m.rim,new T.CylinderGeometry(.006,.006,.004,14).rotateX(Math.PI/2),x*side,edge(x)-.017,back(x)+.003)
@@ -233,9 +200,9 @@ function tub(group,m){
       const x=(u-.5)*.25,y=(v-.5)*.046
       return [side*.913+x,.762+y+x*side*.045,-.956-.68*x*x-4*y*y]
     }))
-    tube(m.teal,[[side*.786,.793,-1.023],[side*.839,.803,-1.016],[side*.996,.807,-1.012],[side*1.032,.797,-1.016]],.004,14,7)
+    tube(m.gold,[[side*.786,.793,-1.023],[side*.839,.803,-1.016],[side*.996,.807,-1.012],[side*1.032,.797,-1.016]],.003,14,7)
     tube(m.rim,[[side*.453,.73,-.965],[side*.62,.707,-.985],[side*.842,.732,-1.01]],.006,12,6)
-    block(m.teal,[side*.915,.729,-1.015],.277,.014,.09,.007,side*.045)
+    block(m.gold,[side*.915,.729,-1.015],.277,.009,.09,.004,side*.045)
     for(const y of [.28,.455])for(const z of [-1.12,-1.83])tube(carbon,[[side*.19,y,z],[side*.68,.372,-1.54]],.018,2,8)
   }
   finish()
@@ -246,12 +213,14 @@ function tub(group,m){
 function instrument(wheel){
   const lcd=surface(384,184),g=lcd.image.getContext('2d')
   lcd.generateMipmaps=false;lcd.minFilter=T.LinearFilter
-  const glass=new T.Mesh(new T.PlaneGeometry(.143,.0685),new T.MeshBasicMaterial({map:lcd}))
+  const glass=new T.Mesh(new T.PlaneGeometry(.143,.0685),new T.MeshBasicMaterial({map:lcd,toneMapped:false}))
   glass.position.set(0,.018,.0275);wheel.add(glass)
-  const row=new T.InstancedMesh(new T.SphereGeometry(.0036,10,7),new T.MeshBasicMaterial(),15)
-  for(let i=0;i<15;i++)row.setMatrixAt(i,new T.Matrix4().makeTranslation((i-7)*.0092,.061,.024))
+  const row=new T.InstancedMesh(new T.SphereGeometry(.00365,12,8),new T.MeshBasicMaterial({toneMapped:false}),15)
+  for(let i=0;i<15;i++)row.setMatrixAt(i,new T.Matrix4().makeTranslation((i-7)*.0092,.061,.026))
   wheel.add(row)
   const color=new T.Color()
+  const polarizer=g.createLinearGradient(0,0,90,210)
+  polarizer.addColorStop(0,'#cce5ff29');polarizer.addColorStop(.37,'#bdd7fa0a');polarizer.addColorStop(.375,'#92c9ef02');polarizer.addColorStop(1,'#18315b15')
   let previous='',lit=-1
   function text(s,x,y,size,tone='#f4f7ff'){
     g.font=`800 ${size}px 'Barlow Condensed',sans-serif`;g.fillStyle=tone;g.fillText(s,x,y)
@@ -263,22 +232,27 @@ function instrument(wheel){
       for(let i=0;i<15;i++)row.setColorAt(i,color.setHex(i>=n?0x343942:i<5?0x2dff84:i<11?0xff3734:0x79cfff))
       row.instanceColor.needsUpdate=true;lit=n
     }
-    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}`
+    const key=`${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}`
     if(previous===key)return
     previous=key
-    g.fillStyle='#05090f';g.fillRect(0,0,384,184)
-    g.fillStyle='#263849';g.fillRect(0,0,384,33);g.fillRect(129,34,2,135);g.fillRect(250,34,2,135)
-    g.textAlign='left';text('LAP '+car.lap,10,26,27);text(car.drs?'DRS':'07',173,26,26,car.drs?'#77ff91':'#becddd')
-    g.textAlign='right';text(car.tyre.code,372,27,29,car.tyre.color)
-    g.textAlign='center';text(speed,64,113,77);text('KM/H',64,150,29,'#cbd6e7')
-    text(gear,190,142,124,gear==='R'?'#ff7258':'#fcfcff');text(rpm,317,110,53);text('RPM',317,149,29,'#cbd6e7')
+    g.fillStyle='#04060a';g.fillRect(0,0,384,184)
+    g.fillStyle='#17202a';g.fillRect(0,0,384,35);g.fillRect(129,36,2,131);g.fillRect(251,36,2,131)
+    g.fillStyle=car.limiter?'#fac633':car.drs?'#27f990':'#0e1319';g.fillRect(129,0,124,35)
+    g.textAlign='center';text('LAP  '+car.lap,63,27,29)
+    if(car.limiter||car.eligible||car.drs)text(car.limiter?'PIT':'DRS',191,29,34,car.drs||car.limiter?'#030812':'#72fea0')
+    else wordmark(g,191,18,103,21,'#ebc081')
+    text('TYRE',300,26,23,'#c6cbd5');text(car.tyre.code,352,29,33,car.tyre.color)
+    text(speed,64,113,74);text('KM/H',64,150,28,'#b4c2d3')
+    text(gear,190,145,132,gear==='R'?'#ff7258':n>=14?'#ffda42':'#fcfcff');text(rpm,317,110,53);text('RPM',317,149,28,'#b4c2d3')
     g.fillStyle='#50232b';g.fillRect(0,170,188,14);g.fillStyle='#143c37';g.fillRect(196,170,188,14)
     g.fillStyle='#ff3147';g.fillRect(188-car.brake*188,170,188*car.brake,14)
     g.fillStyle='#25ffa0';g.fillRect(196,170,188*car.gas,14)
+    g.fillStyle=polarizer;g.fillRect(0,0,384,184)
     lcd.needsUpdate=true
   }
 }
 
+const buttons={drs:[-.095,.051],pit:[.095,.051],tyre:[.099,.024]}
 function controls(wheel,m){
   const {add,block,dome,tube,finish}=assembly(wheel)
   const {lining,carbon,rim,rubber,white,metal,gold}=m
@@ -292,27 +266,46 @@ function controls(wheel,m){
   block(lining,[0,.019,.019],.167,.1,.011,.005)
   block(rim,[0,.018,.022],.151,.077,.009,.004)
   block(lining,[0,.018,.023],.147,.073,.008,.003)
-  const paints=[0x00cefb,0x3d52ec,0xff2842,0xffc412,0x6dd996,0x9948ed].map(color=>material(color,.25,.29,{emissive:color,emissiveIntensity:.12}))
+  const paints=[0x28bed4,0x2d59ee,0xec2236,0xffb617,0x39cf88,0xaa4fd7].map(color=>material(color,.29,.23,{emissive:color,emissiveIntensity:.15}))
+  const caps={},paddles=[]
   function disc(mat,x,y,z,r,d,edges=24){
     add(mat,new T.CylinderGeometry(r,r,d,edges).rotateX(Math.PI/2),x,y,z)
   }
-  function screw(x,y){disc(metal,x,y,.02,.0027,.003,10);disc(lining,x,y,.022,.0016,.001,6)}
+  function screw(x,y){disc(metal,x,y,.023,.0027,.003,12);disc(lining,x,y,.025,.0016,.001,6)}
+  block(rim,[0,.061,.022],.14,.011,.006,.003)
+  for(let i=0;i<15;i++)disc(lining,(i-7)*.0092,.061,.025,.0043,.002,14)
   for(const sign of [-1,1]){
     const path=points=>points.map(([x,y,z])=>[sign*x,y,z])
     tube(rubber,path([[.123,.047,0],[.149,.05,0],[.161,.028,0],[.157,.001,0],[.156,-.03,0],[.151,-.057,0],[.115,-.064,0]]),.018,20,14)
     tube(white,path([[.111,.045,.015],[.136,.047,.015],[.147,.028,.016],[.144,.001,.016],[.143,-.028,.016],[.137,-.052,.016],[.104,-.06,.014]]),.0015,24,6)
-    block(metal,[sign*.119,.006,-.038],.079,.094,.012,.006,-sign*.15)
+    const paddle=new T.Group(),blade=assembly(paddle)
+    paddle.position.set(sign*.071,.004,-.042);wheel.add(paddle);paddles.push(paddle)
+    blade.block(rim,[sign*.042,0,0],.077,.089,.008,.003,-sign*.15)
+    blade.block(metal,[sign*.073,0,.003],.012,.086,.007,.003,-sign*.15)
+    blade.finish()
     tube(gold,path([[.123,.036,.018],[.133,.032,.02],[.133,.014,.02]]),.0044)
     for(let i=0;i<7;i++)block(metal,[sign*.13,.014+i*.0029,.023],.013,.001,.003,.0004)
     for(const [x,y] of [[.076,.063],[.073,-.031],[.112,-.063]])screw(sign*x,y)
     const keys=[[.095,.051],[.119,.05],[.099,.024],[.097,-.004],[.094,-.032]]
     keys.forEach(([x,y],i)=>{
+      const action=i===0?(sign<0?'drs':'pit'):sign>0&&i===2?'tyre':null
       const paint=paints[(i+(sign>0?3:0))%paints.length]
       disc(rim,sign*x,y,.019,.0125,.005)
       disc(lining,sign*x,y,.022,.0113,.006)
-      disc(paint,sign*x,y,.026,.0082,.007)
-      dome(paint,[sign*x,y,.029],.0082,.0082,.0022)
+      add(metal,new T.TorusGeometry(.0099,.00063,5,24),sign*x,y,.025)
+      if(action){
+        const pad=new T.Group(),pieces=assembly(pad),shade=paint.clone()
+        pad.name=action+'Button';pad.position.set(sign*x,y,.029);wheel.add(pad)
+        pieces.add(shade,new T.CylinderGeometry(.0082,.0087,.007,24).rotateX(Math.PI/2),0,0,-.003)
+        pieces.dome(shade,[0,0,0],.0082,.0082,.002)
+        pieces.finish();caps[action]={pad,shade}
+      }else{
+        disc(paint,sign*x,y,.026,.0082,.007)
+        dome(paint,[sign*x,y,.029],.0082,.0082,.002)
+      }
     })
+    tube(gold,path([[.007,.078,.019],[.071,.078,.019],[.109,.074,.019],[.132,.066,.019]]),.0012,14,6)
+    for(let i=0;i<8;i++)disc(i<4?paints[0]:paints[2],sign*.08,.022-i*.006,.026,.00145,.002,8)
   }
   for(let j=-1;j<=1;j++){
     const x=j*.052,y=j?-.052:-.056,r=j?.018:.0235
@@ -321,68 +314,153 @@ function controls(wheel,m){
       const angle=(i/16)*Math.PI*2
       block(i<5?paints[0]:i>11?paints[2]:white,[x+Math.sin(angle)*r*.89,y+Math.cos(angle)*r*.89,.028],.0023,.004,.001,0,-angle)
     }
-    disc(j?paints[j<0?1:4]:gold,x,y,.031,r*.65,.014,14)
+    disc(j?paints[j<0?1:4]:gold,x,y,.031,r*.65,.014,18)
     block(lining,[x,y,.039],r*.54,r*1.27,.01,.0025,.43*j-.28)
+    block(white,[x+Math.sin(.28-.43*j)*r*.31,y+Math.cos(.28-.43*j)*r*.31,.044],.0016,r*.51,.001,0,.43*j-.28)
   }
-  const lettering=surface(1024,74,g=>{
-    g.fillStyle='#f4f4f8';g.textAlign='center';g.font='bold 58px Arial';g.fillText('DRS       −   BAL   +       PIT',512,64,1016)
+  const lettering=surface(1400,900,g=>{
+    g.translate(700,450);g.fillStyle='#f6f6f1';g.textAlign='center';g.textBaseline='middle'
+    function label(text,x,y,size=37){g.font=`bold ${size}px Arial`;g.fillText(text,x*5000,-y*5000)}
+    label('DRS',-.095,.068,41);label('PIT',.095,.068,41)
+    wordmark(g,0,-361,245,39)
+    for(const sign of [-1,1]){
+      const keys=sign<0?['N','R','+','−']:['P','TY','+1','−1']
+      ;[[.119,.05],[.099,.024],[.097,-.004],[.094,-.032]].forEach(([x,y],i)=>label(keys[i],sign*x,y,35))
+    }
+    for(const [x,caption] of [[-.052,'DIFF'],[0,'STRAT'],[.052,'ENG']])label(caption,x,-.025,28)
   })
-  add(new T.MeshBasicMaterial({map:lettering,transparent:true}),new T.PlaneGeometry(.189,.012),0,.074,.021)
+  add(new T.MeshBasicMaterial({map:lettering,transparent:true,depthWrite:false,toneMapped:false}),new T.PlaneGeometry(.28,.18),0,0,.0313)
   finish()
-  return instrument(wheel)
+  const lcd=instrument(wheel)
+  return (car,gear,motion)=>{
+    lcd(car,gear)
+    for(const key in caps){
+      const {pad,shade}=caps[key],pressed=motion[key]
+      pad.position.z=.029-.0041*pressed
+      const active=(key==='drs'&&car.drs)||(key==='pit'&&car.limiter)
+      shade.emissiveIntensity=pressed*.95+(active?.83:.15)
+    }
+    paddles[0].rotation.y=.21*motion.down;paddles[1].rotation.y=-.21*motion.up
+  }
+}
+
+function gloveMaterials(){
+  const knit=surface(128,128,g=>{
+    g.fillStyle='#e1deda';g.fillRect(0,0,128,128)
+    for(let y=0;y<128;y+=4)for(let x=0;x<128;x+=4){
+      g.fillStyle='#8a857f';g.fillRect(x+(y%8?1:0),y,2,1)
+      g.fillStyle='#ffffff';g.fillRect(x+1,y+2,1,1)
+    }
+  })
+  knit.wrapS=knit.wrapT=T.RepeatWrapping;knit.repeat.set(3,2)
+  const cloth={map:knit,normalMap:twill(6,4),normalScale:new T.Vector2(.34,.34),envMapIntensity:.3}
+  const leather=material(0x39383e,.74,.015,cloth),suede=material(0x191a1d,.9,0,cloth)
+  const thread=material(0xe9ae5c,.66,.04,cloth),welt=material(0xb18455,.82,0)
+  const panel=surface(1024,512,g=>{
+    g.fillStyle='#15151a';g.fillRect(0,0,1024,512)
+    g.fillStyle='#37373e';g.fill(new Path2D('M297 0H727L642 477H382Z'))
+    for(let i=-4;i<5;i++){
+      g.strokeStyle='#14141a';g.lineWidth=4;g.beginPath();g.moveTo(512+i*45,0);g.lineTo(512+i*30,135);g.stroke()
+    }
+    g.fillStyle='#1b1c20';g.fill(new Path2D('M309 97Q512 182 715 97L650 409H374Z'))
+    for(const s of [-1,1]){
+      g.save();g.translate(512,0);g.scale(s,1)
+      const shape=new Path2D('M238 68L127 241L101 397L205 504L160 396L175 259L278 81Z')
+      g.fillStyle='#d8a158';g.fill(shape);g.strokeStyle='#d9b989';g.lineWidth=3;g.setLineDash([5,5]);g.stroke(shape);g.restore()
+    }
+    wordmark(g,512,211,241,59)
+    g.fillStyle='#d9a45c';g.fill(new Path2D('M471 265H555V289L511 370H481L526 288H471Z'))
+    g.fillStyle='#bc8647';g.fillRect(0,418,1024,33);g.fillStyle='#f6deb7';g.fillRect(0,461,1024,7)
+    for(let y=0;y<512;y+=5)for(let x=0;x<1024;x+=5){g.fillStyle='#00000052';g.fillRect(x+(y%10?2:0),y,2,2)}
+  })
+  const back=material(0xffffff,.79,0,{...cloth,map:panel})
+  return {back,leather,suede,thread,welt}
+}
+
+// Two phalanges follow the thumb pad to its physical switch. The pad lifts
+// over the neighbouring guards before it pushes the spring-loaded cap in.
+function thumb(wheel,sign,{leather,suede,thread,welt}){
+  const joints=[new T.Group(),new T.Group()]
+  joints.forEach((segment,index)=>{
+    const a=assembly(segment),tip=index===1
+    a.skin(leather,tip?[[0,-.008,0,.008,.009],[0,0,0,.014,.013],[0,.012,0,.014,.013],[0,.025,0,.012,.012],[0,.031,0,.009,.009],[0,.033,0,.002,.002]]:
+      [[0,-.008,0,.012,.012],[0,0,0,.021,.017],[0,.023,0,.018,.017],[0,.035,0,.0145,.014],[0,.045,0,.009,.009]],20,true)
+    a.dome(suede,[0,.021,-.007],.012,.012,.007)
+    a.tube(thread,[[sign*.01,0,.01],[sign*.008,.009,.012],[sign*.006,.019,.012],[sign*.006,.028,.009]],.0014)
+    if(tip){
+      a.dome(suede,[0,.022,.008],.01,.011,.006)
+      for(let i=0;i<3;i++)a.tube(welt,[[-.008,.002+i*.002,.011],[0,.001+i*.002,.013],[.008,.002+i*.002,.011]],.00046,6,5)
+    }
+    a.finish();segment.name=(sign<0?'left':'right')+(tip?'ThumbPad':'ThumbBase');wheel.add(segment)
+  })
+  const base=V(),bend=V(),pad=V(),axis=V(0,1,0),dir=V()
+  function align(group,a,b,length){
+    group.position.copy(a);dir.subVectors(b,a)
+    group.scale.y=dir.length()/length;group.quaternion.setFromUnitVectors(axis,dir.normalize())
+  }
+  return (action,reach,press)=>{
+    const [x,y]=buttons[action],lift=4*reach*(1-reach)*.012
+    base.set(sign*(.163-.012*reach),-.021+.017*reach,.052)
+    pad.set(sign*.126*(1-reach)+x*reach,.017+(y-.017)*reach,.037+.006*reach+lift-.004*press)
+    bend.set((base.x+pad.x)*.5-sign*.008,(base.y+pad.y)*.5-.003,.055+.009*reach+lift)
+    align(joints[0],base,bend,.036);align(joints[1],bend,pad,.023)
+  }
 }
 
 function driver(wheel,cabin,m){
-  const {add,skin,tube,dome,block,finish}=assembly(wheel)
-  const {lining,white,red,rubber}=m
-  const fabric=surface(128,128,g=>{
-    g.fillStyle='#f4f3ec';g.fillRect(0,0,128,128)
-    g.fillStyle='#c1bdbc';for(let i=0;i<128;i+=4)for(let j=0;j<128;j+=4)g.fillRect(j+(i%8?1:0),i,2,1)
-  })
-  fabric.wrapS=fabric.wrapT=T.RepeatWrapping;fabric.repeat.set(4,1.5)
-  const glove=material(0xffed09,.86,.01,{map:fabric,normalMap:twill(6,3),normalScale:new T.Vector2(.28,.28),emissive:0xffc300,emissiveIntensity:.16})
-  const stitch=material(0x906320,.82,.02)
-  const arms=[]
+  const {add,tube,dome,finish}=assembly(wheel),cloth=gloveMaterials()
+  const {back,leather,suede,thread,welt}=cloth,arms=[]
   for(const sign of [-1,1]){
     const path=arr=>arr.map(([x,...tail])=>[x*sign,...tail])
-    // Closed fist behind the grip; the index, three fingers and thumb curl around it.
-    skin(glove,path([[.161,.001,-.038,.011,.023],[.171,-.001,-.026,.026,.042],[.173,-.003,0,.03,.048],[.169,-.008,.019,.034,.047],[.165,-.017,.035,.034,.044],[.167,-.029,.051,.032,.039],[.17,-.044,.065,.034,.038],[.172,-.059,.079,.039,.041]]))
-    for(let i=0;i<4;i++){
-      const y=.035-i*.021
-      tube(glove,path([[.178,y-.008,.008],[.19,y,-.004],[.184,y,-.023],[.159,y+.003,-.031],[.14,y+.008,-.021]]),.0112-i*.0004,12,10)
-      if(i)tube(stitch,path([[.196,y+.004,-.012],[.202-i*.0006,y+.003,.002],[.194,y-.004,.018],[.186,y-.015,.03]]),.00145,8,6)
+    const center=new T.CatmullRomCurve3(path([[.172,.019,-.015],[.174,.012,.008],[.172,.002,.022],[.17,-.013,.039],[.172,-.035,.055],[.178,-.055,.078],[.182,-.064,.089]]).map(p=>V(...p)))
+    const radii=new T.CatmullRomCurve3([[.019,.015],[.031,.028],[.034,.031],[.034,.029],[.031,.028],[.038,.036],[.039,.038]].map(p=>V(...p,0)))
+    // Loft the back of the glove around the metacarpals and narrow the
+    // wrist. Texture and raised seams share these moving cross sections.
+    function surfaceAt(u,v){
+      const c=center.getPoint(v),r=radii.getPoint(v),a=(u-.5)*Math.PI*2
+      const d=Math.cos(a)*r.y*(1+.033*Math.cos(54*v)*Math.max(0,v-.54)*2)
+      return [c.x+Math.sin(a)*r.x,c.y+d*.66,c.z+d*.751]
     }
-    dome(rubber,[.146*sign,-.009,.027],.021,.03,.016,-.51*sign)
-    tube(glove,path([[.155,-.03,.048],[.144,-.014,.041],[.135,.002,.036],[.132,.015,.032]]),.014,14,12)
-    dome(glove,[.132*sign,.015,.032],.014,.015,.014)
-    tube(rubber,path([[.198,.003,.032],[.195,-.017,.05],[.186,-.034,.063],[.165,-.042,.069]]),.0025,12,7)
-    dome(glove,[.172*sign,-.019,.047],.03,.037,.021,-sign*.18)
-    tube(stitch,path([[.154,-.027,.059],[.149,-.01,.053],[.143,.002,.048],[.14,.015,.043]]),.0011,10,6)
-    // A curved knuckle patch with raised piping and intermittent lock stitches.
-    const seam=new T.CatmullRomCurve3(path([[.14,.019,.032],[.155,.009,.056],[.174,-.002,.065],[.187,-.023,.066],[.19,-.045,.071]]).map(p=>V(...p)))
-    add(stitch,new T.TubeGeometry(seam,18,.0016,6))
-    for(let i=0;i<16;i++)tube(white,[seam.getPointAt(i/16).toArray(),seam.getPointAt((i+.52)/16).toArray()],.0018,1,5)
-    tube(rubber,path([[.173,.007,.061],[.18,-.003,.065],[.184,-.013,.066]]),.0022,8,6)
-    skin(rubber,path([[.17,-.049,.062,.036,.04],[.172,-.056,.073,.039,.042],[.174,-.066,.086,.041,.042]]))
-    skin(glove,path([[.172,-.056,.072,.0395,.043],[.173,-.06,.078,.041,.044],[.177,-.073,.09,.042,.045],[.18,-.082,.097,.041,.043]]))
-    // Short suit cuffs run from the moving glove toward the driver's lap so the
-    // forearms leave the view at the bottom edge instead of crossing the dash.
+    add(back,grid(44,42,surfaceAt,true))
+    for(const u of [.316,.684]){
+      const seam=Array.from({length:22},(_,i)=>surfaceAt(u,i/21))
+      tube(suede,seam,.00165,24,6)
+      for(let i=1;i<21;i+=2)tube(welt,[seam[i],seam[i+1]],.00174,1,6)
+    }
+    dome(suede,[.157*sign,-.009,.027],.025,.026,.021,-.46*sign)
+    const finger=new T.Group(),index=assembly(finger)
+    wheel.add(finger)
+    // Separate knuckles, flexion folds and the dark contact patches that
+    // curl behind the rim. Only the index finger releases for a paddle pull.
+    for(let i=0;i<4;i++){
+      const y=.034-i*.0205,x=.182-i*.0012,r=.0109-.00045*i
+      const f=i?{tube,dome}:index
+      f.tube(leather,path([[x-.011,y-.013,.029],[x+.005,y-.003,.018],[x+.011,y,.003],[x+.007,y,-.019],[x-.008,y+.002,-.028],[.146,y+.004,-.023]]),r,22,12)
+      f.dome(leather,[sign*(x+.003),y-.004,.017],r*1.14,r*1.1,r*1.18)
+      f.tube(suede,path([[.175,y,-.031],[.156,y,-.028],[.144,y+.004,-.023]]),r*.87,8,9)
+      f.dome(suede,[sign*.145,y+.004,-.022],r*.86,r*.88,r*.89)
+      f.tube(i?welt:thread,path([[x+.016,y+.005,-.017],[x+.02,y+.004,.002],[x+.012,y-.004,.022],[x-.002,y-.01,.031]]),i?.0011:.002,14,6)
+      for(let j=-1;j<=1;j++)f.tube(suede,path([[x-.002+j*.003,y+.009,.014],[x+.002+j*.003,y+.005,.021],[x+.004+j*.003,y-.001,.027]]),.00072,5,5)
+    }
+    index.finish()
     const arm=new T.Group(),a=assembly(arm)
-    a.skin(lining,[[0,0,-.025,.032,.031],[0,0,.012,.042,.041],[0,0,.057,.046,.046],[0,0,.12,.058,.058],[0,0,.18,.066,.068]])
-    a.skin(glove,[[0,0,-.008,.042,.042],[0,0,.023,.044,.044],[0,0,.046,.047,.046]])
-    a.block(rubber,[0,.044,.024],.041,.008,.028,.004)
-    for(let i=-1;i<=1;i++)a.add(i===1?red:white,new T.BoxGeometry(.005,.0015,.017).rotateY(-.35),.009*i,.048,.024)
-    a.skin(white,[[0,0,.051,.047,.046],[0,0,.057,.048,.047]])
-    a.skin(red,[[0,0,.058,.048,.047],[0,0,.074,.052,.05]])
-    a.tube(rubber,[[0,.05,.076],[0,.06,.12],[0,.07,.18]],.002)
+    a.skin(m.lining,[[0,0,-.023,.032,.031],[0,0,.012,.042,.041],[0,0,.057,.046,.046],[0,0,.086,.054,.054],[0,0,.094,.049,.049],[0,0,.12,.058,.058],[0,0,.18,.066,.068]])
+    a.skin(leather,[[0,0,-.008,.041,.04],[0,0,.023,.044,.044],[0,0,.055,.049,.048]])
+    a.skin(thread,[[0,0,.045,.049,.048],[0,0,.051,.05,.049]])
+    a.block(suede,[0,.043,.021],.048,.008,.03,.004)
+    for(let i=-1;i<=1;i++)a.add(i===1?thread:m.white,new T.BoxGeometry(.005,.0015,.017).rotateY(-.35),.009*i,.047,.024)
+    a.tube(welt,[[0,.05,.076],[0,.06,.12],[0,.07,.18]],.0016)
     a.finish();cabin.add(arm)
-    arms.push({arm,wrist:V(.176*sign,-.071,.085),elbow:V(.24*sign,.36,.06)})
+    arms.push({sign,arm,finger,moveThumb:thumb(wheel,sign,cloth),wrist:V(.18*sign,-.064,.081),elbow:V(.257*sign,.346,.066)})
   }
   finish()
-  const localZ=V(0,0,1),reach=V(0,0,0)
-  return ()=>{
+  const localZ=V(0,0,1),reach=V()
+  return motion=>{
     wheel.updateMatrix()
-    for(const {arm,wrist,elbow} of arms){
+    for(const {sign,arm,finger,moveThumb,wrist,elbow} of arms){
+      const action=sign<0?'drs':motion.right
+      moveThumb(action,sign<0?motion.leftReach:motion.rightReach,motion[action])
+      finger.position.z=.007*(sign<0?motion.down:motion.up)
       arm.position.copy(wrist).applyMatrix4(wheel.matrix)
       arm.quaternion.setFromUnitVectors(localZ,reach.subVectors(elbow,arm.position).normalize())
     }
@@ -394,10 +472,31 @@ export function makeCockpit(){
   tub(cabin,m);cabin.add(wheel)
   const updateDisplay=controls(wheel,m),moveArms=driver(wheel,cabin,m)
   wheel.name='steeringWheel'
-  wheel.position.set(0,.671,-.45);wheel.scale.setScalar(.99);wheel.rotation.order='XZY';wheel.rotation.x=-.16
-  function animate(car,gear){
-    wheel.rotation.z=-car.steer*.95
-    moveArms();updateDisplay(car,gear)
+  wheel.position.set(0,.686,-.442);wheel.rotation.order='XZY';wheel.rotation.x=-.23
+  const motion={right:'pit',drs:0,tyre:0,pit:0,up:0,down:0,leftReach:0,rightReach:0}
+  let left=1,right=1,shift=1,up=false,previous,limiter,lastGear
+  function press(key){
+    if(key==='drs')left=0
+    else{motion.right=key;right=0}
   }
-  return {mesh:cabin,animate}
+  const reach=t=>ease(t/.4)*(1-ease((t-.59)/.41))
+  const push=t=>ease((t-.36)/.09)*(1-ease((t-.55)/.1))
+  function animate(car,gear,dt,aspect,reduced){
+    if(previous!==car){previous=car;left=right=shift=1}
+    else{
+      if(car.limiter!==limiter)press('pit')
+      if(lastGear!==car.gear&&car.shift>0){shift=0;up=car.gear>lastGear}
+    }
+    limiter=car.limiter;lastGear=car.gear
+    const active=left<1||right<1||shift<1
+    left=Math.min(1,left+dt/.43);right=Math.min(1,right+dt/.43);shift=Math.min(1,shift+dt/.15)
+    motion.leftReach=reach(left);motion.rightReach=reach(right)
+    motion.drs=push(left);motion.pit=motion.tyre=0;motion[motion.right]=push(right)
+    motion.up=up?reach(shift):0;motion.down=up?0:reach(shift)
+    wheel.position.y=.686+.019*clamp((aspect-1.42)/.67,0,1)
+    wheel.rotation.z=-clamp(car.wheelAngle*4.4,-1.31,1.31)-(reduced?0:car.lockSmoke*.007*Math.sin(car.spin*2))
+    moveArms(motion);updateDisplay(car,gear,motion)
+    return active
+  }
+  return {mesh:cabin,animate,press}
 }

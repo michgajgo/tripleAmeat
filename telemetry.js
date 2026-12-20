@@ -1,4 +1,5 @@
 import {limping,limpSpeed} from './damage.js'
+import {serviceStage} from './pit-crew.js'
 
 const labels=['앞날개','뒷날개','차체','왼쪽 앞','오른쪽 앞','왼쪽 뒤','오른쪽 뒤']
 const color=n=>n<25?'#ff655d':n<60?'#ffc643':'#55efd1'
@@ -26,9 +27,14 @@ export function makeTelemetry(root){
     if(repair){
       alert.hidden=true
       const t=repair.progress
-      stage.textContent=t<.22?'차체 들어 올리기':t<.55?'휠 분리':t<.78?'부품 교체':'출발 준비'
+      const task=serviceStage(t)
+      if(stage.textContent!==task)stage.textContent=task
       clock.textContent=`${Math.max(0,repair.duration-repair.elapsed).toFixed(2)}초`
       service.style.setProperty('--done',`${t*100}%`)
+      return
+    }
+    if(!c.durability){
+      alert.classList.toggle('fixed',now<released);alert.hidden=now>=released
       return
     }
     if(now<next)return

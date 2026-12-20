@@ -1,59 +1,68 @@
 import * as T from 'three'
 import {waterField} from './water.js'
 
-// Pooled point-sprite smoke for hard braking and tyre lock-ups. One draw call.
+// Camera-facing quads keep the edges of a puff visible when its centre has
+// left the frame. One instanced draw for the whole wake, including close-ups.
 export function makeSmoke(scene,max=88,dust=false){
   const pos=new Float32Array(max*3),size=new Float32Array(max),alpha=new Float32Array(max)
-  const phase=new Float32Array(max)
+  const phase=new Float32Array(max),evolution=new Float32Array(max)
   const vel=new Float32Array(max*3),age=new Float32Array(max),life=new Float32Array(max),grow=new Float32Array(max),peak=new Float32Array(max)
   let cursor=0
   for(let i=0;i<max;i++){age[i]=1;life[i]=1;pos[i*3+1]=-999}
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage))
-  geo.setAttribute('phase',new T.BufferAttribute(phase,1).setUsage(T.DynamicDrawUsage))
-  geo.setAttribute('aSize',new T.BufferAttribute(size,1).setUsage(T.DynamicDrawUsage))
-  geo.setAttribute('aAlpha',new T.BufferAttribute(alpha,1).setUsage(T.DynamicDrawUsage))
-  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uHeight:{value:720},uBright:{value:1}},
-    vertexShader:`attribute float aSize,aAlpha,phase;uniform float uHeight;varying float vA,vSeed;
-      void main(){vec4 mv=modelViewMatrix*vec4(position,1.);vA=aAlpha*smoothstep(.25,1.14,-mv.z);vSeed=phase;gl_PointSize=aSize*projectionMatrix[1][1]*uHeight*.5/max(.25,-mv.z);gl_Position=projectionMatrix*mv;}`,
+  const geo=new T.InstancedBufferGeometry(),quad=new T.PlaneGeometry(1,1)
+  geo.setIndex(quad.index);geo.setAttribute('position',quad.attributes.position);geo.instanceCount=max
+  for(const [key,array] of Object.entries({origin:pos,phase,evolution,aSize:size,aAlpha:alpha})){
+    geo.setAttribute(key,new T.InstancedBufferAttribute(array,array===pos?3:1).setUsage(T.DynamicDrawUsage))
+  }
+  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uBright:{value:1}},
+    vertexShader:`attribute vec3 origin;attribute float aSize,aAlpha,phase,evolution;
+      varying float vA,vSeed,t;varying vec2 puff;
+      void main(){vec4 mv=modelViewMatrix*vec4(origin,1.);vA=aAlpha*smoothstep(.38,1.16,-mv.z);vSeed=phase;t=evolution;
+        puff=position.xy*vec2(1.,-1.);
+        float span=min(aSize,max(0.,-mv.z)*1.65/projectionMatrix[1][1]);
+        mv.xy+=position.xy*(vA<.002?0.:span);gl_Position=projectionMatrix*mv;}`,
     fragmentShader:`${waterField}
-      uniform float uBright;varying float vA,vSeed;
-      void main(){vec2 uv=gl_PointCoord-.5;float r=length(uv);if(r>.5||vA<.002)discard;
-        vec2 p=uv*4.7+vSeed;
-        vec2 curl=vec2(noise2(p),noise2(p.yx+3.2))-.5;
-        float billow=noise2(p+curl*.84)*.62+noise2(p*2.5+curl)*.26+noise2(p*5.1)*.12;
-        float volume=1.-smoothstep(.02,.5,r+.17*(.48-billow));
-        float a=volume*volume*(.52+.48*billow);
-        a*=1.-smoothstep(.42,.5,r);
-        gl_FragColor=vec4(${dust?'vec3(.72,.56,.36)':'vec3(.91,.92,.94)'}*uBright,a*vA);}`})
-  const points=new T.Points(geo,mat)
+      uniform float uBright;varying float vA,vSeed,t;varying vec2 puff;
+      void main(){vec2 uv=puff;float r=length(uv);if(r>.5||vA<.002)discard;
+        float theta=sin(vSeed*7.)*(t*2.7+r*3.);
+        vec2 p=mat2(cos(theta),sin(theta),-sin(theta),cos(theta))*uv*(3.4+t*1.4)+vSeed;
+        vec2 curl=vec2(noise2(p+vec2(t*.64,-t)),noise2(p.yx+3.2+t*.72))-.5;
+        float billow=noise2(p+curl*1.33)*.57+noise2(p*2.23+curl+t)*.29+noise2(p*5.1+curl*.72)*.14;
+        float volume=1.-smoothstep(.08,.52,r+.23*(.49-billow));
+        float a=volume*(.29+billow*.82)*(1.-smoothstep(.33,.495,r));
+        vec3 tint=${dust?'vec3(.72,.56,.36)':'mix(vec3(.71,.74,.79),vec3(1.,.995,.96),clamp(.78*billow+.35-uv.y*.68,0.,1.))'};
+        gl_FragColor=vec4(tint*uBright,a*vA);}`})
+  const points=new T.Mesh(geo,mat)
   points.frustumCulled=false;points.renderOrder=8;points.visible=false;scene.add(points)
   function spawn(x,y,z,vx,vy,vz,lifeSec,startSize,density){
     const i=cursor;cursor=(cursor+1)%max
     pos[i*3]=x;pos[i*3+1]=y;pos[i*3+2]=z
     vel[i*3]=vx;vel[i*3+1]=vy;vel[i*3+2]=vz
-    phase[i]=Math.random()*120;age[i]=0;life[i]=lifeSec;size[i]=startSize;grow[i]=1.1+Math.random()*.98;peak[i]=density*(.44+Math.random()*.19)
-    alpha[i]=0;points.visible=true
+    phase[i]=Math.random()*120;age[i]=evolution[i]=0;life[i]=lifeSec;size[i]=startSize
+    grow[i]=(dust?1.1:1.54)+Math.random()*.98;peak[i]=density*(.51+Math.random()*.26)
+    alpha[i]=peak[i]*.72;points.visible=true
   }
-  function update(dt,h,bright=1){
+  function update(dt,bright=1){
     if(!points.visible)return
-    mat.uniforms.uHeight.value=h||720
     mat.uniforms.uBright.value=bright
     let any=false
     if(dt>0){
-      const damp=Math.max(0,1-1.15*dt)
+      const damp=Math.exp(-(dust?1.15:2.14)*dt)
       for(let i=0;i<max;i++){
         if(age[i]>=life[i]){alpha[i]=0;continue}
-        phase[i]+=dt*.52;age[i]+=dt;const t=age[i]/life[i]
+        age[i]+=dt;const t=evolution[i]=age[i]/life[i]
         if(t>=1){age[i]=life[i];alpha[i]=0;continue}
         any=true
-        vel[i*3]*=damp;vel[i*3+2]*=damp;vel[i*3+1]=vel[i*3+1]*damp+.42*dt
+        const curl=dt*Math.sin(phase[i]+t*7.6)*(dust?.23:1.56)
+        vel[i*3]=vel[i*3]*damp+curl;vel[i*3+2]=vel[i*3+2]*damp-curl*.76
+        vel[i*3+1]=vel[i*3+1]*damp+(dust?.42:1.13)*dt
         pos[i*3]+=vel[i*3]*dt;pos[i*3+1]+=vel[i*3+1]*dt;pos[i*3+2]+=vel[i*3+2]*dt
-        size[i]+=grow[i]*dt
-        alpha[i]=peak[i]*Math.min(1,.55+t*8)*Math.pow(1-t,1.25)
+        size[i]+=grow[i]*dt*(1.38-.81*t)
+        alpha[i]=peak[i]*Math.min(1,.74+t*6)*Math.pow(1-t,1.56)
       }
-      geo.attributes.position.needsUpdate=true
+      geo.attributes.origin.needsUpdate=true
       geo.attributes.phase.needsUpdate=true
+      geo.attributes.evolution.needsUpdate=true
       geo.attributes.aSize.needsUpdate=true
       geo.attributes.aAlpha.needsUpdate=true
     }

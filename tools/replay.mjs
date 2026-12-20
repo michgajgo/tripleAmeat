@@ -30,10 +30,11 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
     }
     window.serviceFrame=(damage,progress)=>{
       c.condition.broken=damage
+      c.service=progress!==null
       if(progress!==null){
         c.s=prevS=c.box;c.x=prevX=17.7;c.pit=true
         repair={duration:2,progress,elapsed:2*progress}
-      }else repair=null
+      }else{repair=null;crew.hide();c.lift=c.install=c.wheelOut=0}
       dirty=true;draw(0)
       return pieces.map(p=>p.visible)
     }
@@ -43,7 +44,8 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       return {visible,medium}
     }`)
     patch('conditions.advance(delta)','conditions.advance(0)')
-    patch('renderer.render(scene,camera);', 'const tSend=performance.now();renderer.render(scene,camera);submit=performance.now()-tSend;')
+    const render='renderer.render(scene,camera);atmosphere.glass.render(renderer)'
+    patch(render,`renderer.info.autoReset=false;renderer.info.reset();const tSend=performance.now();${render};submit=performance.now()-tSend;renderer.info.autoReset=true`)
     if(process.env.GPU){
       // Never block the driver. Poll completed queries every fourth render,
       // discard disjoint intervals and cap the number of outstanding queries.
@@ -52,7 +54,7 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       let drawNumber=0
       window.gpuMs=ext?[]:null
       function timedRender(){
-        if(!ext){renderer.render(scene,camera);return}
+        if(!ext){${render};return}
         if(gl.getParameter(ext.GPU_DISJOINT_EXT)){
           while(queries.length)gl.deleteQuery(queries.shift())
         }
@@ -63,10 +65,10 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
         }
         const q=++drawNumber%4===0&&queries.length<8?gl.createQuery():null
         if(q)gl.beginQuery(ext.TIME_ELAPSED_EXT,q)
-        renderer.render(scene,camera)
+        ${render}
         if(q){gl.endQuery(ext.TIME_ELAPSED_EXT);queries.push(q)}
       }`)
-      patch('const tSend=performance.now();renderer.render(scene,camera);','const tSend=performance.now();timedRender();')
+      patch(`const tSend=performance.now();${render};`,'const tSend=performance.now();timedRender();')
     }
     patch('const frameStart=t-delta*1000','const tPhysics=performance.now(),frameStart=t-delta*1000')
     patch('local?.advance((t-', 'const tAI=performance.now();local?.advance((t-')

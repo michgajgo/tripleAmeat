@@ -83,7 +83,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard){
     const wheel=index<4,sign=wheel?(index%2?1:-1):side||1
     const obj=source[index].clone(true)
     obj.visible=true;obj.scale.setScalar(1);obj.rotation.set(0,0,0)
-    obj.traverse(o=>{o.castShadow=false})
+    obj.traverse(o=>{o.castShadow=false;if(o.isSprite)o.visible=false})
     const root=new T.Group();root.add(obj);scene.add(root)
     const z=wheel?(index<2?1.54:-1.58):index===4?2.4:-2.08
     const h=wheel?.38:index===4?.24:.75

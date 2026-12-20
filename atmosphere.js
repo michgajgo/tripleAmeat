@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {makeVisor} from './visor.js'
 
 const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
@@ -148,88 +149,6 @@ function makeRainLayer(scene,drops,{box,width,len,near,alpha},seed0){
   return {mesh,mat}
 }
 
-// Lens droplets: a light 2D overlay of water beads that gather and slide on
-// the visor, drawn on a capped-resolution canvas below all game controls.
-function makeGlass(){
-  if(typeof document==='undefined')return null
-  const host=document.getElementById('race')||document.body
-  const canvas=document.createElement('canvas')
-  canvas.className='rain-glass';canvas.setAttribute('aria-hidden','true')
-  host.appendChild(canvas)
-  const ctx=canvas.getContext('2d')
-  const sprite=document.createElement('canvas');sprite.width=sprite.height=64
-  const sg=sprite.getContext('2d')
-  const body=sg.createRadialGradient(26,22,2,32,32,30)
-  body.addColorStop(0,'rgba(255,255,255,.58)')
-  body.addColorStop(.3,'rgba(196,220,248,.22)')
-  body.addColorStop(.78,'rgba(104,134,176,.36)')
-  body.addColorStop(1,'rgba(72,98,136,0)')
-  sg.fillStyle=body;sg.beginPath();sg.arc(32,32,30,0,Math.PI*2);sg.fill()
-  const bounce=sg.createLinearGradient(12,44,50,20)
-  bounce.addColorStop(0,'rgba(130,176,230,0)');bounce.addColorStop(.5,'rgba(190,222,255,.34)');bounce.addColorStop(1,'rgba(255,255,255,0)')
-  sg.fillStyle=bounce;sg.beginPath();sg.arc(33,34,22,0,Math.PI*2);sg.fill()
-  const glint=sg.createRadialGradient(23,19,0,23,19,9)
-  glint.addColorStop(0,'rgba(255,255,255,.96)');glint.addColorStop(1,'rgba(255,255,255,0)')
-  sg.fillStyle=glint;sg.fillRect(0,0,64,64)
-  let seed=91,beads=[],trails=[],W=0,H=0,acc=0,time=0
-  const rand=()=>{seed=seed*16807%2147483647;return seed/2147483647}
-  const spawn=(initial=false)=>{
-    const sliding=rand()<.42
-    const r=(sliding?.006:.0025)+rand()*(sliding?.009:.005)
-    return {x:rand(),y:initial?rand():-r*2-rand()*.15,r,vy:sliding?.04+rand()*.105:rand()*.004,vx:(rand()-.5)*(sliding?.03:.007),ph:rand()*6.283,wob:.6+rand()*1.5,life:initial?rand()*4:0,max:4+rand()*6,slide:sliding,leak:0}
-  }
-  const seedBeads=()=>{beads=Array.from({length:26},()=>spawn(true));trails=[]}
-  const update=(env,dt,visible,amount=1)=>{
-    const level=visible?Math.max(0,Math.min(1,(env.rain-.06)/.5))*.95*amount:0
-    canvas.style.opacity=level.toFixed(3)
-    if(level<=.01){
-      if(W&&H){ctx.clearRect(0,0,W,H)}
-      return
-    }
-    const cw=canvas.clientWidth,ch=canvas.clientHeight
-    if(!cw||!ch)return
-    const scale=Math.min(1,900/cw)
-    const nw=Math.round(cw*scale),nh=Math.round(ch*scale)
-    if(nw!==W||nh!==H){W=canvas.width=nw;H=canvas.height=nh;seedBeads()}
-    acc+=dt
-    if(acc<1/30)return
-    const step=Math.min(.08,acc);acc=0;time+=step
-    const minDim=Math.min(W,H),rate=.5+.8*level
-    for(let i=0;i<beads.length;i++){
-      const b=beads[i]
-      b.life+=step
-      b.y+=(b.vy*rate)*step
-      b.x+=(b.vx+Math.sin(time*b.wob+b.ph)*.006)*step
-      if(b.slide){
-        b.leak+=b.vy*rate*step
-        if(b.leak>.018&&trails.length<120){
-          b.leak=0
-          trails.push({x:b.x+(rand()-.5)*b.r*1.6,y:b.y-b.r*.6,r:b.r*(.16+rand()*.22),life:0,max:.5+rand()*.9})
-        }
-      }
-      if(b.life>b.max||b.y>1.08||b.x<-.06||b.x>1.06)beads[i]=spawn()
-    }
-    for(let i=trails.length-1;i>=0;i--){trails[i].life+=step;if(trails[i].life>trails[i].max)trails.splice(i,1)}
-    ctx.clearRect(0,0,W,H)
-    ctx.globalAlpha=1
-    for(const t of trails){
-      const a=(1-t.life/t.max)*.42*level,size=t.r*minDim*2.4
-      ctx.globalAlpha=a
-      ctx.drawImage(sprite,t.x*W-size/2,t.y*H-size/2,size,size)
-    }
-    for(const b of beads){
-      const fade=Math.min(1,b.life/.5)*Math.min(1,Math.max(0,(b.max-b.life)/.7))
-      if(fade<=.01)continue
-      const size=b.r*minDim*2.5
-      ctx.globalAlpha=fade*.62*level
-      ctx.drawImage(sprite,b.x*W-size/2,b.y*H-size/2,size,size)
-    }
-    ctx.globalAlpha=1
-  }
-  const clear=()=>{canvas.style.opacity='0';if(W&&H)ctx.clearRect(0,0,W,H)}
-  return {update,clear}
-}
-
 // Sky dome, rain and visor droplets use the same condition values as the terrain shader and lights.
 // Small, generated studio-like sky for car paint and metal. The visible sky
 // is animated separately; this map never contains photographed scenery.
@@ -269,10 +188,10 @@ export function makeAtmosphere(scene){
     makeRainLayer(scene,1500,{box:36,width:.021,len:.9,near:false,alpha:.62},1337),
     makeRainLayer(scene,520,{box:12.5,width:.055,len:1.05,near:true,alpha:.8},4243)
   ]
-  const glass=makeGlass()
+  const glass=makeVisor()
   const tint=new T.Vector3()
-  let elapsed=0,glassAmount=1
-  function update(env,cameraPosition,dt,visible=true,detail=1,visor=1,cover=0,reduced=false){
+  let elapsed=0
+  function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car){
     elapsed+=dt
     const u=skyMat.uniforms
     u.uDetail.value=detail
@@ -292,9 +211,7 @@ export function makeAtmosphere(scene){
       r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
-    if(visor!==glassAmount)glassAmount=visor
-    glass?.update(env,dt,show,glassAmount*(1-cover))
+    glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced)
   }
-  const clear=()=>glass?.clear()
-  return {update,sky,rain:rainLayers[0].mesh,clear}
+  return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}
 }

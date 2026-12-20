@@ -12,11 +12,12 @@ import {landscape,markerPlan} from './scenery.js'
 import {at,trackside,clamp,heading,wrap,pitStart,teamBox,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
 import {makeCar} from './race-car.js'
 import {makeCockpit} from './cockpit.js'
+import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSparks,makeSmoke} from './effects.js'
 import {makeSpray} from './spray.js'
 import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface} from './drive.js'
-import {packCondition,repairDuration} from './damage.js'
+import {packCondition,repairDuration,setDurability} from './damage.js'
 import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
@@ -31,7 +32,7 @@ import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
 
 export async function createGame(view,options,events){
-  let contacts,chunks,crowd,raf=0
+  let contacts,chunks,crowd,atmosphere,raf=0
   const coarse=matchMedia('(pointer:coarse)').matches
   const renderer=new T.WebGLRenderer({antialias:options.quality==='high',powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
@@ -49,7 +50,7 @@ export async function createGame(view,options,events){
       if(o.material)for(const m of [o.material].flat()){assets.add(m);for(const v of Object.values(m))if(v?.isTexture)assets.add(v)}
     })
     for(const item of assets)item.dispose()
-    scene.environment?.dispose()
+    atmosphere?.glass.dispose();scene.environment?.dispose()
     renderer.dispose()
   })
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
@@ -70,7 +71,7 @@ export async function createGame(view,options,events){
   ;[contacts,chunks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)))])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
-  const atmosphere=makeAtmosphere(scene)
+  atmosphere=makeAtmosphere(scene)
   let env=conditions.advance(0)
   // Four pooled point lights cover the two nearest lamp stations on both
   // sides. Gaussian weights overlap between masts, so the light on the car
@@ -81,20 +82,25 @@ export async function createGame(view,options,events){
   const guide=makeGuidance(scene)
   crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null
-  const {mesh:car,animate:animateCar,makeGhost,pieces}=makeCar();scene.add(car)
-  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces)
-  let repair=null
-  const telemetry=makeTelemetry(view.root)
+  const {mesh:car,animate:animateCar,makeGhost,pieces,spareTread}=makeCar();scene.add(car)
+  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spareTread)
+  let repair=null,inspection=null
+  const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
   const dust=makeSmoke(scene,36,true)
   const sparks=makeSparks(scene)
-  const smoke=makeSmoke(scene,software||options.quality==='low'?44:88)
+  const smoke=makeSmoke(scene,software||options.quality==='low'?56:108)
   const spray=makeSpray(scene,software||coarse)
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
   const minimap=view.root.querySelector('#minimap')
   const mapRivals=minimap.querySelector('#mapRivals')
   const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
-  drs.onclick=()=>{if(running)toggleDRS(c)}
+  function pressDRS(){
+    if(!running||c.service)return
+    if(options.camera==='cockpit')cockpit?.press('drs')
+    toggleDRS(c);dirty=true
+  }
+  drs.onclick=pressDRS
   clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.randomizeWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
@@ -103,6 +109,12 @@ export async function createGame(view,options,events){
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
+  function syncDurability(){
+    const enabled=options.durability!==false
+    health.hidden=!enabled
+    if(!c||enabled===c.durability)return
+    setDurability(c,enabled);telemetry.reset();dirty=true;netClock=.04
+  }
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
   function reset(){
     keys.clear()
@@ -111,6 +123,7 @@ export async function createGame(view,options,events){
     touches.clear();changes.length=0
   }
   function resize(){
+    if(inspection)return inspection.resize()
     minimap.toggleAttribute('hidden',!options.mini)
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
     if(!w||!h)return
@@ -137,7 +150,7 @@ export async function createGame(view,options,events){
     if(!gamepad)return
     if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
     if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
-    if(gamepad.buttons[5]?.pressed&&!buttons[5])toggleDRS(c)
+    if(gamepad.buttons[5]?.pressed&&!buttons[5])pressDRS()
     for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
   const stick=document.querySelector('#stick')
@@ -203,7 +216,7 @@ export async function createGame(view,options,events){
     }
   }
   window.addEventListener('keydown',e=>{
-    if(running&&e.code==='KeyE'&&!e.repeat)toggleDRS(c)
+    if(e.code==='KeyE'&&!e.repeat)pressDRS()
     if(!running||!action[e.code])return
     if(e.code==='Space'&&e.target.closest('button'))return
     e.preventDefault()
@@ -427,8 +440,11 @@ export async function createGame(view,options,events){
     const now=performance.now()
     // A suspended tab or a late join can miss the entire green phase. Show
     // green locally before releasing the car, without a second countdown.
-    if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
-    if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
+    // Closing the viewer repaints the paused track, not the race clock.
+    if(!pausedAt){
+      if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
+      if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
+    }
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.78)
     crowd(s,economical)
     chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0)
@@ -494,7 +510,7 @@ export async function createGame(view,options,events){
     if(inside&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
     if(cockpit)cockpit.mesh.visible=inside
     if(inside){
-      cockpit.animate(c,gear)
+      if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced))dirty=true
       camera.position.copy(p).addScaledVector(front,-.11-seat*.055).addScaledVector(bank,.88+shake-seat*.005).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // Raise the eye line so the road opens beneath the halo and the wheel
@@ -521,7 +537,8 @@ export async function createGame(view,options,events){
       viewMode==='tcam'?58+zoom*.72+Math.max(0,1.25-camera.aspect)*20:
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
-    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside?1:.55,tunnel,reduced)
+    const glassWasActive=atmosphere.glass.active
+    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,tunnel,reduced,c)
     chunks.setConditions(env,delta)
     const wet=env.wet*(1-tunnel*.96)
     spray.update(delta,env,front,c.speed)
@@ -531,18 +548,31 @@ export async function createGame(view,options,events){
     // Lock-up smoke follows the near-ground tyre contact, then drifts off
     // the line. The first paired burst doesn't depend on display frame rate.
     const slide=Math.max(c.condition.slide||0,clamp((c.skid-.52)*1.8,0,1))*clamp((v-8)/16,0,1)*Math.max(0,1-3*wet)
-    const smokeLevel=c.speed<0?0:Math.max(c.lockSmoke,slide)
+    const smokeLevel=c.speed<0||repair||c.raining||wet>.33?0:Math.max(c.lockSmoke,slide)
     if(smokeLevel>.01&&running){
-      smokeAcc=Math.min(9,smokeAcc+smokeLevel*delta*72)
+      smokeAcc=Math.min(7,smokeAcc+Math.sqrt(smokeLevel)*delta*(economical?50:77))
       while(smokeAcc>=1&&delta>0){
         smokeAcc-=1
-        const axle=slide>c.lockSmoke&&Math.random()<.58?-1.55:1.52
-        const contact=axle-Math.random()*v*delta*.68
+        const axle=slide>c.lockSmoke&&Math.random()<.58?-1.58:1.54
+        // The batch advances by delta below. Offset newborn particles by
+        // their own first step, so even a slow frame starts at the tyre.
+        const contact=axle-v*delta*(.16+Math.random()*.78)
         for(let sign=-1;sign<=1;sign+=2){
-          const shoulder=sign*(.91+Math.random()*.17),drift=sign*(.82+Math.random()*2.6)+env.wind*.45
-          smoke.spawn(p.x+side.x*shoulder+front.x*contact,p.y+front.y*contact+.05+Math.random()*.09,p.z+side.z*shoulder+front.z*contact,
-            front.x*v*.23+side.x*drift,.89+Math.random()*1.95+front.y*v*.23,front.z*v*.23+side.z*drift,
-            .62+Math.random()*.56,.3+Math.random()*.32,.54+.59*smokeLevel)
+          const i=(axle<0?2:0)+(sign>0?1:0)
+          if(c.condition.broken&(1<<i))continue
+          const shoulder=sign*(.85+Math.random()*.13),drift=sign*(.46+Math.random()*1.2)+env.wind*.52
+          const load=clamp(1-c.load*sign*.49,.42,1.46),density=(.28+.91*smokeLevel)*load
+          // Flat, dense wake laid down at the contact patch. The thinner
+          // second layer rolls up the outer sidewall in the wheel vortex.
+          smoke.spawn(p.x+side.x*shoulder+front.x*contact,p.y+front.y*contact+.064,p.z+side.z*shoulder+front.z*contact,
+            front.x*v*.16+side.x*drift,.44+Math.random()*.91+front.y*v*.16,front.z*v*.16+side.z*drift,
+            1.04+Math.random()*.68,.42+Math.random()*.24,density)
+          if(axle>0&&c.lockSmoke>.13){
+            const ribbon=sign*(1.04+.063*Math.random()),ahead=1.47+Math.random()*.27-v*delta*.63
+            smoke.spawn(p.x+side.x*ribbon+front.x*ahead,p.y+front.y*ahead+.53+Math.random()*.19,p.z+side.z*ribbon+front.z*ahead,
+              front.x*v*.63+side.x*drift,2.2+Math.random()*1.62+front.y*v*.63,front.z*v*.63+side.z*drift,
+              .55+Math.random()*.39,.51+Math.random()*.27,density*.68)
+          }
         }
       }
     }else smokeAcc=1
@@ -552,21 +582,22 @@ export async function createGame(view,options,events){
           side.x*sign*2,1.7,side.z*sign*2,.54,.48,Math.min(.78,v/55))
       }
     }
-    dust.update(delta,renderer.domElement.height,.35+.65*env.lightLevel)
+    dust.update(delta,.35+.65*env.lightLevel)
     sparks(delta,p,side,front,c)
     const smokeWasActive=smoke.active
-    smoke.update(delta,renderer.domElement.height,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
+    smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     updateGhosts(now,Math.min(delta,.05),economical)
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
-    if(repair||dirty||moving||v!==0||smokeWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+    if(repair||dirty||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
       const shadowMs=options.quality==='high'&&!software?0:economical?64:32
       if(!running||dirty||now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
-      renderer.render(scene,camera);dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
-      if(lights===6)gridLocked=false
+      renderer.render(scene,camera);atmosphere.glass.render(renderer)
+      dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
+      if(!pausedAt&&lights===6)gridLocked=false
     }
     view.root.classList.toggle('cockpit',inside)
     const speed=String(Math.round(Math.abs(v)*3.6))
@@ -678,8 +709,18 @@ export async function createGame(view,options,events){
     raf=requestAnimationFrame(tick)
   }
   return {
+    inspect(host){
+      if(running||inspection)return
+      if(cockpit)cockpit.mesh.visible=false
+      inspection=openCarView(host,renderer,car,animateCar,crew,c.tyre,limited)
+    },
+    closeInspection(){
+      if(!inspection)return
+      inspection.close();inspection=null;resize();dirty=true;draw(0);atmosphere.clear()
+    },
     start(fresh,conditionState,config){
       if(running)return
+      if(inspection){inspection.close();inspection=null}
       stick.hidden=options.stick==='buttons'
       document.querySelector('.steer').style.display=stick.hidden?'':'none'
       if(conditionState)conditions.applySnapshot(conditionState)
@@ -687,11 +728,10 @@ export async function createGame(view,options,events){
         repair=null;awaitBrakeRelease=false;debris.clear();crew.hide();telemetry.reset()
         sharedGrid=Number.isFinite(conditionState?.startAt)
         gridLocked=true
-        spray.clear()
+        spray.clear();atmosphere.clear()
         dust.clear();smoke.clear();smokeAcc=1
         gridEpoch=performance.now()+(sharedGrid?conditionState.startAt-Date.now():0)
-        c=newCar(!config)
-        view.root.querySelector('#health').hidden=!!config
+        c=newCar(options.durability)
         lastMapUpdate=-Infinity
         if(local&&!config)setGhosts([])
         local=config?localRace(c,config,events.raceOrder,hit=>{
@@ -710,6 +750,7 @@ export async function createGame(view,options,events){
         prevS=c.s;prevX=c.x;prevYaw=c.yaw;c.contacts=contacts;lights=-1;seat=0;drivingView=null;acc=0;netClock=0;envClock=0
         for(const g of ghosts.values()){g.motion.clear();g.rig.group.visible=false;g.lastDamage=undefined}
       }else if(!sharedGrid&&pausedAt)gridEpoch+=performance.now()-pausedAt
+      pausedAt=0;syncDurability()
       frameRate.reset(fresh);adjustResolution=false;view.fps.textContent=''
       reset();readInput(input);resize();draw();previous=performance.now()
       if(repair)pitSounds(repair.duration,repair.progress,options)
@@ -734,9 +775,10 @@ export async function createGame(view,options,events){
     setTyre(index){
       if(!running||!c||!tyres[index])return false
       const ok=changeTyres(c,tyres[index])
-      if(ok){dirty=true;draw(0)}
+      if(ok){if(options.camera==='cockpit')cockpit?.press('tyre');dirty=true;draw(0)}
       return ok
     },
+    syncDurability,
     refreshOptions(){resize();dirty=true;if(running)draw(0)},
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},

@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Scene} from 'three'
 import {makeDebris} from '../debris.js'
-import {newCar,rivalImpact,advance,step} from '../drive.js'
+import {newCar,rivalImpact,advance,step,fitTyres} from '../drive.js'
 import {resolvePairs} from '../race-contact.js'
-import {applyDamage,updateCondition} from '../damage.js'
+import {applyDamage,updateCondition,setDurability,packCondition,limping} from '../damage.js'
 
 test('Disabled durability keeps all parts fresh without suppressing impact motion',()=>{
   const c=newCar(false);c.speed=70;c.skid=1
@@ -13,6 +13,28 @@ test('Disabled durability keeps all parts fresh without suppressing impact motio
   assert.equal(c.speed,66);assert.ok(c.condition.slide>0)
   assert.deepEqual(c.condition.rubber,[1,1,1,1]);assert.equal(c.condition.body,1)
   assert.equal(c.condition.broken,0);assert.equal(c.condition.flat,0);assert.equal(c.condition.fragments.length,0)
+})
+
+test('Switching durability mid-slide suspends damage until the same car is serviced',()=>{
+  const c=Object.assign(newCar(),{speed:58,timed:true,elapsed:82,release:false})
+  const hit={normal:36,wheel:true,side:1,along:1,dv:-4,dx:-.6,spin:-2,force:1}
+  rivalImpact(c,hit);updateCondition(c,54,.1,false)
+  const worn=packCondition(c.condition),omega=c.condition.omega
+  assert.ok(worn&&omega&&limping(c.condition))
+  setDurability(c,false)
+  assert.equal(packCondition(c.condition),0);assert.equal(c.condition.gripLoss,0)
+  assert.equal(c.condition.omega,omega);assert.equal(c.speed,54);assert.equal(c.elapsed,82)
+  rivalImpact(c,{...hit,side:-1,spin:2});updateCondition(c,50,200,true)
+  const nextSpin=c.condition.omega
+  assert.equal(packCondition(c.condition),0);assert.equal(c.speed,50)
+  setDurability(c,true)
+  assert.equal(packCondition(c.condition),worn);assert.equal(c.condition.omega,nextSpin)
+  assert.equal(c.condition.fragments.length,0)
+  setDurability(c,false);c.service=true;c.speed=0;fitTyres(c,c.tyre,2.5)
+  assert.equal(c.durability,false);assert.equal(c.elapsed,84.5)
+  setDurability(c,true)
+  assert.equal(packCondition(c.condition),0);assert.ok(!limping(c.condition))
+  applyDamage(c,12,1,1);assert.ok(c.condition.front<1)
 })
 
 test('A hard wheel hook spins the chassis across continuing forward momentum, a brush does not',()=>{
