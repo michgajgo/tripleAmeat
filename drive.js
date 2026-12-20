@@ -27,8 +27,8 @@ export function rivalImpact(c,hit){
   c.hit=force;c.spark=force;c.wall=1;c.impact=Math.max(c.impact,.24*force)
 }
 export function newCar(durability=true){
-  const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    durability,condition:newCondition(),box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
+  const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
+    durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,load:0,skid:0,reverseHold:0,progress:0,
     springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
@@ -49,7 +49,7 @@ export function changeTyres(c,tyre){
 }
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!tyres.includes(tyre))return
-  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1
+  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
   c.wallCooldown=c.manualBrake=c.lockSmoke=c.heaveRate=0
@@ -178,7 +178,7 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   // A fast rise in pedal pressure briefly locks the fronts. Assisted corner
   // braking and smoothly fed-in pedal pressure don't trigger this puff.
   const spike=clamp((brake-c.manualBrake-.24)*2,0,1)*clamp((brake-.57)/.36,0,1)
-  const smoke=reverse||off||c.pit?0:spike*clamp((v-12)/17,0,1)*Math.max(0,1-3*c.wet)
+  const smoke=reverse||off||c.pit||c.raining?0:spike*clamp((v-12)/17,0,1)*Math.max(0,1-3*c.wet)
   c.manualBrake=approach(c.manualBrake,brake,brake>c.manualBrake?.017:.04)
   c.lockSmoke=Math.max(smoke,c.lockSmoke-.0085)
   const auto=autoBrake&&!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
@@ -212,6 +212,7 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const target=3820+v/(reverse?21:ratios[c.gear])*8500+c.gas*490+kick
   c.rpm=approach(c.rpm,target,.034)
   c.spin=(c.spin-c.speed*step/.364)%(Math.PI*2)
+  c.frontSpin=(c.frontSpin-c.speed*step/.364*(1-clamp(c.lockSmoke*1.65,0,1)))%(Math.PI*2)
 }
 
 function pitLane(c){

@@ -1,8 +1,14 @@
 import * as T from 'three'
-import {at,clamp,pitBox,ease} from './track.js'
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {at,pitBox,ease} from './track.js'
+import {paintedTexture,wordmark,brass} from './apx-livery.js'
 
 const ramp=(t,a,b)=>ease((t-a)/(b-a))
-const teal=0x00ded3,ink=0x0c1822,navy=0x183245,white=0xeafaff,glove=0x10141b,amber=0xffb639,metal=0x97a9bd
+const ink=0x17171b,suit=0x303038,pad=0x202027,glove=0x101114,amber=0xf3b352,metal=0x999ba2
+
+export function serviceStage(t){
+  return t<.14?'정비팀 진입':t<.24?'차체 들어 올리기':t<.41?'휠 분리':t<.69?'새 타이어 장착':t<.79?'휠 고정':t<.87?'차체 내리기':'출발 준비'
+}
 
 // An individual pit stall is drawn in the same local coordinates as the car.
 export function makeStall(scene){
@@ -27,110 +33,206 @@ export function makeStall(scene){
   return {set,group:g}
 }
 
-// Six articulated crew, the jacks, air guns and suit details share three
-// instance buffers. All phases are fractions of the actual service duration.
-export function makeCrew(scene,parts){
+function overalls(){
+  const map=paintedTexture(1024,512,g=>{
+    g.fillStyle='#26262c';g.fillRect(0,0,1024,512)
+    for(const x of [256,768]){
+      g.save();g.translate(x,0)
+      for(const s of [-1,1]){
+        g.save();g.scale(s,1)
+        g.fillStyle='#111117';g.fill(new Path2D('M101 0L164 175L103 391L126 512H256V0Z'))
+        g.fillStyle='#be8b4e';g.fill(new Path2D('M93 0L175 162L113 380L152 174L77 0Z'))
+        g.fillStyle='#d8b27e';g.fillRect(173,190,3,114);g.restore()
+      }
+      if(x===256){g.fillStyle='#111116';g.fillRect(-3,0,6,512)}
+      wordmark(g,0,157,240,49)
+      g.translate(x===256?62:0,232);g.scale(x===256?.52:1,1)
+      g.fillStyle='#edbf78';g.fill(new Path2D('M-46 0H48V30L-4 137H-33L19 29H-46Z'))
+      g.restore()
+    }
+    g.fillStyle='#131316';g.fillRect(0,412,1024,58);g.fillStyle='#b98e54';g.fillRect(0,404,1024,6)
+  })
+  return new T.MeshStandardMaterial({map,roughness:.81})
+}
+
+// Four wheel-gun operators and two jack operators, with a pair of tyre
+// carriers per corner. Articulation, tools and clothes share instance buffers.
+export function makeCrew(scene,parts,spareTread){
   const group=new T.Group(),temp=new T.Object3D(),color=new T.Color()
-  const material=new T.MeshStandardMaterial({roughness:.5,metalness:.15})
+  const material=new T.MeshStandardMaterial({roughness:.69,metalness:.06})
+  const polished=new T.MeshStandardMaterial({roughness:.23,metalness:.58})
   const batch=(geo,n,mat=material)=>{
     const m=new T.InstancedMesh(geo,mat,n)
+    m.castShadow=m.receiveShadow=!mat.transparent
     m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);group.add(m);return m
   }
-  const spheres=batch(new T.SphereGeometry(1,14,10),250),boxes=batch(new T.BoxGeometry(),160)
-  const bars=batch(new T.CylinderGeometry(1,1,1,10),180)
-  const shadows=batch(new T.CircleGeometry(1,16),16,new T.MeshBasicMaterial({transparent:true,opacity:.38,depthWrite:false}))
-  const sets=[spheres,boxes,bars,shadows]
-  const extras=parts.slice(0,4).map(part=>{const m=part.clone(true);group.add(m);return m})
-  const up=new T.Vector3(0,1,0),delta=new T.Vector3()
+  const spheres=batch(new T.SphereGeometry(1,12,8),300),boxes=batch(new RoundedBoxGeometry(1,1,1,1,.14),128)
+  const bars=batch(new T.CylinderGeometry(1,1,1,10),260),lenses=batch(new T.SphereGeometry(1,20,12),60,polished)
+  const profile=[[.74,-.5],[.87,-.38],[.83,-.18],[.94,.1],[1,.28],[.92,.43],[.52,.5]]
+  const jackets=batch(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),24,-Math.PI/2),14,overalls())
+  const shadows=batch(new T.CircleGeometry(1,18),32,new T.MeshBasicMaterial({transparent:true,opacity:.44,depthWrite:false}))
+  const sets=[spheres,boxes,bars,lenses,jackets,shadows]
+  // Each tyre follows a continuous path from pickup to departure. Both sets
+  // share the player's actual compound, sidewall lettering and wheel geometry.
+  const tyres=Array.from({length:8},(_,i)=>{
+    const wheel=parts[i%4].clone(true);wheel.name=(i<4?'used':'new')+i%4
+    // Reuse only the compound on replacements. A used tread keeps its wear
+    // and puncture as the carrier takes it away, even after the hand-off.
+    if(i>=4)wheel.getObjectByName('tread').material=spareTread
+    wheel.traverse(o=>{if(o.isMesh&&!o.material.transparent)o.receiveShadow=o.castShadow=true})
+    group.add(wheel);return wheel
+  })
+  const up=new T.Vector3(0,1,0),delta=new T.Vector3(),arm=new T.Vector3(),pole=new T.Vector3()
   group.visible=false;scene.add(group)
+  let x,z,angle,sn,cs
+  function station(px,pz,yaw){x=px;z=pz;angle=yaw;sn=Math.sin(yaw);cs=Math.cos(yaw)}
   function write(m,tint){
     temp.updateMatrix();m.setMatrixAt(m.count,temp.matrix);m.setColorAt(m.count++,color.setHex(tint))
   }
+  function point(a,b,c){temp.position.set(x+a*cs+c*sn,b,z-a*sn+c*cs)}
+  function shape(m,tint,a,b,c,w,h,d,tilt=0){
+    point(a,b,c);temp.rotation.set(tilt,angle,0,'YXZ');temp.scale.set(w,h,d);write(m,tint)
+  }
+  function ball(tint,a,b,c,w,h,d,tilt){shape(spheres,tint,a,b,c,w,h,d,tilt)}
+  function box(tint,a,b,c,w,h,d,tilt){shape(boxes,tint,a,b,c,w,h,d,tilt)}
+  function link(tint,a,b,c,u,v,w,r){
+    point((a+u)*.5,(b+v)*.5,(c+w)*.5)
+    delta.set((u-a)*cs+(w-c)*sn,v-b,-(u-a)*sn+(w-c)*cs)
+    temp.scale.set(r,delta.length(),r);temp.quaternion.setFromUnitVectors(up,delta.normalize());write(bars,tint)
+  }
+  function contact(a,c,w,d){shape(shadows,0x040409,a,.033,c,w,d,1,-Math.PI/2)}
+
+  // IK with an outside elbow pole: each wrist stays on its moving tyre,
+  // pneumatic handle or jack bar, including during the hand-off.
+  function reach(k,sy,lean,hx,hy,hz){
+    const sx=k*.202
+    arm.set(hx-sx,hy-sy,hz-lean)
+    const bend=Math.sqrt(Math.max(.003,.098-arm.lengthSq()*.25))
+    arm.normalize();pole.set(k*.49,-.85,-.68);pole.addScaledVector(arm,-arm.dot(pole)).setLength(bend)
+    const ex=(sx+hx)*.5+pole.x,ey=(sy+hy)*.5+pole.y,ez=(lean+hz)*.5+pole.z
+    ball(suit,sx,sy,lean,.091,.1,.1)
+    link(suit,sx,sy,lean,ex,ey,ez,.084)
+    link(brass,sx+(ex-sx)*.11,sy+(ey-sy)*.11,lean+(ez-lean)*.11,sx+(ex-sx)*.25,sy+(ey-sy)*.25,lean+(ez-lean)*.25,.088)
+    ball(pad,ex,ey,ez,.086,.085,.083);link(pad,ex,ey,ez,hx,hy,hz,.063)
+    link(brass,ex*.39+hx*.61,ey*.39+hy*.61,ez*.39+hz*.61,ex*.32+hx*.68,ey*.32+hy*.68,ez*.32+hz*.68,.065)
+    ball(glove,hx,hy,hz,.057,.071,.078,-.24)
+    ball(ink,hx-k*.043,hy+.022,hz+.016,.027,.032,.056)
+  }
+  function mechanic(job,work,step,y,reachZ,signal=0){
+    const jack=job==='jack',carrier=job==='carrier'
+    const hip=.86-(jack?.24:carrier?.31:.43)*work+Math.abs(step)*.19
+    const lean=.035+(jack?.17:carrier?.30:.257)*work,sy=hip+.437-lean*.41
+    contact(0,.03,.405,.55)
+    for(const k of [-1,1]){
+      const knee=.13+(k<0?.06:.226)*work+k*step*.38,kh=hip*.54+k*.145*work
+      const foot=k*step+(k<0?-.303:.104)*work,heel=.097+Math.max(0,step*k)*.42
+      link(suit,k*.113,hip,0,k*.178,kh,knee,.099)
+      ball(ink,k*.178,kh,knee,.106,.111,.107)
+      link(pad,k*.178,kh,knee,k*.175,heel,foot,.079)
+      box(glove,k*.175,heel,foot+.055,.159,.139,.285)
+      box(ink,k*.175,heel-.06,foot+.055,.166,.046,.3)
+      box(brass,k*.175,heel+.012,foot+.19,.136,.022,.02)
+      const wave=k===1?signal:0
+      const handX=jack?k*.17:carrier?k*.166:k*.046+wave*.235
+      const handY=jack?y:carrier?y+.125+k*.131:y-.056+k*.052+wave*.57
+      reach(k,sy,lean,handX,handY,reachZ+(carrier?0:k*.061)-wave*.19)
+    }
+    ball(ink,0,hip,.014,.19,.149,.149)
+    const tilt=Math.atan2(lean,sy-hip)
+    shape(jackets,0xffffff,0,(sy+hip)*.5,lean*.5,.226,Math.hypot(sy-hip,lean)+.15,.149,tilt)
+    const head=sy+.204-.045*work,face=lean+.054+.061*work,nod=.08+work*.31-signal*.25
+    ball(glove,0,head-.131,face-.059,.114,.135,.119)
+    shape(lenses,jack?brass:ink,0,head,face,.146,.166,.166,nod)
+    shape(lenses,jack?ink:brass,0,head+.038,face+.013,.148,.124,.169,nod)
+    shape(lenses,0x202833,0,head-.014,face+.056,.149,.083,.139,nod)
+    shape(lenses,0x7f8e9a,0,head+.008,face+.083,.124,.012,.11,nod)
+    ball(pad,0,head-.086,face+.056,.127,.061,.131,nod)
+    for(const k of [-1,1]){
+      ball(ink,k*.146,head-.013,face,.024,.063,.063)
+      ball(metal,k*.168,head-.013,face,.009,.024,.024)
+    }
+  }
   function draw(car,t,base,reduced){
-    const lift=.138*ramp(t,.21,.31)*(1-ramp(t,.72,.8))
-    const out=ramp(t,.31,.48)*(1-ramp(t,.56,.71))
-    car.lift=lift;car.install=t;car.wheelOut=out*.54
+    const lift=.123*ramp(t,.142,.237)*(1-ramp(t,.785,.86))
+    const remove=ramp(t,.286,.406),insert=1-ramp(t,.594,.688)
+    const arrival=reduced?1:ramp(t,0,.189)*(1-ramp(t,.842,1))
+    const work=ramp(t,.073,.213)*(1-ramp(t,.79,.928))
+    const pace=reduced?0:Math.sin(t*83)*(1-work)*.19
+    const garage=Math.max(3.1,pitBox.right-car.x+1.25)
+    car.lift=lift;car.install=t;car.wheelOut=.554*remove*insert
     group.visible=true;group.position.copy(base.position);group.quaternion.copy(base.quaternion)
     for(const m of sets)m.count=0
-    for(let i=0;i<6;i++){
-      const jack=i>=4,sign=i%2?1:-1,front=i<2||i===4
-      const phase=t-(i%3)*.007,arrival=reduced?1:ramp(phase,0,.24)*(1-ramp(phase,.76,.985))
-      const work=ramp(phase,.14,.3)*(1-ramp(phase,.73,.88))
-      // The far-side pair runs around the ends of the car, not through it.
-      const far=!jack&&sign<0,turn=far?ramp(arrival,.63,1):arrival
-      const angle=(jack?(front?0:Math.PI):-sign*Math.PI/2)*turn-Math.PI/2*(1-turn)
-      const sn=Math.sin(angle),cs=Math.cos(angle)
-      const stance=.65*(1-work),dist=jack?(front?3.38:3.1)+stance:1.87+.25*stance+out*.26
-      const start=Math.max(3.3,pitBox.right-car.x+1.5),travel=far?ramp(arrival,0,.7):arrival
-      const x=(start+(jack?.6:0))*(1-travel)+(jack?.52:sign*dist)*travel
-      const z=(front?-1:1)*(jack?dist:far?4.15*(1-turn)+(front?1.54:1.58)*turn:front?1.54:1.58)
-      function point(a,b,c){return temp.position.set(x+a*cs+c*sn,b,z-a*sn+c*cs)}
-      function shape(m,tint,a,b,c,w,h,d,tilt=0){
-        point(a,b,c);temp.rotation.set(tilt,angle,0,'YXZ');temp.scale.set(w,h,d);write(m,tint)
-      }
-      function link(tint,a,b,c,u,v,w,r){
-        point((a+u)*.5,(b+v)*.5,(c+w)*.5)
-        delta.set((u-a)*cs+(w-c)*sn,v-b,-(u-a)*sn+(w-c)*cs)
-        temp.scale.set(r,delta.length(),r);temp.quaternion.setFromUnitVectors(up,delta.normalize());write(bars,tint)
-      }
-      const ball=(...args)=>shape(spheres,...args),box=(...args)=>shape(boxes,...args)
-      const step=reduced?0:Math.sin(phase*66)*(1-work)*.17
-      const hip=.81-(jack?.21:.36)*work,lean=(jack?.19:.33)*work
-      const shoulder=hip+.426-lean*.34,reach=jack?.36+.17*work:.37+(dist-1.45-.54*out)*work
-      const gunY=jack?.87-lift*2:.37+lift+.31*(1-work)+(reduced?0:.012*Math.sin(t*172)*work)
-      shape(shadows,0x05090e,0,.025,.03,.47,.64,1,-Math.PI/2)
+    // The jack handle pivots down with lift, then swings out of the way
+    // only once the tyres take the load again.
+    for(const end of [-1,1]){
+      const parked=1-ramp(arrival,0,1),dist=(end<0?3.586:3.17)+parked*.35
+      station(parked*garage,end*dist,(end<0?0:Math.PI)+end*parked*1.25)
+      const bar=.43+lift*1.39,y=.976-lift*2.17
+      mechanic('jack',work,pace*end,y,bar)
+      box(ink,0,.089,.843,.288,.063,.514)
+      box(brass,0,.079+lift,1.037,.32,.042,.162)
       for(const k of [-1,1]){
-        const knee=k<0?.18:.37,kh=hip*.57+k*.075,foot=k*step+(k<0?-.29:.13)
-        link(navy,k*.125,hip,0,k*.2,kh,knee,.106)
-        ball(ink,k*.2,kh,knee,.109,.118,.107)
-        link(ink,k*.2,kh,knee,k*.19,.12,foot,.085)
-        box(glove,k*.19,.082,foot+.05,.177,.146,.29)
-        box(teal,k*.19,.067,foot+.195,.178,.047,.016)
+        link(metal,k*.096,.071,.72,k*.096,.075+lift,1.041,.024)
+        link(ink,k*.13,.089,.806,k*.212,.089,.806,.083)
+        link(metal,k*.212,.089,.806,k*.226,.089,.806,.044)
       }
-      ball(ink,0,hip,.015,.215,.162,.16)
-      ball(navy,0,(hip+shoulder)*.5,lean*.53,.237,.326,.164,lean*1.9)
-      box(ink,0,hip+.05,.035,.45,.078,.292,lean)
-      box(teal,0,shoulder-.072,lean-.136,.38,.095,.027,lean*1.8)
-      for(let n=-1;n<=1;n++)box(white,n*.058,shoulder-.081,lean-.156,.033,.06,.018,lean*1.8)
-      for(const k of [-1,1]){
-        const elbow=.245+lean*.66,ey=shoulder-.25,hand=jack?k*.145:k*.049
-        ball(teal,k*.225,shoulder,lean,.109,.11,.111)
-        link(navy,k*.224,shoulder,lean,k*.292,ey,elbow,.085)
-        link(white,k*.232,shoulder-.05,lean+.03,k*.248,shoulder-.093,lean+.062,.09)
-        link(ink,k*.292,ey,elbow,hand,gunY,reach,.072)
-        ball(glove,hand,gunY,reach,.074,.081,.092)
-        ball(teal,hand,gunY+.043,reach,.057,.037,.064)
-      }
-      const head=shoulder+.187,face=lean+.115
-      ball(ink,0,head-.14,face-.073,.155,.114,.149)
-      ball(jack?amber:white,0,head,face,.167,.187,.183,.27)
-      ball(ink,0,head-.022,face+.071,.172,.12,.15,.38)
-      ball(0x125468,0,head-.012,face+.095,.163,.085,.133,.41)
-      ball(0x8fe9fa,0,head+.003,face+.135,.141,.023,.092,.39)
-      ball(teal,0,head+.142,face-.02,.064,.049,.145,.27)
-      for(const k of [-1,1])ball(ink,k*.162,head,face,.022,.058,.056)
-      if(jack){
-        const axle=.77+.23*work
-        box(ink,0,.11,axle,.42,.105,.75)
-        box(amber,0,.14+lift,axle+.3,.37,.09,.22)
-        link(metal,0,.14,axle,0,gunY,reach,.034)
-        link(ink,-.22,gunY,reach,.22,gunY,reach,.036)
-        for(const k of [-1,1])ball(glove,k*.23,.098,axle,.06,.09,.09)
-      }else{
-        box(amber,0,gunY+.01,reach,.129,.148,.218)
-        link(metal,0,gunY,reach+.08,0,gunY,reach+.156,.046)
-        box(glove,0,gunY-.098,reach-.031,.066,.134,.07,.27)
-        const spare=extras[i],old=t>.55
-        spare.visible=!(old&&(car.condition.broken&(1<<i)))
-        const slide=old?ramp(t,.55,.91):1-ramp(t,.22,.55)
-        // The spare arrives at the loose hub exactly as the removed tyre
-        // takes its place on the floor. Keep both at the same contact height.
-        const offset=.74+slide*.62
-        spare.position.set(x*(1-turn)+sign*(1.38+.21*slide)*turn,.365+lift*(1-slide),z+(old?1:-1)*(front?1:-1)*offset)
-        spare.rotation.set((front?1:-1)*(old?1:-1)*offset/.364,0,sign*.08)
+      link(brass,0,.096,.805,0,y,bar,.031);link(ink,-.247,y,bar,.247,y,bar,.028)
+    }
+    for(let i=0;i<4;i++){
+      const sign=i%2?1:-1,front=i<2,end=front?-1:1,axle=front?-1.54:1.58,hub=front?.839:.789
+      const broken=car.condition.broken&(1<<i),flat=car.condition.flat&(1<<i)
+      const phase=t-.004*i,retract=ramp(phase,.265,.336)*(1-ramp(phase,.637,.7))
+      const ready=ramp(phase,.743,.813)*(1-ramp(phase,.855,.942))
+      const engage=work*(1-retract)*(1-ready)
+      // The far-side gunner rounds the nose or tail, never the cockpit.
+      const across=sign<0?ramp(arrival,0,.69):arrival,turn=sign<0?ramp(arrival,.61,1):arrival
+      const distance=1.856+.42*retract+.17*ready
+      station((garage+.65)*(1-across)+sign*distance*across,end*4.32*(1-turn)+axle*turn,-Math.PI/2*(1-turn+sign*turn))
+      const burst=!reduced&&((phase>.204&&phase<.277)||(phase>.687&&phase<.766))
+      const gunY=.365+lift+.31*(1-work)+(burst?.009*Math.sin(phase*248):0)
+      const gunZ=.439+.196*engage
+      mechanic('gun',work,pace*sign,gunY,gunZ,ready)
+      box(brass,0,gunY,gunZ,.136,.123,.205)
+      link(ink,0,gunY,gunZ-.117,0,gunY,gunZ-.07,.056)
+      link(metal,0,gunY,gunZ+.088,0,gunY,gunZ+.207,.04)
+      link(burst?amber:ink,0,gunY,gunZ+.161,0,gunY,gunZ+.205,.049)
+      box(glove,0,gunY-.09,gunZ-.043,.058,.137,.07,.24)
+      link(ink,0,gunY-.137,gunZ-.05,.129,.065,gunZ-.141,.014)
+      link(ink,.129,.065,gunZ-.141,.353,.035,.127,.014)
+      link(ink,.353,.035,.127,.317,.034,-.501,.014)
+      station(0,axle,-sign*Math.PI/2)
+      link(pad,0,.365+lift,-.567,0,.365+lift,-.686,.147)
+      link(metal,0,.365+lift,-.677,0,.365+lift,-hub,.057)
+      for(let j=0;j<2;j++){
+        const used=j===0,tyre=tyres[i+4*j],offset=used?remove:insert
+        const clear=used?ramp(phase,.368,.549):1-ramp(phase,.444,.609)
+        const along=used?end:-end
+        const move=(1-arrival)*(sign>0?Math.max(1,garage-1.5):.52)
+        const px=hub+.554*offset+.14*clear+move*clear
+        const dz=along*(used?.95:.777)*clear
+        // The outside carriers go around the ends with the gunner. Only
+        // the tyre in their hands follows them back towards the garage.
+        const away=sign<0?1-ramp(arrival,0,.62):0,round=sign<0?1-ramp(arrival,.61,1):0
+        const detour=(end*(used?4.64:3.88)-axle-dz)*round
+        const tx=sign*px+(garage+.38+px)*away*clear,tz=axle+dz+detour*clear
+        const radius=used&&flat?.282:.365
+        const height=lift+(.365-radius)*ramp(lift,0,.09)
+        const y=radius+height*(1-clear)+.046*clear*work+.048*Math.sin(clear*Math.PI)
+        tyre.visible=!(used&&broken);tyre.position.set(tx,y,tz)
+        tyre.rotation.set((front?car.frontSpin:car.spin)+dz/.364,0,sign*.076*clear,'YXZ')
+        tyre.scale.set(1,radius/.365,radius/.365)
+        station(tx,tz,0)
+        if(tyre.visible)contact(0,0,.31,.446)
+        const hold=used?1-ramp(phase,.57,.79):ramp(phase,.29,.47)
+        const active=work*(.76+.24*hold),apart=.42+.056*(1-active)
+        const mx=Math.max(1.39,px+.359)+(move+.254*work*(1-hold))*(1-clear)
+        const sx=sign*mx+(garage+.38+px)*away,mz=axle+dz+detour+along*(apart+.082*(1-clear))
+        station(sx,mz,Math.atan2(tx-sx,tz-mz))
+        const grip=tyre.visible?Math.min(.56,Math.hypot(sx-tx,mz-tz)-.203):.33
+        mechanic('carrier',active,pace*along,y+.39*(1-work),grip)
       }
     }
     for(const m of sets){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
   }
-  return {draw,hide(){group.visible=false}}
+  return {group,draw,hide(){group.visible=false}}
 }

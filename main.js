@@ -15,13 +15,13 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:9}
+const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:10}
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
@@ -127,6 +127,7 @@ $('#expand').onclick=$('#raceExpand').onclick=async()=>{
 }
 const heading=title=>`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" type="button" aria-label="닫기"><i data-lucide="x"></i></button></div>`
 function show(title,body,kind='info'){
+  game?.closeInspection()
   closeBoard()
   panel.dataset.kind=kind
   panel.innerHTML=`${heading(title)}${body}`
@@ -389,10 +390,11 @@ function help(){
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
    <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>제동을 계속 누르면 멈춘 뒤 0.45초 후에 후진해요. 피트 박스를 지나쳤을 때도 후진할 수 있어요. 가속을 누르면 다시 전진해요.</p>
-   <p>화면 위 차량 그림을 누르면 부위별 내구도가 보여요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 주행 중 종류를 바꿔도 마모와 파손은 남아요.</p>
+   <p>설정에서 차량 내구성을 켜면 화면 위 차량 그림으로 부위별 내구도를 볼 수 있어요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 주행 중 종류를 바꿔도 마모와 파손은 남아요.</p>
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 정비팀이 1.5~3초 동안 수리하고 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
+   <p>일시 정지에서 ‘차량 보기’를 누르면 7번 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요.</p>
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
@@ -410,6 +412,10 @@ function settings(){
   show('설정',`<div class="prefs">
     <div class="prefRow prefGroup">제작자 <strong>성주현</strong></div>
     <button id="pickMap" class="prefRow prefGroup">맵 선택 <strong>${courseName}　›</strong></button>
+    <section class="prefGroup">
+      ${flip('durability','차량 내구성 <small>타이어 마모 · 펑크 · 부품 파손</small>',options.durability)}
+      <p class="hint">모든 모드에서 내 차에 적용돼요. 다시 켜면 수리하지 않은 손상이 돌아와요.</p>
+    </section>
     <section class="prefGroup">
       <h3>사운드</h3>
       ${flip('muted','음소거',options.muted)}
@@ -495,6 +501,7 @@ function settings(){
       if(state&&multi.role==='host')multi.broadcastEnv(state)
     }else{
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
+      if(key==='durability')game?.syncDurability()
     }
   }
   $('#openMulti').onclick=openMulti
@@ -598,6 +605,16 @@ function rankings(){
   }
 }
 
+function inspectCar(){
+  show('<span>7</span> APXGP',`<div id="carStage"></div>
+    <output id="serviceLabel" hidden></output>
+    <div class="angles" role="group" aria-label="차량 시점">
+      <button data-angle aria-pressed="true">앞</button><button data-angle aria-pressed="false">옆</button><button data-angle aria-pressed="false">뒤</button>
+      <button id="showService" aria-controls="serviceLabel" aria-pressed="false"><i data-lucide="play" fill="currentColor"></i><span>정비 재생</span></button>
+    </div>`,'car')
+  $('#panelTitle').translate=false
+  game.inspect($('#carStage'))
+}
 function pause(){
   if(loading||race.hidden)return
   closeTyreMenu()
@@ -607,6 +624,7 @@ function pause(){
       <button id="pickMap">${outline(route)}<span>${courseName}<small>맵 선택 <i data-lucide="chevron-right"></i></small></span></button>
       <button id="continue"><i data-lucide="play" fill="currentColor"></i>계속 주행</button>
       <button id="soloMode" ${multi.role?'disabled':''}><i data-lucide="trophy"></i>${multi.role?'방을 나가면 레이싱 가능':solo?`레이싱 모드 · ${solo.laps}랩 · ${levels[solo.level]}`:'레이싱 모드'}<i data-lucide="chevron-right"></i></button>
+      <button id="inspectCar"><i data-lucide="camera"></i>차량 보기</button>
       <button id="prefs"><i data-lucide="settings"></i>설정</button>
       <button id="guide"><i data-lucide="gamepad-2"></i>조작법</button>
       <button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button>
@@ -644,6 +662,7 @@ function pause(){
   rankings()
   $('#continue').onclick=resume;$('#prefs').onclick=settings;$('#guide').onclick=help
   $('#soloMode').onclick=setupRace
+  $('#inspectCar').onclick=inspectCar
   $('#restart').disabled=multi.role==='guest'
   $('#restart').onclick=()=>{
     if(multi.role==='guest')return

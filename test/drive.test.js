@@ -53,18 +53,24 @@ test('Water affects all five fresh tyres equally and the chassis settles after b
 })
 
 test('Only a sharp pedal application on a dry moving car creates a front lock-up puff',()=>{
-  const lock=({wet=0,speed=36,feather=false}={})=>{
+  const lock=({wet=0,speed=36,feather=false,raining=false}={})=>{
     const {car,drive}=session()
-    Object.assign(car,{wet,speed,release:false})
+    Object.assign(car,{wet,speed,release:false,raining})
     const peaks=[]
     for(let i=0;i<150;i++){
       drive({...brake,brake:feather?Math.min(1,i/120):1},step)
+      if(i===0&&speed>0){
+        assert.notEqual(car.spin,0)
+        if(car.lockSmoke===1)assert.equal(car.frontSpin,0)
+        else assert.equal(car.frontSpin,car.spin)
+      }
       peaks.push(car.lockSmoke)
     }
     return {peak:Math.max(...peaks),end:car.lockSmoke}
   }
   assert.deepEqual(lock(),{peak:1,end:0})
   assert.equal(lock({wet:.75}).peak,0)
+  assert.equal(lock({raining:true}).peak,0)
   assert.equal(lock({speed:0}).peak,0)
   assert.equal(lock({feather:true}).peak,0)
 })

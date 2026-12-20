@@ -115,9 +115,9 @@ export function quiet(){
 export function pitSounds(duration,progress,mix){
   if(!audible()||mix.muted)return
   const {level,pitch}=tools,t=ctx.currentTime,volume=(mix.volume??1)*(mix.sfx??1)
-  for(const [phase,freq,count] of [[.12,230,2],[.265,1540,7],[.68,1240,7],[.84,170,2]]){
+  for(const [phase,freq,count] of [[.14,230,2],[.205,1540,7],[.69,1240,7],[.845,170,2]]){
     for(let i=0;i<count;i++){
-      const when=t+duration*(phase-progress)+i*.022
+      const when=t+duration*(phase-progress)+i*Math.min(.022,duration*.012)
       if(when<t)continue
       pitch.setValueAtTime(freq*(1+i*.09),when)
       level.setValueAtTime(.001,when)
