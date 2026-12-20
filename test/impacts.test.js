@@ -30,7 +30,7 @@ test('Switching durability mid-slide suspends damage until the same car is servi
   setDurability(c,true)
   assert.equal(packCondition(c.condition),worn);assert.equal(c.condition.omega,nextSpin)
   assert.equal(c.condition.fragments.length,0)
-  setDurability(c,false);c.service=true;c.speed=0;fitTyres(c,c.tyre,2.5)
+  setDurability(c,false);Object.assign(c,{service:true,speed:0,pit:true,s:c.box,x:17});fitTyres(c,c.tyre,2.5)
   assert.equal(c.durability,false);assert.equal(c.elapsed,84.5)
   setDurability(c,true)
   assert.equal(packCondition(c.condition),0);assert.ok(!limping(c.condition))

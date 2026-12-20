@@ -26,28 +26,26 @@ for(let i=0;i<points.length;i++){
 const curve=new CatmullRomCurve3(spine,true)
 curve.arcLengthDivisions=14008
 const path=curve.getSpacedPoints(length)
-// OpenF1 9935, lap 16: smoothed elevation and speed projected onto this centreline every 10 m.
-const speed=new Float32Array(length)
+// OpenF1 9935, lap 16: smoothed elevation projected onto this centreline every 10 m.
 for(let s=0;s<length;s++){
   if(suzuka){
     // OpenF1 10002, driver 1 lap 16, registered to this centreline (+193 m).
     const u=s*suzukaHeight.length/length,i=Math.floor(u)
     path[s].y=suzukaHeight[i]+(suzukaHeight[(i+1)%suzukaHeight.length]-suzukaHeight[i])*(u-i)
-    speed[s]=96;continue
+    continue
   }
   if(yas){
     path[s].y=4+2.4*Math.sin(2*Math.PI*s/length)+4.3*Math.exp(-((s-510)**2)/36000)
-    speed[s]=92;continue
+    continue
   }
   if(monaco){
     const grades=[[0,4],[185,5],[580,42],[820,39],[1020,27],[1230,16],[1480,6],[2000,4],[3337,4]]
     const j=grades.findIndex(([m])=>m>s),[m,h]=grades[j-1],[n,k]=grades[j]
-    path[s].y=h+(k-h)*(s-m)/(n-m);speed[s]=81
+    path[s].y=h+(k-h)*(s-m)/(n-m)
     continue
   }
   const a=Math.floor(s/10),b=(a+1)%profile.length,t=(s-a*10)/Math.min(10,length-a*10)
   path[s].y=profile[a][0]*(1-t)+profile[b][0]*t
-  speed[s]=(profile[a][1]*(1-t)+profile[b][1]*t)/3.6
 }
 export function smooth(values,radius){
   return Float32Array.from({length},(_,i)=>{
@@ -83,15 +81,6 @@ export const angleDelta=a=>a>Math.PI?a-2*Math.PI:a< -Math.PI?a+2*Math.PI:a
 export function heading(s){
   const i=Math.floor(s),a=headings[wrap(i)]
   return a+angleDelta(headings[wrap(i+1)]-a)*(s-i)
-}
-// Work backwards from corner speeds, extending the braking zone before asking for stronger braking.
-export function brakingProfile(grip){
-  const targets=Float32Array.from(speed,v=>v*Math.sqrt(grip)+.7+Math.max(0,v-78)*.52)
-  for(let i=length*2-1;i>=0;i--){
-    const j=i%length,next=targets[(j+1)%length]
-    targets[j]=Math.min(targets[j],Math.sqrt(next*next+2*(19+next*.075)*grip))
-  }
-  return smooth(targets,32)
 }
 export {timingLine}
 export const grid={s:timingLine-10.8,x:2.85}

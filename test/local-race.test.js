@@ -72,3 +72,23 @@ test('Lap targets count full circuits, with signed progress and no extra result 
     race.advance(1);assert.equal(results,1);assert.ok(Math.abs(driver.distance-laps*length)<.001)
   }
 })
+
+test('Rival poses advance every frame at 60–240 Hz across the seam without moving contact state',()=>{
+  for(const hz of [60,120,144,240]){
+    const c=newCar(),race=localRace(c,{laps:3,level:1},()=>{},()=>{})
+    const [bot,...rest]=race.bots
+    for(const other of rest)other.retired=true
+    Object.assign(bot,{s:length-4,distance:length-4-timingLine,v:65,x:0,reaction:0})
+    c.s=1000
+    race.advance(.03)
+    let last=race.sample(bot).s
+    for(let i=0;i<hz/5;i++){
+      race.advance(1/hz)
+      const before=bot.s,pose=race.sample(bot),speed=wrap(pose.s-last)*hz
+      assert.equal(before,bot.s)
+      assert.ok(Math.abs(speed-pose.v)<3.5,hz+' Hz, '+speed+' vs '+pose.v)
+      last=pose.s
+    }
+    assert.ok(last<20)
+  }
+})

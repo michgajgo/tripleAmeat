@@ -339,11 +339,11 @@ function controls(wheel,m){
     lcd(car,gear)
     for(const key in caps){
       const {pad,shade}=caps[key],pressed=motion[key]
-      pad.position.z=.029-.0041*pressed
+      pad.position.z=.029-.0032*pressed
       const active=(key==='drs'&&car.drs)||(key==='pit'&&car.limiter)||(key==='es'&&car.boost)
       shade.emissiveIntensity=pressed*.95+(active?.83:.15)
     }
-    paddles[0].rotation.y=.21*motion.down;paddles[1].rotation.y=-.21*motion.up
+    paddles[0].rotation.y=.125*motion.down;paddles[1].rotation.y=-.125*motion.up
   }
 }
 
@@ -396,17 +396,30 @@ function thumb(wheel,sign,{leather,suede,thread,welt}){
     }
     a.finish();segment.name=(sign<0?'left':'right')+(tip?'ThumbPad':'ThumbBase');wheel.add(segment)
   })
-  const base=V(),bend=V(),pad=V(),axis=V(0,1,0),dir=V()
-  function align(group,a,b,length){
-    group.position.copy(a);dir.subVectors(b,a)
-    group.scale.y=dir.length()/length;group.quaternion.setFromUnitVectors(axis,dir.normalize())
+  // Constant bone lengths. Solve the knuckle as the intersection of the
+  // two reach spheres and keep the padded face oriented toward the wheel.
+  const base=V(),bend=V(),pad=V(),axis=V(),normal=V(),side=V(),yAxis=V(),zAxis=V()
+  const frame=new T.Matrix4(),out=V(0,0,1),upper=.044,lower=.032
+  joints[0].scale.y=upper/.036;joints[1].scale.y=lower/.023
+  function align(group,a,b){
+    yAxis.subVectors(b,a).normalize()
+    side.crossVectors(yAxis,out).normalize()
+    zAxis.crossVectors(side,yAxis)
+    group.position.copy(a)
+    group.quaternion.setFromRotationMatrix(frame.makeBasis(side,yAxis,zAxis))
   }
   return (action,reach,press)=>{
-    const [x,y]=buttons[action],lift=4*reach*(1-reach)*.012
-    base.set(sign*(.163-.012*reach),-.021+.017*reach,.052)
-    pad.set(sign*.126*(1-reach)+x*reach,.017+(y-.017)*reach,.037+.006*reach+lift-.004*press)
-    bend.set((base.x+pad.x)*.5-sign*.008,(base.y+pad.y)*.5-.003,.055+.009*reach+lift)
-    align(joints[0],base,bend,.036);align(joints[1],bend,pad,.023)
+    const [x,y]=buttons[action],lift=4*reach*(1-reach)*.009
+    // Oppose the thumb from the palm. Only the pad travels over the guard.
+    base.set(sign*(.156-.006*reach),-.008+.011*reach,.051)
+    pad.set(sign*.124*(1-reach)+x*reach,.028+(y-.028)*reach,.041+.003*reach+lift-.0032*press)
+    axis.subVectors(pad,base)
+    const d=axis.length(),along=(upper*upper-lower*lower+d*d)/(2*d)
+    axis.divideScalar(d)
+    normal.set(-sign*.28,-.46,1)
+    normal.addScaledVector(axis,-normal.dot(axis)).normalize()
+    bend.copy(base).addScaledVector(axis,along).addScaledVector(normal,Math.sqrt(Math.max(0,upper*upper-along*along)))
+    align(joints[0],base,bend);align(joints[1],bend,pad)
   }
 }
 
@@ -438,14 +451,18 @@ function driver(wheel,cabin,m){
     for(let i=0;i<4;i++){
       const y=.034-i*.0205,x=.182-i*.0012,r=.0109-.00045*i
       const f=i?{tube,dome}:index
-      f.tube(leather,path([[x-.011,y-.013,.029],[x+.005,y-.003,.018],[x+.011,y,.003],[x+.007,y,-.019],[x-.008,y+.002,-.028],[.146,y+.004,-.023]]),r,22,12)
+      const tip=i?-.023:-.055,fold=i?-.028:-.048
+      f.tube(leather,path([[x-.011,y-.013,.029],[x+.005,y-.003,.018],[x+.011,y,.003],[x+.007,y,-.019],[x-.008,y+.002,fold],[.146,y+.004,tip]]),r,22,12)
       f.dome(leather,[sign*(x+.003),y-.004,.017],r*1.14,r*1.1,r*1.18)
-      f.tube(suede,path([[.175,y,-.031],[.156,y,-.028],[.144,y+.004,-.023]]),r*.87,8,9)
-      f.dome(suede,[sign*.145,y+.004,-.022],r*.86,r*.88,r*.89)
+      f.tube(suede,path([[.175,y,fold-.003],[.156,y,tip-.003],[.144,y+.004,tip]]),r*.87,8,9)
+      f.dome(suede,[sign*.145,y+.004,tip+.001],r*.86,r*.88,r*.89)
       f.tube(i?welt:thread,path([[x+.016,y+.005,-.017],[x+.02,y+.004,.002],[x+.012,y-.004,.022],[x-.002,y-.01,.031]]),i?.0011:.002,14,6)
       for(let j=-1;j<=1;j++)f.tube(suede,path([[x-.002+j*.003,y+.009,.014],[x+.002+j*.003,y+.005,.021],[x+.004+j*.003,y-.001,.027]]),.00072,5,5)
     }
     index.finish()
+    // Flex about the first knuckle, leaving the other three fingers wrapped.
+    finger.position.set(sign*.184,.03,.017)
+    for(const part of finger.children)part.position.sub(finger.position)
     const arm=new T.Group(),a=assembly(arm)
     a.skin(m.lining,[[0,0,-.023,.032,.031],[0,0,.012,.042,.041],[0,0,.057,.046,.046],[0,0,.086,.054,.054],[0,0,.094,.049,.049],[0,0,.12,.058,.058],[0,0,.18,.066,.068]])
     a.skin(leather,[[0,0,-.008,.041,.04],[0,0,.023,.044,.044],[0,0,.055,.049,.048]])
@@ -463,7 +480,7 @@ function driver(wheel,cabin,m){
     for(const {sign,arm,finger,moveThumb,wrist,elbow} of arms){
       const action=sign<0?'drs':motion.right
       moveThumb(action,sign<0?motion.leftReach:motion.rightReach,motion[action])
-      finger.position.z=.007*(sign<0?motion.down:motion.up)
+      finger.rotation.y=sign*.172*(sign<0?motion.down:motion.up)
       arm.position.copy(wrist).applyMatrix4(wheel.matrix)
       arm.quaternion.setFromUnitVectors(localZ,reach.subVectors(elbow,arm.position).normalize())
     }
@@ -478,14 +495,19 @@ export function makeCockpit(){
   wheel.position.set(0,.686,-.442);wheel.rotation.order='XZY';wheel.rotation.x=-.23
   const motion={right:'pit',drs:0,tyre:0,pit:0,es:0,up:0,down:0,leftReach:0,rightReach:0}
   let left=1,right=1,shift=1,up=false,previous,limiter,lastGear
+  let nextRight=null,nextLeft=false
   function press(key){
-    if(key==='drs')left=0
+    // Never teleport an extended thumb to a second switch.
+    if(key==='drs'){
+      if(left<1)nextLeft=true
+      else left=0
+    }else if(right<1)nextRight=key
     else{motion.right=key;right=0}
   }
-  const reach=t=>ease(t/.4)*(1-ease((t-.59)/.41))
-  const push=t=>ease((t-.36)/.09)*(1-ease((t-.55)/.1))
+  const reach=t=>ease(t/.36)*(1-ease((t-.62)/.38))
+  const push=t=>ease((t-.36)/.085)*(1-ease((t-.53)/.09))
   function animate(car,gear,dt,aspect,reduced){
-    if(previous!==car){previous=car;left=right=shift=1}
+    if(previous!==car){previous=car;left=right=shift=1;nextRight=null;nextLeft=false}
     else{
       if(car.limiter!==limiter)press('pit')
       if(lastGear!==car.gear&&car.shift>0){shift=0;up=car.gear>lastGear}
@@ -493,6 +515,8 @@ export function makeCockpit(){
     limiter=car.limiter;lastGear=car.gear
     const active=left<1||right<1||shift<1
     left=Math.min(1,left+dt/.43);right=Math.min(1,right+dt/.43);shift=Math.min(1,shift+dt/.15)
+    if(right===1&&nextRight){motion.right=nextRight;nextRight=null;right=0}
+    if(left===1&&nextLeft){left=0;nextLeft=false}
     motion.leftReach=reach(left);motion.rightReach=reach(right)
     motion.drs=push(left);motion.pit=motion.tyre=motion.es=0;motion[motion.right]=push(right)
     motion.up=up?reach(shift):0;motion.down=up?0:reach(shift)

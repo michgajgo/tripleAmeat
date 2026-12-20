@@ -1,4 +1,5 @@
-import {circuit,monaco} from './circuit.js'
+import {rearSignals,updateRear} from './rear-signals.js'
+import {monaco} from './circuit.js'
 import {apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
@@ -7,9 +8,12 @@ import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 
 export const step=.002
-// One pack is sized for a lap with boost selected, allowing a small reserve.
-export const capacity={spa:7_500_000,monaco:6_000_000,yas:12_500_000,suzuka:12_500_000}[circuit]
-const mass=800,delivery=340_000
+// Common short overtaking pack. No regeneration between stops.
+export const capacity=3_000_000
+const mass=800
+export const delivery=350_000
+export const speedLimit=(drs,assist=false)=>((drs?365:350)+(assist?7:0))/3.6
+export const driveForce=(v,grip,drs)=>Math.min(12*grip+.081*v,2000/Math.max(25,v))+(drs?9.5*clamp((v-20)/22,0,1):0)
 export const energyPercent=c=>c.energy>0?Math.max(1,Math.round(100*c.energy/capacity)):0
 export const boostAvailable=c=>c.energy>0&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
 export function toggleBoost(c){if(c.boost||boostAvailable(c))c.boost=!c.boost}
@@ -17,7 +21,7 @@ export function toggleBoost(c){if(c.boost||boostAvailable(c))c.boost=!c.boost}
 // Shared by the player's 2 ms powertrain and the 10 ms local race field.
 export function motorAssist(c,v,grip,fraction,dt){
   const shaftSpeed=Math.max(4,v)
-  c.ersPower=Math.min(c.energy/dt,fraction*Math.min(delivery,4.3*grip*mass*shaftSpeed))
+  c.ersPower=Math.min(c.energy/dt,fraction*Math.min(delivery,6.5*grip*mass*shaftSpeed))
   c.energy=Math.max(0,c.energy-c.ersPower*dt)
   if(c.energy<.001)c.energy=0
   return .92*c.ersPower/(mass*shaftSpeed)
@@ -42,7 +46,7 @@ export function rivalImpact(c,hit){
   c.hit=force;c.spark=force;c.wall=1;c.impact=Math.max(c.impact,.24*force)
 }
 export function newCar(durability=true){
-  const c={...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
+  const c={rear:rearSignals(),...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
     durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
@@ -63,7 +67,7 @@ export function changeTyres(c,tyre){
   return true
 }
 export function fitTyres(c,tyre,seconds){
-  if(!c.service||!tyres.includes(tyre))return
+  if(!c.service||!c.pit||!inPitBox(c.s,c.x,c.box)||!tyres.includes(tyre))return
   c.energy=capacity;c.ersPower=0
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
@@ -207,7 +211,7 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
   const drag=(c.drs?.000875:.001025)*v*v*.995+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
-  const force=reverse?5.7:Math.min(12*c.grip+.074*v,1080/Math.max(25,v))
+  const force=reverse?5.7:driveForce(v,c.grip,c.drs)
   // A wreck keeps enough drive to back off a barrier and reach its own stall.
   // Bleed off excess speed instead of snapping the car to the limp limit.
   const thrust=limp?(reverse?4.5:5.4)*c.gas:force*c.gas*(c.shift>.043?.32:1)*(.49+.51*d.body)
@@ -218,16 +222,18 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!off&&!slide
   // Taper at the edge of the corner assist instead of repeatedly cutting torque.
   const brakeMargin=clamp(1-Math.max(auto,c.brake)/.045,0,1)
-  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:((c.drs?372:360)+(deploy?10:0))/3.6
+  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:speedLimit(c.drs,deploy)
   // Coast down from boost or DRS without an instantaneous speed cut.
   const maxSpeed=limp?Math.max(v,limpSpeed):reverse||c.limiter?cap:Math.max(v,cap)
   c.ersPower=0
   let assist=0
-  if(deploy&&brakeMargin>0&&v<cap){
-    assist=motorAssist(c,v,c.grip,c.gas*brakeMargin*clamp((cap-v)/4,0,1),step)
+  if(deploy&&brakeMargin>0&&v<=cap){
+    assist=motorAssist(c,v,c.grip,c.gas*brakeMargin*clamp((cap-v)/1.5,.5,1),step)
   }
-  c.accel=approach(c.accel,direction*(thrust*(1-slide)+assist-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
+  const overrun=!limp&&!reverse&&!c.limiter&&v>cap?Math.max(0,thrust-drag)+Math.min(5,(v-cap)*3):0
+  c.accel=approach(c.accel,direction*(thrust*(1-slide)+assist-overrun-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
+  if(!limp&&Math.abs(c.speed)>=cap&&direction*c.accel>0)c.accel=0
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
   if(!reverse&&!c.shift){
@@ -237,6 +243,8 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const kick=c.shift>.048?(c.braking?540:-860):0
   const target=3820+v/(reverse?21:ratios[c.gear])*8500+c.gas*490+kick
   c.rpm=approach(c.rpm,target,.034)
+  updateRear(c.rear,step,c.pit||limp||reverse?0:v,c.gas>.86&&c.rpm>9500,
+    c.gas>.55&&(throttle<.25||brake>.4||auto>.12),c.ersPower/delivery,-c.accel,c.raining)
   c.spin=(c.spin-c.speed*step/.364)%(Math.PI*2)
   c.frontSpin=(c.frontSpin-c.speed*step/.364*(1-clamp(c.lockSmoke*1.65,0,1)))%(Math.PI*2)
 }
@@ -247,7 +255,7 @@ function pitLane(c){
   c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
   if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
-  if(c.pit){c.drs=false;c.eligible=false;c.ersPower=0}
+  if(c.pit){c.drs=false;c.eligible=false;c.ersPower=0;c.rear.flame=0}
   if(!c.pit||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
   if(!c.boxServed){
     Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})

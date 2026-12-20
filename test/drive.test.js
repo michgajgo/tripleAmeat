@@ -64,10 +64,10 @@ test('Only completed pit service replaces an empty pack and preserves the switch
   drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<capacity)
 })
 
-test('Continuous boost spends most of one pack over a Spa lap without recharging',()=>{
+test('Continuous boost empties the short pack before a Spa lap ends',()=>{
   const {car,laps,drive}=session()
   toggleBoost(car);drive(driver,125,()=>laps.length===1)
-  assert.ok(car.boost&&car.energy>0&&car.energy<capacity*.25,`Charge at finish: ${car.energy/capacity}`)
+  assert.ok(car.boost&&car.energy===0&&car.ersPower===0,`Charge at finish: ${car.energy/capacity}`)
 })
 
 test('Boost wins a rolling sprint and stops spending after manual switch-off',()=>{
@@ -208,7 +208,7 @@ test('Manual controls reach 270 on approach and about 350 on a long straight, wi
     })
     assert.ok(approach>=270&&hairpin<110)
     assert.ok(drs?peak>=362&&peak<=374:peak>=348&&peak<=360,`Peak: ${peak} km/h (DRS: ${drs})`)
-    assert.ok(maxX<6.2);assert.equal(laps.length,1);assert.ok(laps[0]>95&&laps[0]<115)
+    assert.ok(maxX<6.2);assert.equal(laps.length,1);assert.ok(laps[0]>88&&laps[0]<105)
   }
 })
 
@@ -312,4 +312,28 @@ test('Independent spring loads respond to a kerb and settle on straight asphalt'
   Object.assign(car,{s:1700,x:0,yaw:0,kerb:false,rough:false})
   drive(coast,.5)
   assert.ok(car.contactLoad>.98)
+})
+
+test('Normal, DRS and overtake limits are sustainable and dropping assist coasts back down',()=>{
+  for(const [drs,boost,limit] of [[false,false,350],[true,false,365],[false,true,357],[true,true,372]]){
+    const {car:c,drive}=session({autoBrake:false})
+    Object.assign(c,{s:1650,x:0,release:false,gear:8,speed:94,gas:1,boost,drs})
+    drive(gas,1.25)
+    assert.equal(Math.round(c.speed*3.6),limit)
+    const stored=c.energy
+    drive(gas,.2)
+    assert.equal(c.energy<stored,boost)
+    c.boost=c.drs=false
+    drive(gas,step)
+    assert.ok(c.speed*3.6>=limit-.2)
+    drive(gas,2)
+    assert.equal(Math.round(c.speed*3.6),350)
+  }
+})
+
+test('Service outside the assigned stall cannot replace a battery',()=>{
+  const c=newCar()
+  Object.assign(c,{service:true,pit:true,energy:0,s:c.box-9,x:17})
+  fitTyres(c,c.tyre,2)
+  assert.equal(c.energy,0)
 })

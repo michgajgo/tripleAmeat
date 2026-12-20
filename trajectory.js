@@ -1,4 +1,4 @@
-import {roadHalf,at,clamp,wrap,length,brakingProfile,smooth,hill,grid,ease} from './track.js'
+import {roadHalf,at,clamp,wrap,length,smooth,hill,grid,ease} from './track.js'
 
 // Approximate the minimum-curvature lap inside the white lines. The samples are
 // constrained to *normal* displacements, so a tight hairpin cannot be shortcut.
@@ -50,13 +50,12 @@ const curvature=Float32Array.from(path,(p,i)=>{
 
 export const lateralGrip=(speed,grip)=>(36+speed*speed*.0062)*grip
 export function speedPlan(grip){
-  const target=brakingProfile(grip)
+  const target=new Float32Array(length)
   for(let i=0;i<length;i++){
     const k=Math.abs(curvature[i])
-    // Corner speed follows the reference lap: the automatic lift only trims the
-    // entry, it does not slow the car far below a real flying lap.
+    // One grip and curvature model for every circuit, including the straights.
     const corner=Math.sqrt(34*grip/Math.max(.001,k-.00525*grip))
-    target[i]=Math.min(target[i],corner)
+    target[i]=Math.min(116*Math.sqrt(grip),corner)
   }
   for(let j=length*2-1;j>=0;j--){
     const i=j%length,next=target[(i+1)%length]

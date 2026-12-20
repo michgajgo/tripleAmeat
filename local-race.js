@@ -3,7 +3,8 @@ import {line} from './trajectory.js'
 import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
-import {capacity,motorAssist} from './drive.js'
+import {rearSignals,updateRear} from './rear-signals.js'
+import {capacity,motorAssist,speedLimit,driveForce,delivery,step} from './drive.js'
 
 const names='KAI SOL RIO LEO JIN NOA TEA REN VIC ARI YUN ZEN IAN TOM LUZ MAX SAM BEN LEE ROY ELI'.split(' ')
 const colors=['#ff3038','#2275ff','#ffaf07','#932fff','#24da63','#ff5baf','#00bbef','#dfef16','#e05d28','#8874ff','#26cfbd','#cc194b','#84baff','#fa7431','#8fea32','#c446e7','#f0ce8e','#055f46','#ec91a9','#3547cc','#b3cbdb']
@@ -23,7 +24,13 @@ export function localRace(car,{laps,level},report,impact){
       startX:slot%2?-grid.x:grid.x,pace:[.835,.91,.979][level]-.003*slot+.033*Math.sin(slot*13.7),
       reaction:.12+.035*(2-level)+.14*((slot*7)%13)/13,lateral:0,pass:0,
       energy:capacity,ersPower:0,coverUntil:0,nextCover:0,coverX:0}
-    field.push(r);if(!self)bots.push(r)
+    field.push(r)
+    if(!self){
+      r.rear=rearSignals()
+      r.prev={s:r.s,x:r.x,yaw:0,st:0,v:0}
+      r.pose={}
+      bots.push(r)
+    }
   }
   const me=field[10]
   car.s=me.s;car.x=me.x
@@ -42,7 +49,8 @@ export function localRace(car,{laps,level},report,impact){
     let target=r.startX*(1-launch)+line[look]*launch
     const speedCap=car.limit[look]*pace
     r.drs=!car.raining&&inZone(r.s)&&v>32&&speedCap>v
-    let desired=Math.min(speedCap,(r.drs?102:97)*Math.sqrt(pace))
+    const max=speedLimit(r.drs)*Math.min(1,Math.sqrt(pace))
+    let desired=speedCap
     let ahead=null,gap=120,lo=-bound,hi=bound,behind=120
     let challenger=null,backGap=44,alongside=false
     const horizon=.95+.35*wet,clearance=2.07+Math.min(1,v/15)*(.41+.18*wet)
@@ -144,14 +152,26 @@ export function localRace(car,{laps,level},report,impact){
       }
     }
     target=lo<=hi?clamp(target,lo,hi):clamp((lo+hi)/2,-bound,bound)
-    const accel=Math.min(12+.074*v,1080/Math.max(25,v))-.43-(r.drs?.00087:.00102)*v*v
+    // Keep a stopped player's lane clear through the entire pass. An
+    // earlier pass target can otherwise steer us back into it on exit.
+    const obstacle=separation(me.s,r.s)
+    if(!me.pit&&!me.service&&Math.abs(me.v)<2&&obstacle> -7&&obstacle<10+v*1.6){
+      const side=me.x>bound-3.1?-1:me.x<3.1-bound?1:Math.sign(r.x-me.x)||1
+      const lane=me.x+side*3.05
+      if(lane>=lo&&lane<=hi)target=side>0?Math.max(target,lane):Math.min(target,lane)
+      if(obstacle>5&&Math.abs(r.x-me.x)<2.4)desired=Math.min(desired,Math.sqrt(64*(obstacle-5)))
+    }
+    const accel=driveForce(v,1-wet*.38,r.drs)-.43-(r.drs?.00087:.00102)*v*v
     const emergency=ahead&&gap<9+Math.max(0,v-ahead.v)*.6
     if(r.slide)desired*=1-r.slide*.87
     r.ersPower=0
     const spend=(attacking||defending)&&!brakingZone&&!r.slide&&v>14&&desired>v+1
     const assist=spend?motorAssist(r,v,1-wet*.38,.64+.14*level,dt):0
+    desired=Math.min(desired,max+(assist?speedLimit(r.drs,true)-speedLimit(r.drs):0))
     r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt,(Math.max(.4,accel)*pace+assist)*dt))
-    r.br=r.v<v-.05
+    const decel=(v-r.v)/dt
+    r.br=decel>5
+    updateRear(r.rear,dt,r.v,!r.br&&desired>=v-.1,r.br,r.ersPower/delivery,decel,car.raining)
     const lateral=clamp((target-r.x)*3.3,-5.6,5.6)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
     r.lateral+=clamp(lateral-r.lateral,-dt*17,dt*17)
     let x=clamp(r.x+(r.lateral*(1-(r.slide||0))+(r.drift||0))*dt,-bound,bound)
@@ -185,7 +205,11 @@ export function localRace(car,{laps,level},report,impact){
     carry+=dt
     while(carry>=.01){
       time+=.01;carry-=.01
-      for(const r of bots)drive(r,.01)
+      for(const r of bots){
+        const p=r.prev
+        p.s=r.s;p.x=r.x;p.yaw=r.yaw;p.st=r.st;p.v=r.v
+        drive(r,.01)
+      }
       if(!me.pit&&!me.service){
         const now=time*1000
         for(const r of bots)if(!r.retired&&Math.abs(separation(r.s,me.s))<9){
@@ -202,6 +226,17 @@ export function localRace(car,{laps,level},report,impact){
     if(car.lap>laps){finished=true;me.finish=time+carry;time=me.finish}
     if(finished||time>=displayAt)paint()
   }
+  // Render between the last two 100 Hz steps, keeping the contact state
+  // untouched. Compensate the extra 8 ms of distance vs the player's pose.
+  function sample(r){
+    const p=r.prev,o=r.pose,t=carry/.01
+    o.v=p.v+(r.v-p.v)*t
+    o.s=wrap(p.s+separation(r.s,p.s)*t+(.01-step)*o.v*Math.cos(r.travel||0))
+    o.x=p.x+(r.x-p.x)*t
+    o.yaw=p.yaw+Math.atan2(Math.sin(r.yaw-p.yaw),Math.cos(r.yaw-p.yaw))*t
+    o.st=p.st+(r.st-p.st)*t
+    return o
+  }
   paint()
-  return {bots,advance,get finished(){return finished}}
+  return {bots,advance,sample,get finished(){return finished}}
 }

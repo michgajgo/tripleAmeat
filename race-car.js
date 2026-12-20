@@ -425,6 +425,31 @@ export function makeCar(){
   let simplified,model
   // Start off the critical path. A failed or slow GLB never blocks the grid.
   loadFormula().then(template=>{model=template})
+  // One shared tapered jet with a blue root, hot core and fading amber tip.
+  // The outlet stays attached to the chassis through pitch, roll and steering.
+  const jet=new T.CylinderGeometry(.003,.056,1,14,7,true).rotateX(Math.PI/2).translate(0,0,.5)
+  const bands=[0x556fff,0xa6caff,0xfff7cf,0xffbd52,0xff7728,0xff4a14,0xd32605,0x160302].map(h=>new T.Color(h))
+  const vertices=jet.attributes.position,colors=[]
+  for(let i=0;i<vertices.count;i++){
+    const z=vertices.getZ(i),color=bands[Math.round(z*7)]
+    vertices.setY(i,vertices.getY(i)+.019*z*z)
+    colors.push(color.r,color.g,color.b,1-z*z)
+  }
+  jet.setAttribute('color',new T.Float32BufferAttribute(colors,4))
+  const jetMaterial=new T.MeshBasicMaterial({vertexColors:true,transparent:true,side:T.DoubleSide,
+    blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
+  function nozzle(parent){
+    const plume=new T.Mesh(jet,jetMaterial)
+    plume.position.set(0,.518,2.218);plume.visible=false;parent.add(plume)
+    return strength=>{
+      plume.visible=strength>0
+      if(!plume.visible)return
+      const size=Math.sqrt(strength)*(.88+.12*Math.sin(strength*36))
+      plume.scale.set(size,size,.33*size)
+      plume.rotation.y=.035*Math.sin(strength*22)
+    }
+  }
+  const fire=nozzle(car)
   function makeGhost(color,solid=false){
     const group=new T.Group()
     const material=solid?paint.clone():new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.42,transparent:true,opacity:.46,depthWrite:false,roughness:.26,metalness:.5,side:T.DoubleSide})
@@ -461,6 +486,7 @@ export function makeCar(){
     const horizon=new T.Mesh(simplified.horizon,material)
     horizon.visible=false
     group.add(chassis,wheels,far,horizon)
+    const flame=solid?nozzle(group):null
     const contact=solid?shadow.clone():null
     const halo=solid?new T.Sprite(tailHalos[2].material.clone()):null
     if(solid){
@@ -470,7 +496,7 @@ export function makeCar(){
     let level=0,medium=null
     const wheelList=wheels.children.slice(),base=.42
     let spin=0
-    function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,lamp=0,damage=0,lift=0,out=0){
+    function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,signals={},damage=0,lift=0,out=0){
       // distance is normalized to a 720 px vertical projection.
       level=detailLevel(level,1440/Math.max(.01,distance),damage&1023)
       if(level===1&&model&&solid&&!medium){
@@ -485,11 +511,12 @@ export function makeCar(){
       chassis.visible=wheels.visible=!(middle||far.visible||horizon.visible)
       if(solid){
         contact.visible=level<2
-        const light=level<2?updateLamp(own.glow,braking,lamp,speed):0
+        flame(level<2&&!lift?signals.flame:0)
+        const light=level<2?updateLamp(own.glow,signals.lit):0
         halo.visible=light>.04;halo.position.y=.31+lift;halo.material.opacity=light
       }
       spin=(spin-speed*dt/.364)%(Math.PI*2)
-      material.emissiveIntensity=base+(braking?1.05:0)
+      if(!solid)material.emissiveIntensity=base
       if(far.visible||horizon.visible)return
       fore.visible=!(damage&16);aft.visible=!(damage&32)
       crush(sides[0],-1,((damage>>18)&15)/15);crush(sides[1],1,((damage>>22)&15)/15)
@@ -550,13 +577,9 @@ export function makeCar(){
       float body=1.-smoothstep(.21,.45,max(p.x*1.31,p.y));
       gl_FragColor=vec4(.01,.01,.02,max(wheels*.97,body*.89));}` }))
   shadow.rotation.x=-Math.PI/2;shadow.position.y=.025;root.add(shadow)
-  function updateLamp(material,braking,lamp,speed){
-    // A manual stop overrides the flash cycle. Leave the diode lenses red
-    // between pulses and use a separate low-energy light for local spill.
-    const flash=Math.floor(performance.now()/1000)%2===0
-    const level=braking?1:flash?Math.max(clamp(lamp*1.55,0,1),.56*clamp(Math.abs(speed)/16,0,1)):0
-    material.color.setHex(level>.04?(braking?0xff6349:0xff3320):0x50060a)
-    return level
+  function updateLamp(material,lit){
+    material.color.setHex(lit?0xff4129:0x50060a)
+    return lit?1:0
   }
   function animate(c,delta,inside,env){
     const d=c.condition,fresh=(c.install??0)>.55
@@ -579,8 +602,9 @@ export function makeCar(){
     }
     hotRim.emissiveIntensity=c.gas*Math.min(1,c.rpm/12500)
     wheelGroup.animate(c,inside)
-    const braking=c.braking,level=inside?0:updateLamp(glow,braking,env?.lamp??0,c.speed)
-    tailLamp.intensity=level*(braking?1.35:.87)
+    fire(inside||c.service?0:c.rear.flame)
+    const level=inside?0:updateLamp(glow,c.rear.lit)
+    tailLamp.intensity=level*(1+.35*wet)
     spill.visible=level>.02&&!c.lift
     if(spill.visible){
       spill.scale.set(.92+wet*.49,1.13+wet*2.6,1);spill.position.z=2.58+wet*.65
@@ -590,7 +614,7 @@ export function makeCar(){
       const lit=!inside&&level>.04&&(tail.visible||sp===tailHalos[2])
       sp.visible=lit
       if(lit){
-        const center=sp===tailHalos[2],size=(center?.61:.36)*(braking?1.12:1)*(1+wet*.31)
+        const center=sp===tailHalos[2],size=(center?.61:.36)*(1+wet*.31)
         sp.scale.set(size,size*(center?1:1.39),1);sp.material.opacity=level*(center?1:.83)
       }
     }

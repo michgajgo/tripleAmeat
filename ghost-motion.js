@@ -25,7 +25,7 @@ export class MotionBuffer {
     const h=this.samples[this.head]
     h.t=now;h.s=state.s;h.x=state.x;h.yaw=state.yaw||0
     h.travel=state.travel??h.yaw
-    h.v=state.v||0;h.st=state.st||0;h.br=!!state.b
+    h.v=state.v||0;h.st=state.st||0;h.br=!!state.b;h.lit=!!state.lit;h.flame=state.flame||0
     h.tyre=state.tyre??1;h.drs=!!state.drs;h.damage=state.damage||0;h.lift=state.lift||0
     h.out=state.out||0;h.recovery=state.recovery||0;h.service=!!state.service
   }
@@ -58,7 +58,7 @@ export class MotionBuffer {
     this.s=(s%this.length+this.length)%this.length;this.x=x
     this.yaw=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*u
     this.travel=b.travel
-    this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br
+    this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br;this.lit=b.lit;this.flame=a.flame+(b.flame-a.flame)*u
     this.tyre=b.tyre;this.drs=b.drs;this.damage=b.damage;this.lift=b.lift
     this.out=b.out;this.service=b.service
     this.playing=true

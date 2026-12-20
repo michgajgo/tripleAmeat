@@ -187,18 +187,18 @@ test('Solid cars keep pace at the host clock even at 90 m/s',async()=>{
   assert.ok(Math.abs(motion.s-22.5)<.01)
 })
 
-test('Rivals carry their own tyres, brake lights and wing through a restart',async()=>{
+test('Rivals carry their own tyres, signal lights, exhaust and wing through a restart',async()=>{
   const {MotionBuffer}=await import('../ghost-motion.js')
   const a=new MotionBuffer(5807),b=new MotionBuffer(5807)
-  a.push({s:20,x:1,tyre:4,drs:false,b:true},0,1)
+  a.push({s:20,x:1,tyre:4,drs:false,b:true,lit:true,flame:.73},0,1)
   b.push({s:30,x:-1,tyre:0,drs:true,b:false},0,1)
   for(const motion of [a,b])assert.ok(motion.sample(10,.01,true))
-  assert.deepEqual([a.tyre,a.drs,a.br],[4,false,true])
+  assert.deepEqual([a.tyre,a.drs,a.br,a.lit,a.flame],[4,false,true,true,.73])
   assert.deepEqual([b.tyre,b.drs,b.br],[0,true,false])
   a.clear()
   a.push({s:0,x:0},100,1)
   assert.ok(a.sample(110,.01,true))
-  assert.deepEqual([a.tyre,a.drs,a.br],[1,false,false])
+  assert.deepEqual([a.tyre,a.drs,a.br,a.lit,a.flame],[1,false,false,false,0])
 })
 
 test('Rear impact dissipates closing speed without launching the leading car',async()=>{

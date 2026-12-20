@@ -2,6 +2,7 @@ import {line,speedPlan} from './trajectory.js'
 import {roadProfile} from './road-profile.js'
 import {spectators} from './spectators.js'
 import {gridGap} from './standings.js'
+import {updateRear} from './rear-signals.js'
 import {localRace} from './local-race.js'
 import {MotionBuffer} from './ghost-motion.js'
 import {createContacts} from './contacts.js'
@@ -307,7 +308,7 @@ export async function createGame(view,options,events){
       if(now-lastMapUpdate<42)return
       lastMapUpdate=now
       for(const g of ghosts.values()){
-        const p=g.bot||g.motion,visible=g.mapActive
+        const p=g.bot?g.bot.pose:g.motion,visible=g.mapActive
         g.marker.toggleAttribute('hidden',!visible)
         if(visible)g.marker.setAttribute('transform',`translate(${fullPoint(at(p.s,p.x,0,samplePoint))})`)
       }
@@ -387,7 +388,10 @@ export async function createGame(view,options,events){
     if(!g||!state||!Number.isFinite(state.s)||!Number.isFinite(state.x))return
     g.motion.push(state,performance.now(),stamp)
   }
+  const cameraForward=new T.Vector3(),relative=new T.Vector3()
   function updateGhosts(now,delta,economical){
+    camera.getWorldDirection(cameraForward)
+    let changed=false
     const projectionScale=1440*Math.tan(camera.fov*Math.PI/360)/Math.max(1,renderer.domElement.height)*(economical?1.38:1)
     let nearest=70,across=0,along=70,speed=0,wake=0
     for(const g of ghosts.values()){
@@ -397,7 +401,9 @@ export async function createGame(view,options,events){
         g.rig.group.visible=false;continue
       }
       const motion=g.bot||g.motion
-      const {s,x,yaw,st:steer,v,br:brake}=motion
+      const {s,x,yaw,st:steer,v}=g.bot?local.sample(g.bot):motion
+      const brake=motion.br
+      if(gridLocked&&g.bot)updateRear(motion.rear,delta,0,false,false,0,0,c.raining)
       // Cars share a grid spot. Fade a ghost over the last few metres so it
       // cannot fill the driver's view at the start or during an overtake.
       const ds=Math.abs(s-c.s),gap=Math.hypot(Math.min(ds,length-ds),x-c.x)
@@ -417,6 +423,13 @@ export async function createGame(view,options,events){
         if(g.rig.group.visible)dirty=true
         g.rig.group.visible=false;continue
       }
+      at(s,x,.028,ghostAt)
+      // Skip rig, label and material work behind the camera. Keep nearby
+      // spray, contacts, sound and map samples even outside the view.
+      if(relative.subVectors(ghostAt,camera.position).dot(cameraForward)<-4&&!(gap<64&&env.wet>.012)){
+        if(g.rig.group.visible)changed=true
+        g.rig.group.visible=false;continue
+      }
       if(g.bot){g.rank=g.bot.rank;g.label.visible=gap<39&&gap>5&&s!==c.s}
       if(g.label.visible&&now>=(g.nextLabel||0)){
         g.nextLabel=now+300
@@ -427,8 +440,7 @@ export async function createGame(view,options,events){
       }
       const fade=clamp((gap-1.9)/2.9,0,1)
       g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade
-      at(s,x,.028,ghostAt)
-      if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.0001)dirty=true
+      if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.000001)changed=true
       const hd=heading(s)+yaw
       ghostFront.set(Math.cos(hd),(at(s+2,0,0,samplePoint).y-at(s-2,0,0,samplePoint).y)*.25,Math.sin(hd)).normalize()
       ghostSide.crossVectors(ghostFront,ghostUp).normalize()
@@ -437,7 +449,7 @@ export async function createGame(view,options,events){
       g.rig.group.position.copy(ghostAt)
       g.rig.group.quaternion.setFromRotationMatrix(ghostBasis.makeBasis(ghostSide,ghostBank,ghostNeg))
       g.rig.group.visible=true
-      g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,env.lamp,damage,lift,out)
+      g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
       if(gap<64&&env.wet>.012){
         const wet=env.wet*(1-tunnelDepth(s)*.96)
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
@@ -445,7 +457,7 @@ export async function createGame(view,options,events){
       }
     }
     rival(across,along,speed,speed-c.speed)
-    return wake
+    return {wake,changed}
   }
   function tunnelDepth(s){return monaco?clamp(Math.min(s-1472,1908-s)/16,0,1):0}
   function draw(delta=0){
@@ -531,11 +543,13 @@ export async function createGame(view,options,events){
     if(debris.update(c,delta))dirty=true
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
     if(wheel&&!reduced)wheel.rotation.z=performance.now()*.000014
+    // The powertrain is paused on the grid and on jacks, rain lights aren't.
+    if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
     animateCar(c,delta,inside,env)
     if(inside&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
     if(cockpit)cockpit.mesh.visible=inside
     if(inside){
-      if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced))dirty=true
+      if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced)&&!v)dirty=true
       camera.position.copy(p).addScaledVector(front,-.11-seat*.055).addScaledVector(bank,.88+shake-seat*.005).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // Raise the eye line so the road opens beneath the halo and the wheel
@@ -611,13 +625,13 @@ export async function createGame(view,options,events){
     const smokeWasActive=smoke.active
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
-    const wake=updateGhosts(now,Math.min(delta,.05),economical)
+    const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
     atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,tunnel,reduced,c,wake)
     if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
-    if(repair||dirty||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+    if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
       const shadowMs=options.quality==='high'&&!software?0:economical?64:32
       if(!running||dirty||now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
@@ -660,7 +674,7 @@ export async function createGame(view,options,events){
     envClock+=delta
     if(envClock>=1.5){envClock=0;events.sendEnv?.(conditions.snapshot())}
     netClock+=delta
-    if(netClock>=.04){netClock%=.04;events.sendState?.({s:c.s,x:c.x,yaw:Math.atan2(Math.sin(headingOffset),Math.cos(headingOffset)),travel:c.yaw-c.slipAngle,v:c.speed,st:c.steer,b:c.braking,tyre:tyres.indexOf(c.tyre),drs:c.drs,
+    if(netClock>=.04){netClock%=.04;events.sendState?.({s:c.s,x:c.x,yaw:Math.atan2(Math.sin(headingOffset),Math.cos(headingOffset)),travel:c.yaw-c.slipAngle,v:c.speed,st:c.steer,b:c.braking,lit:c.rear.lit,flame:c.rear.flame,tyre:tyres.indexOf(c.tyre),drs:c.drs,
       damage:c.install>.55?0:packCondition(c.condition),service:c.service,divided:c.limiter,lift:c.lift||0,out:c.wheelOut||0})}
   }
   function beginRepair(){
@@ -691,7 +705,7 @@ export async function createGame(view,options,events){
   function tick(stamp){
     if(!running)return
     if(!frameRate.allow(stamp)){raf=requestAnimationFrame(tick);return}
-    const t=performance.now(),elapsed=Math.max(0,(t-previous)/1000),delta=Math.min(elapsed,.05)
+    const t=Math.max(previous,stamp),elapsed=Math.max(0,(t-previous)/1000),delta=Math.min(elapsed,.05)
     gamepadInput();if(!running)return
     // Changing the drawing buffer after rendering would present an empty frame.
     if(adjustResolution){adjustResolution=false;resize()}
@@ -728,7 +742,7 @@ export async function createGame(view,options,events){
     if(c.service){beginRepair();draw(delta);raf=requestAnimationFrame(tick);return}
     surfaceFeedback()
     motor(c,conditions.env,tunnelDepth(c.s),options);draw(delta)
-    const scale=frameRate.scale,moving=!!c.speed
+    const scale=frameRate.scale,moving=!!c.speed||!!local
     const fps=frameRate.sample(stamp,moving,options.quality==='auto')
     if(scale!==frameRate.scale)adjustResolution=true
     if(fps!==undefined&&options.meter)view.fps.textContent=`${fps} FPS · ${(1000/fps).toFixed(1)} ms`
