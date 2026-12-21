@@ -8,6 +8,11 @@ export {length}
 // Widen the ribbon by 0.6 m on each side. Every edge, kerb, runoff, barrier
 // and pit coordinate below uses the same offset so the car stays on pavement.
 export const chunkCount=Math.round(length/200)
+// Suzuka crosses itself twice each lap. Keep the concrete deck, contact
+// limits and wheel surface samples on the same branch of the figure eight.
+export const overpass={lower:2321,upper:4691,start:4638,end:4746}
+export const byOverpass=s=>suzuka&&Math.abs(s-overpass.upper)<125
+export const onDeck=s=>suzuka&&s>=overpass.start&&s<overpass.end
 export const WIDEN = .6
 export const roadHalf = monaco?4.95:6.17 + WIDEN
 export const trackLimit = monaco?5.52:7.23 + WIDEN
@@ -58,12 +63,12 @@ export function smooth(values,radius){
 }
 const altitude=smooth(path.map(p=>p.y),suzuka?16:9)
 if(suzuka){
-  // The telemetry dips over the lower road. Blend onto one shallow deck
-  // grade without moving the Degner exit or introducing a grade break.
-  const deck=4691,grade=(altitude[deck+52]-altitude[deck-52])/104
-  const mid=(altitude[deck+52]+altitude[deck-52])*.5
-  for(let d=-84;d<=84;d++){
-    const w=1-ease((Math.abs(d)-28)/56)
+  // Join the approach gradients over the full earthworks. A short blend
+  // here used to produce a dip immediately before the upper bearing.
+  const deck=overpass.upper,grade=(altitude[deck+68]-altitude[deck-68])/136
+  const mid=(altitude[deck+68]+altitude[deck-68])*.5+.65
+  for(let d=-164;d<=164;d++){
+    const w=1-ease((Math.abs(d)-34)/130)
     altitude[deck+d]+=w*(mid+grade*d-altitude[deck+d])
   }
 }
@@ -142,6 +147,12 @@ export function tracksideX(s,x){
     const i=Math.floor(s),a=limits[wrap(i)],b=limits[wrap(i+1)]
     const margin=a+(b-a)*(s-i)
     let w=Math.abs(x)-roadHalf
+    if(suzuka&&Math.abs(s-overpass.upper)<126){
+      // Bring the parapets in from 14.1 m to 9.6 m without narrowing
+      // the racing surface. Preserve the thickness of the steelwork.
+      const taper=ease((126-Math.abs(s-overpass.upper))/72)
+      w-=4.5*taper*Math.min(1,w/(barrierX-roadHalf))
+    }
     if(silverstone&&w>1.93){
       const lanes=escapeLanes[x<0?0:1],k=lanes[wrap(i)],l=lanes[wrap(i+1)]
       w+=(k+(l-k)*(s-i))*clamp((w-1.93)/5.4,0,1)

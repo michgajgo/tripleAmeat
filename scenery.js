@@ -1,8 +1,9 @@
 import {makeDistrict,occupiedByBuilding} from './buildings/index.js'
 import {circuit,suzuka,monaco,yas,silverstone} from './circuit.js'
+import {infieldStand,silverstoneScenery} from './silverstone-scenery.js'
 import {waterField} from './water.js'
 import * as T from 'three'
-import {chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
+import {onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
 
@@ -291,8 +292,12 @@ void main(){
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
   }`:''}
   ${suzuka?`if(id==1||id==2||id==3||id==9){
-    float shade=1.-smoothstep(14.,21.,abs(p.y-2321.+.70*p.x));
+    float shade=1.-smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x));
     col*=1.-shade*(.46-.24*uLamp);
+  }`:''}
+  ${silverstone?`if(id==1||id==2||id==3||id==9){
+    float cover=1.-smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)));
+    col*=1.-cover*(.46-.24*uLamp);
   }`:''}
   if(id==18){
     float grain=texture2D(concrete,world.xy*.23+world.z*.19).r;
@@ -363,7 +368,7 @@ void main(){
     float amount=smoothstep(.03,.73,wet);
     if(id!=1)col*=1.-.17*amount;
     if(id==1&&dist<56.){
-      float exposed=${suzuka?'smoothstep(14.,18.,abs(p.y-2321.))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+      float exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
       float falling=uRain*exposed;
       float nearby=1.-smoothstep(18.,56.,dist);
       float a=p.y*(6.2831853/${length}.0);
@@ -440,10 +445,10 @@ function planBlocks(){
   }
   return lots
 }
-const onDeck=s=>suzuka&&Math.abs(s-4691)<55
-const underpass=s=>suzuka&&Math.abs(s-2321)<65
+const underpass=s=>suzuka&&Math.abs(s-overpass.lower)<65
 const suzukaStand=s=>s>=5560||s<250||s>=416&&s<574||s>=632&&s<908||s>=1100&&s<1236||s>=1400&&s<1550||s>=5170&&s<5320
-export function hasStand(s){
+export function hasStand(s,a=-1){
+  if(a>0)return silverstone&&infieldStand(s)
   if(silverstone)return s>=5542&&s<5660||s>=5820||s<122||s>=264&&s<422||s>=556&&s<704||
     s>=1890&&s<2072||s>=2110&&s<2270||s>=2346&&s<2460||s>=2640&&s<2910||
     s>=3500&&s<3740||s>=3780&&s<3856||s>=4650&&s<4860||s>=5190&&s<5450
@@ -488,37 +493,37 @@ export function chunk(start,end,backdrop=false){
     quad(at(s,x,top),at(s+.13,x,top),at(s+.13,lip,h),at(s,lip,h),0,0x9da3a7)
     quad(at(s,x-.07,top),at(s,x+.07,top),at(s,lip+.07,h),at(s,lip-.07,h),0,0x42494f)
   }
-  function stand(s,t){
+  function stand(s,t,a=-1){
     for(let j=0;j<11;j++){
-      const y=.94+j*.62,x=-15.4-W-j*.85
+      const y=.94+j*.62,x=a*(15.4+W+j*.85)
       wall(s,t,x,y,y+.63,12,silverstone?(j%4===0?0xc9d6df:0x1e5497):j%4===0?0x9b1725:0x334557,s,j,t,j+.99)
-      strip(s,t,x,x-.85,y+.62,y+.62,0,0x64686a)
+      strip(s,t,x,x+a*.85,y+.62,y+.62,0,0x64686a)
     }
     if(silverstone){
-      wall(s,t,-24.75-W,.1,8.3,7,0x4e5867)
+      wall(s,t,a*(24.75+W),.1,8.3,7,0x4e5867)
       if(s>3300&&s<3860||s>4650&&s<4860||s>2070&&s<2300){
-        wall(s,t,-24.7-W,8.3,9,4,0x849099)
+        wall(s,t,a*(24.7+W),8.3,9,4,0x849099)
         return
       }
     }
-    wall(s,t,-24.75-W,5,10.6,8,0x384251)
-    strip(s,t,-12.6-W,-25-W,11.7,10.4,21,0x464d5a)
-    wall(s,t,-12.6-W,11.7,12.2,20,0xe0e1e3)
-    wall(s,t,-12.58-W,11.68,11.81,0,0xec1d34)
-    wall(s,t,-14-W,10.9,11.06,0,0xa2a9b1)
+    wall(s,t,a*(24.75+W),5,10.6,8,0x384251)
+    strip(s,t,a*(12.6+W),a*(25+W),11.7,10.4,21,0x464d5a)
+    wall(s,t,a*(12.6+W),11.7,12.2,20,0xe0e1e3)
+    wall(s,t,a*(12.58+W),11.68,11.81,0,0xec1d34)
+    wall(s,t,a*(14+W),10.9,11.06,0,0xa2a9b1)
 
     if(s%8===0){
       // Sloped canopy, triangular bracing and a recessed leading beam.
       for(let j=0;j<4;j++){
-        const x=-13-W-2.8*j,y=11.49-j*.294
+        const x=a*(13+W+2.8*j),y=11.49-j*.294
         const z=j%2?y-.56:y,Z=j%2?y-.294:y-.854
-        quad(at(s,x,z),at(s,x-2.8,Z),at(s,x-2.8,Z+.097),at(s,x,z+.097),0,0xb2bbc4)
+        quad(at(s,x,z),at(s,x+a*2.8,Z),at(s,x+a*2.8,Z+.097),at(s,x,z+.097),0,0xb2bbc4)
       }
-      strip(s,s+.16,-13-W,-24.2-W,10.93,9.76,0,0x7f8e9d)
-      wall(s,s+.26,-17-W,1,11.25,0,0x95999e)
-      across(s,-17-W,-16.8-W,2,11.14,0,0x393e46)
-      quad(at(s,-24.8-W,9.43),at(s,-12.7-W,11.31),at(s,-12.7-W,11.7),at(s,-24.8-W,10.4),0,0x727982)
-      quad(at(s,-16.9-W,7.8),at(s,-13-W,11.3),at(s,-13.34-W,11.3),at(s,-16.9-W,8.21),0,0x9da6ae)
+      strip(s,s+.16,a*(13+W),a*(24.2+W),10.93,9.76,0,0x7f8e9d)
+      wall(s,s+.26,a*(17+W),1,11.25,0,0x95999e)
+      across(s,a*(17+W),a*(16.8+W),2,11.14,0,0x393e46)
+      quad(at(s,a*(24.8+W),9.43),at(s,a*(12.7+W),11.31),at(s,a*(12.7+W),11.7),at(s,a*(24.8+W),10.4),0,0x727982)
+      quad(at(s,a*(16.9+W),7.8),at(s,a*(13+W),11.3),at(s,a*(13.34+W),11.3),at(s,a*(16.9+W),8.21),0,0x9da6ae)
     }
   }
   function floodlight(s,x){
@@ -631,6 +636,7 @@ export function chunk(start,end,backdrop=false){
     }
   }
 
+  const outfield=silverstone&&silverstoneScenery({quad,strip,wall,across,rand})
   function silverstoneEdge(s,t,a,turn,sand,pit){
     const x=a*RAIL,outer=8.1+W,inside=steeringCurve[s]*a>0
     const lawn=0xb1d57c
@@ -651,15 +657,8 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*10.5,a*10.72,.012,.013,9,0xe9eae8)
       strip(s,t,a*10.72,x,.01,.03,2,lawn)
     }else strip(s,t,a*outer,x,0,.03,sand?3:2,sand?0xd7d2c6:lawn)
-    strip(s,t,x,a*25,.03,.24,2,0xb3d178)
-    // The old airfield is open, with low banks and tree lines well back.
-    if(!nearRoad(at(s,a*46),25)){
-      strip(s,t,a*25,a*50,.24,-.36,2,0xa1c771)
-      wall(s,t,a*50,-4,-.36,2,0x859f53)
-      if(s%14===0&&!hasStand(s)&&((s>1220&&s<1690)||(s>2840&&s<3520)||(s>4320&&s<4970))){
-        grove(s,a,43,1)
-      }
-    }else wall(s,t,a*25,-4,.24,2,0x91ac73)
+    const seats=hasStand(s,a)
+    outfield(s,t,a,seats)
     const concrete=pit||sand||turn&&!inside
     wall(s,t,x,0,1.04,concrete?9:7,concrete?(pit?0xc3c6ca:s%16<8?0x152b4d:0xe5e5e4):0xb9bec3)
     strip(s,t,x,x+a*.45,1.04,1.04,0,0xb7bdc6)
@@ -668,7 +667,7 @@ export function chunk(start,end,backdrop=false){
       const brand=pit?5:(Math.floor(s/260)+(a>0?1:0))%6
       wall(s,t,x-a*.046,.08,1.01,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
     }
-    if(a<0&&hasStand(s))stand(s,t)
+    if(seats)stand(s,t,a)
     if(s%lampSpacing===0)floodlight(s,a*lampX)
     // National Pit Straight garages and the high glazed timing suites.
     if(a>0&&s>=2360&&s<2660){
@@ -683,21 +682,42 @@ export function chunk(start,end,backdrop=false){
   // Skew bridge over the Degner exit. All beams and foundations are in
   // deck coordinates so the alignment survives the bend into 130R.
   function deck(s,t,a){
-    const edge=a*(14.5+W)
+    const x=a*RAIL,edge=x+a*1.05
+    // On the span the asphalt runs directly into a concrete gutter.
+    // No grass, roadside adverts or freestanding lamp poles on the deck.
+    strip(s,t,a*EDGE,a*12,0,.012,10,0x858984)
+    strip(s,t,a*12,a*12.5,.012,.012,7,0x474e51)
+    strip(s,t,a*12.5,x,.012,.065,20,0xbdbbb2)
+    strip(s,t,x,edge,.065,.065,10,0xacaea9)
     strip(s,t,0,edge,-.72,-.72,10,0x797e83)
-    wall(s,t,edge,-.76,.18,10,0xb8b6ac)
-    strip(s,t,a*(14+W),edge,.03,.18,10,0xc7c7be)
+    wall(s,t,edge,-.76,.07,20,0xb8b6ac)
     wall(s,t,edge,-1.32,-.73,0,0x326056)
     wall(s,t,edge,-1.38,-1.32,0,0xd9d7ca)
-    wall(s,t,edge,.19,.91,4,0x546760)
-    for(const y of [.19,.91])wall(s,t,edge,y,y+.07,0,0xcbcbcd)
+    // A continuous, impact-bearing inner parapet and steel catch screen.
+    wall(s,t,x,0,.68,20,0xe8e4d7)
+    strip(s,t,x,x+a*.43,.68,.68,0,0xd0d3cc)
+    wall(s,t,x+a*.43,.05,.68,20,0xb6b8b4)
+    wall(s,t,x+a*.38,.68,2.67,4,0x435657)
+    for(const y of [.68,1.02,2.67]){
+      const h=y<2?.16:.086
+      wall(s,t,x+a*.06,y,y+h,0,0x226559)
+      strip(s,t,x+a*.06,x+a*.39,y+h,y+h,0,0x91aaa4)
+      wall(s,t,x+a*.39,y,y+h,0,0x428278)
+    }
+    across(s,x,x+a*.39,.68,2.76,0,0x385652)
+    wall(s,s+.115,x,.68,2.76,0,0x75a094)
+    if(s%8===0)across(s-.01,x-a*.06,x+a*.19,.91,1.13,0,0xffba30)
+    if(s===overpass.start||t===overpass.end){
+      const u=s===overpass.start?s:t
+      across(u,x,edge,.03,.68,20,0xb7b5ad)
+      for(const d of [-.14,.14])strip(u+d,u+d+.04,0,x,.015,.015,0,0xbdbab3)
+    }
     for(const x of [1.8,5.4,9,12.6]){
       wall(s,t,a*x,-1.48,-.72,0,0x294641)
       strip(s,t,a*x-.21,a*x+.21,-1.48,-1.48,0,0x547970)
     }
     if(s%6===0){
       across(s,0,edge,-1.24,-.72,0,0x304943)
-      across(s,edge-.07,edge+.07,.18,.93,0,0x66757a)
     }
     // Ends at 4638 and 4746. Keep piers outside the skewed lower road,
     // even at the ends of their bearings.
@@ -710,8 +730,8 @@ export function chunk(start,end,backdrop=false){
         strip(s,s+1.4,l,r,-1.94,-1.94,10,0x777b74)
       }
     }
-    if(s===4638||t===4746){
-      const u=s===4638?s:t
+    if(s===overpass.start||t===overpass.end){
+      const u=s===overpass.start?s:t
       across(u,0,edge,-11,-.72,10,0x999c92)
       strip(u,u+.12,0,a*EDGE,.009,.009,0,0x303134)
     }
@@ -944,7 +964,8 @@ export function chunk(start,end,backdrop=false){
         if(s>=pitEntry&&s<pitFace){
           wall(s,t,19.7+W,0,1.14,9,s%12<6?0xe82435:suzuka||silverstone?0xffffff:0xffce17)
           fence(s,t,19.84+W,1.14,4.52,1)
-          if(!monaco&&!yas&&!silverstone){
+          if(silverstone)outfield(s,t,1,false,true)
+          else if(!monaco&&!yas){
           strip(s,t,19.7+W,28+W,0,.6,2,0xd2ef98)
           strip(s,t,28+W,51+W,.6,7.2,2,0x9ac278)
           if(s%4===0)grove(s,1,25+W)
@@ -1031,25 +1052,36 @@ export function chunk(start,end,backdrop=false){
         continue
       }
       if(silverstone){silverstoneEdge(s,t,a,turn,sand,pit);continue}
+      if(onDeck(s)){deck(s,t,a);continue}
       strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?(suzuka?0xffffff:0xffd12e):0xe32138):0x247f65,L,R)
       strip(s,t,a*(7.18+W),a*(8.1+W),turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
       if(turn)strip(s,t,a*(7.18+W),a*(7.24+W),.069,.061,9,0xe1e7da)
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
-      if(onDeck(s)){
-        deck(s,t,a)
-      }else{
-        strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
-        wall(s,t,a*(25+W),-9,1.2,2,0x879963)
-      }
+      strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
+      wall(s,t,a*(25+W),-9,1.2,2,0x879963)
       const hill=s>=760&&s<1300&&a===-1?18:8.5
-      if(!onDeck(s)&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29))strip(s,t,a*(25+W),a*(56+W),1.2,hill,2,0x91b675)
+      const approach=byOverpass(s)
+      if(!approach&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29)){
+        strip(s,t,a*(25+W),a*(56+W),1.2,hill,2,0x91b675)
+        if(suzuka)wall(s,t,a*(56+W),-14,hill,2,0x6c8a52)
+      }
       const x=a*RAIL, barrier=pit||turn||sand
-      if(barrier){
+      if(approach){
+        wall(s,t,x,0,.97,7,0xdde1dc)
+        wall(s,t,x-a*.04,.76,.96,0,0x31685f)
+        if(s%8===0)across(s,x-a*.07,x+a*.13,.84,1.08,0,0xffbd31)
+      }else if(barrier){
         wall(s,t,x,0,1.12,9,pit?0xd1d1cb:(s%12<6?0xe12431:suzuka?0xffffff:0xfed12a))
         strip(s,t,x,x+a*.46,1.12,1.12,0,pit?0xffffff:0xc5b79d)
       }else wall(s,t,x,.05,.93,7,0xa8b1bf)
       fence(s,t,x+a*.13,.95,4.15,a)
       if(a<0&&hasStand(s))stand(s,t)
+      if(approach){
+        // Close the wing walls between the abutments and the earth banks.
+        if(t===overpass.start||s===overpass.end)
+          across(t===overpass.start?t:s,a*14.5,a*(25+W),-12,1.2,20,0xaba899,0,0,11,12)
+        continue
+      }
       if(pit&&a<0){
         const board=s%64<32?5:3
         wall(s,t,x+.02,.08,1.02,13,0xffffff,s/8,1-(board+1)/8+.001,t/8,1-board/8-.001)
@@ -1059,7 +1091,7 @@ export function chunk(start,end,backdrop=false){
         wall(s,t,x-a*.05,h,h+1,13,0xffffff,-a*s/8,1-(board+1)/8+.001,-a*t/8,1-board/8-.001)
         wall(s,t,x-a*.05,h+1,h+1.04,0,0x27303b)
       }
-      if(onDeck(s)||underpass(s))continue
+      if(underpass(s))continue
       if(s%lampSpacing===0)floodlight(s,a*lampX)
       if(a<0&&hasStand(s)||suzuka&&Math.abs(s-5520)<110)continue
       if(s%4===0)grove(s,a,(pit?31:21)+W)
@@ -1140,7 +1172,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
       }
     }
     for(let s=0;s<length;s+=lampSpacing)for(const side of [-1,1]){
-      if((monaco&&s>=1480&&s<1900)||underpass(s)||onDeck(s))continue
+      if((monaco&&s>=1480&&s<1900)||underpass(s)||byOverpass(s))continue
       if(side===1&&(s>=pitEntry||s<apronEnd))continue
       addCone(s,side)
     }
@@ -1249,11 +1281,17 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     mat.uniforms.gridGreen.value=gridGreen
     // Looking across the straight from the garage exposes track behind the car too.
     const behind=sideView?310:monaco?160:32
+    // At the figure eight, distance along the lap alone would clip the
+    // other road. Render a continuous section on both sides of its span.
+    const other=suzuka?(Math.abs(s-overpass.lower)<390?overpass.upper:
+      Math.abs(s-overpass.upper)<390?overpass.lower:null):null
     for(const [n,obj] of chunks){
       const delta=wrap(n*200-s+length/2)-length/2, offsets=obj.userData.offsets
-      const crossing=suzuka&&((n===23&&Math.abs(s-2321)<450)||(n===11&&Math.abs(s-4691)<450))
-      const start=crossing?0:Math.max(0,Math.floor((-delta-behind)/2))
-      const end=crossing?offsets.length-1:Math.min(offsets.length-1,Math.ceil((distance-delta)/2))
+      const branch=other-n*200
+      const crossing=other!==null&&branch> -158&&branch<358
+      const rear=other!==null?Math.max(behind,145):behind
+      const start=Math.max(0,Math.floor((crossing?branch-158:-delta-rear)/2))
+      const end=Math.min(offsets.length-1,Math.ceil((crossing?branch+158:distance-delta)/2))
       obj.visible=end>start
       obj.castShadow=crossing||(delta<80&&delta> -277)
       if(obj.visible){obj.geometry.setDrawRange(offsets[start],offsets[end]-offsets[start]);obj.renderOrder=Math.round(delta)}
@@ -1269,8 +1307,11 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     request(base)
     request((base+1)%chunkCount)
     request((base+chunkCount-1)%chunkCount)
-    if(suzuka&&Math.abs(base-11)<=3)request(23)
-    if(suzuka&&Math.abs(base-23)<=3)request(11)
+    if(suzuka)for(const [here,there] of [[overpass.lower,overpass.upper],[overpass.upper,overpass.lower]]){
+      if(Math.abs(base*200+100-here)>650)continue
+      const centre=Math.floor(there/200)
+      request(centre);request(centre-1);request(centre+1)
+    }
     for(let i=2;i<=far+1;i++)request((base+i)%chunkCount)
     request((base+chunkCount-2)%chunkCount)
     if(sideView)request((base+chunkCount-3)%chunkCount)

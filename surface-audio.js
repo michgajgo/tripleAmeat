@@ -1,5 +1,5 @@
 import {monaco,yas,silverstone} from './circuit.js'
-import {apronEnd,pitEntry,roadHalf,runoff,steeringCurve,wrap,clamp,tracksideX} from './track.js'
+import {onDeck,apronEnd,pitEntry,roadHalf,runoff,steeringCurve,wrap,clamp,tracksideX} from './track.js'
 
 // Measure the fraction of each contact patch outside the stripe, including
 // brushes where the chassis centre stays on track and only one tyre touches.
@@ -21,9 +21,9 @@ export function surfaceMix(car,out={}){
     if(!edge)continue
     const pressure=clamp(1-side*(car.load||0)*.33,.6,1.4)*.25
     const bend=steeringCurve[s],turn=Math.abs(bend)>.00165
-    const kerb=turn?overlap*clamp((1.16-distance)/width,0,1):0
+    const kerb=turn&&!onDeck(s)?overlap*clamp((1.16-distance)/width,0,1):0
     let loose=0
-    if(!monaco&&!yas){
+    if(!monaco&&!yas&&!onDeck(s)){
       const start=silverstone&&turn&&bend*x<0&&!runoff(s)?Math.abs(tracksideX(s,Math.sign(x)*10.72))-roadHalf:
         silverstone&&!turn?0:1.93
       loose=clamp((distance-start)/width,0,1)
@@ -39,29 +39,44 @@ export function surfaceMix(car,out={}){
   return out
 }
 
-// Reusable stereo bus. Irregular stone strikes excite two short chassis
-// resonances. Vary playback rate with wheel speed, without spawning nodes.
+// A tyre pushes a rolling wave of gravel. Shape two uncorrelated wheels'
+// noise with slow load variations and overlapping grains, without pitched
+// impacts. Crossfade the seam so a steady cruise has no repeating tick.
+export function rollingGravel(samples,rate,seed){
+  const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
+  const join=Math.round(rate*.08)
+  let grain=0,load=0,low=0,high=0,next=0,force=0
+  const a=1-Math.exp(-2*Math.PI*2600/rate),b=1-Math.exp(-2*Math.PI*260/rate)
+  const attack=1-Math.exp(-1/(.002*rate)),release=1-Math.exp(-1/(.008*rate))
+  for(let i=0;i<samples.length+join;i++){
+    if(i>=next){
+      next=i+Math.round(rate*(.001+random()*.007))
+      force=random()**2
+    }
+    grain+=(force-grain)*(force>grain?attack:release)
+    load+=(random()-.5-load)*(.003*48000/rate)
+    low+=(random()*2-1-low)*a
+    high+=(low-high)*b
+    const v=(low-high)*(.24+.94*grain+load*3.2)
+    if(i<samples.length)samples[i]=v
+    else{
+      const j=i-samples.length
+      samples[j]+=(v-samples[j])*(1-j/join)
+    }
+  }
+}
+
 export function shoulderAudio(ctx,bus,hiss){
   const pan=ctx.createStereoPanner()
   pan.connect(bus)
-  const grass=hiss(470,.63,pan),blades=hiss(2700,.8,pan),grit=hiss(1140,.82,pan)
+  const grass=hiss(470,.63,pan),blades=hiss(2700,.8,pan),grit=hiss(520,.58,pan)
   const edge=hiss(380,.91,pan),rumble=hiss(99,.86,pan)
-  const buffer=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate)
-  const data=buffer.getChannelData(0)
-  let seed=348
-  const next=()=>{seed=seed*16807%2147483647;return seed/2147483647}
-  for(let j=0;j<480;j++){
-    const start=Math.floor(next()*data.length),freq=570+next()*2900
-    const gain=.046+.34*next()**4
-    for(let k=0;k<ctx.sampleRate*.014;k++){
-      const t=k/ctx.sampleRate
-      data[(k+start)%data.length]+=gain*Math.exp(-t*515)*
-        (Math.sin(t*freq*6.283)+.58*Math.sin(t*freq*15.7)+.7*(next()-.5))
-    }
-  }
-  const source=ctx.createBufferSource(),stones=ctx.createGain()
+  const buffer=ctx.createBuffer(2,Math.floor(ctx.sampleRate*3.7),ctx.sampleRate)
+  for(let i=0;i<2;i++)rollingGravel(buffer.getChannelData(i),ctx.sampleRate,348+i*1943)
+  const source=ctx.createBufferSource(),stones=ctx.createGain(),muffle=ctx.createBiquadFilter()
   source.buffer=buffer;source.loop=true;stones.gain.value=0
-  source.connect(stones).connect(pan);source.start()
+  muffle.type='lowpass';muffle.Q.value=-3
+  source.connect(muffle).connect(stones).connect(pan);source.start()
   const mix={}
   function update(car,speed,wet,set){
     surfaceMix(car,mix)
@@ -73,11 +88,13 @@ export function shoulderAudio(ctx,bus,hiss){
     set(grass.level,.41*volume*mix.grass,.033)
     set(grass.pitch,236+speed*3.3)
     set(blades.level,(.13-.06*wet)*volume*mix.grass,.025)
-    set(grit.level,.39*volume*mix.stones,.019)
-    set(grit.pitch,790+speed*10)
-    set(rumble.level,volume*(.56*mix.stones+.34*mix.grass+.17*mix.kerb),.023)
-    set(source.playbackRate,.47+fast*.88)
-    set(stones.gain,volume*mix.stones*1.28,.018)
+    const gravel=volume*mix.stones
+    set(grit.level,.30*gravel,.035)
+    set(grit.pitch,340+fast*405)
+    set(rumble.level,volume*(.59*mix.stones+.34*mix.grass+.17*mix.kerb),.033)
+    set(source.playbackRate,.56+fast*.68,.055)
+    set(muffle.frequency,(1560+fast*1880)*(1-.35*wet),.06)
+    set(stones.gain,gravel*.52*(1-.26*wet),.031)
     return mix.kerb
   }
   function silence(t){

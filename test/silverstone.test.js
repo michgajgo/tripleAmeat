@@ -6,7 +6,7 @@ globalThis.localStorage={getItem:key=>key==='triple-track'?'silverstone':null}
 const {circuit,courseName}=await import('../circuit.js')
 const {grid,at,trackside,wrap,length,hill,heading,roadHalf,inZone,pitEntry,teamBox,pitWall,pitWallEnd,
   pitWallStart,chunkCount,drsZones,barrierX,angleDelta,timingLine}=await import('../track.js')
-const {chunk,markerPlan}=await import('../scenery.js')
+const {chunk,markerPlan,hasStand}=await import('../scenery.js')
 const {newCar,advance,fitTyres}=await import('../drive.js')
 const {localRace}=await import('../local-race.js')
 const {validLap}=await import('../leaderboard.js')
@@ -37,6 +37,40 @@ test('Silverstone uses Hamilton Straight, 22 staggered slots, two zones and a de
   assert.ok(max-min>10&&max-min<13)
 })
 
+// Interpolate the exported grass triangles, rather than assuming that the
+// roadside slope is the same as the centreline (or on both sides).
+function groundHeight({position:p,index,layer},start,end,x,z){
+  let top=-Infinity
+  for(let i=start;i<end;i+=3){
+    if(layer[index[i]]!==2)continue
+    const a=index[i]*3,b=index[i+1]*3,c=index[i+2]*3
+    const bx=p[b]-p[a],bz=p[b+2]-p[a+2],cx=p[c]-p[a],cz=p[c+2]-p[a+2]
+    const det=bx*cz-bz*cx
+    if(Math.abs(det)<1e-6)continue
+    const u=((x-p[a])*cz-(z-p[a+2])*cx)/det
+    const v=((z-p[a+2])*bx-(x-p[a])*bz)/det
+    if(u>=-.001&&v>=-.001&&u+v<=1.001)top=Math.max(top,(1-u-v)*p[a+1]+u*p[b+1]+v*p[c+1])
+  }
+  return top
+}
+function checkTrees(data,n){
+  const {position:p,offsets,index,layer}=data
+  let trees=0
+  for(let i=0;i<offsets.length-1;i++){
+    for(let k=offsets[i];k<offsets[i+1];k+=6){
+      const j=index[k]
+      if(layer[j]!==5)continue
+      const x=(p[3*j]+p[3*j+3])*.5,z=(p[3*j+2]+p[3*j+5])*.5
+      const ground=groundHeight(data,offsets[i],offsets[i+1],x,z)
+      const depth=ground-p[3*j+1]
+      const s=n*200+i*2
+      assert.ok(depth>.1&&depth<1.15,`Root at ${s} m embedded by ${depth} m`)
+      trees++
+    }
+  }
+  return trees
+}
+
 test('Silverstone road, kerbs and variable escape roads have no reversed strips or invalid meshes',()=>{
   for(let s=0;s<length;s+=2){
     const t=Math.min(length,s+2),forward=at(t).sub(at(s))
@@ -45,12 +79,16 @@ test('Silverstone road, kerbs and variable escape roads have no reversed strips 
       assert.ok(forward.dot(edge)>0,`Fold at ${s} m, ${x*side} m lateral`)
     }
   }
+  let vegetation=0
   for(let n=-1;n<chunkCount;n++){
     const data=n<0?chunk(0,length,true):chunk(n*200,n===chunkCount-1?length:n*200+200)
     assert.ok(data.position.length&&data.position.every(Number.isFinite))
     assert.ok(data.uv.every(Number.isFinite)&&data.index.every(k=>k<data.position.length/3))
     assert.equal(data.offsets.at(-1),data.index.length)
+    if(n>=0)vegetation+=checkTrees(data,n)
   }
+  assert.ok(vegetation>1000)
+  for(const s of [240,1400,1620,3300])assert.equal(hasStand(s,1),true)
 })
 
 test('The pit divider and each assigned stall stay on the paved side',()=>{
@@ -73,4 +111,15 @@ test('A full Silverstone grid can clear a stopped player and finish a wet lap',(
   for(let t=0;t<145;t++)race.advance(1)
   assert.equal(hits,0)
   assert.ok(race.bots.every(b=>b.finish>70&&b.finish<145&&b.tyre===4))
+})
+
+test('Both service crossings sit above the racing surface and keep a sheltered strip',async()=>{
+  const {rainExposure}=await import('../wet-grip.js')
+  for(const s of [1316,4208]){
+    const data=chunk(s,s+2)
+    const base=at(s).y
+    assert.equal(rainExposure(s+4.5),0)
+    assert.equal(rainExposure(s-3),1)
+    assert.ok(Array.from(data.position).some((v,i)=>i%3===1&&Math.abs(v-base-6.48)<.01))
+  }
 })

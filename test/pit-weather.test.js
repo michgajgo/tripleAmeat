@@ -169,3 +169,26 @@ test('Even a brush has a stereo side. Pits, grass and gravel have distinct mixes
   c.s=2200;assert.ok(surfaceMix(c).stones>.8&&surfaceMix(c).grass===0)
   c.pit=true;assert.equal(surfaceMix(c).stones,0)
 })
+
+test('Gravel texture rolls continuously at mobile sample rates with independent wheel noise',async()=>{
+  const {rollingGravel}=await import('../surface-audio.js')
+  for(const rate of [44100,48000]){
+    const left=new Float32Array(rate),right=new Float32Array(rate)
+    rollingGravel(left,rate,348)
+    rollingGravel(right,rate,2291)
+    let energy=0,peak=0,cross=0
+    for(let i=0;i<rate;i++){
+      energy+=left[i]**2
+      peak=Math.max(peak,Math.abs(left[i]))
+      cross+=left[i]*right[i]
+    }
+    const rms=Math.sqrt(energy/rate)
+    assert.ok(rms>.07&&peak/rms<8)
+    assert.ok(Math.abs(cross/energy)<.1)
+    for(let i=0;i+440<rate;i+=440){
+      let power=0
+      for(let j=i;j<i+440;j++)power+=left[j]**2
+      assert.ok(power/440>.025*rms*rms)
+    }
+  }
+})

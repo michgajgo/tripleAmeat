@@ -1,5 +1,5 @@
 import {clamp,length} from './track.js'
-import {monaco,suzuka} from './circuit.js'
+import {monaco,suzuka,silverstone} from './circuit.js'
 
 // Broad, lap-periodic low spots. The road shader uses the same field under
 // its fine surface texture. Off-line water drains more slowly at the edges.
@@ -9,16 +9,17 @@ export function pool(s,x){
   return clamp(.24+.29*Math.sin(41*a+.23*x)+.24*Math.sin(79*a-.41*x)+.018*Math.abs(x),0,1)
 }
 
-export function rainExposure(s){
+export function rainExposure(s,x=0){
   if(monaco)return 1-clamp(Math.min(s-1472,1908-s)/14,0,1)
-  if(suzuka)return 1-clamp((18-Math.abs(s-2321))/4,0,1)
+  if(suzuka)return clamp((Math.abs(s-2321.5+.70*x)-11)/4,0,1)
+  if(silverstone)return clamp((Math.min(Math.abs(s-1320.5),Math.abs(s-4212.5))-3)/3,0,1)
   return 1
 }
 
 // Speed and tread drainage determine water lift. Both physics clocks
 // integrate the same short loss and recovery of contact, with no RNG per tick.
 export function waterLift(body,s,x,v,rain,wet,code,load,dt){
-  const depth=clamp((rain-.28)/.72,0,1)*wet*rainExposure(s)
+  const depth=clamp((rain-.28)/.72,0,1)*wet*rainExposure(s,x)
   let target=0,direction=0
   if(depth>0&&v>38){
     const drain=code==='W'?17:code==='I'?11:0

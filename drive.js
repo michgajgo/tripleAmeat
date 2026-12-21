@@ -1,7 +1,7 @@
 import {rearSignals,updateRear} from './rear-signals.js'
 import {waterLift,rainExposure} from './wet-grip.js'
 import {monaco} from './circuit.js'
-import {apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
+import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './damage.js'
@@ -168,7 +168,7 @@ function assistedBrake(c,i,v){
 function contact(c,v){
   const drain=c.tyre.code==='W'?.14:c.tyre.code==='I'?.1:0
   const speed=clamp((v-30)/62,0,1)
-  return 1-c.wet*(.18+.82*rainExposure(c.s))*(.31+(.12-drain)*speed)
+  return 1-c.wet*(.18+.82*rainExposure(c.s,c.x))*(.31+(.12-drain)*speed)
 }
 
 // Integrate the sprung mass at the fixed physics step. The wheels themselves
@@ -275,7 +275,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
   const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<apronEnd)&&c.x>=roadHalf
-  const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
+  const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit&&!onDeck(i)
   c.gravel=off&&runoff(i)
   updateCondition(c,v,step,off)
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
@@ -286,7 +286,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   if(c.release){if(c.timed)c.elapsed+=step;return}
   powertrain(c,input,i,v,off,pulse,options.autoBrake!==false)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&!onDeck(i)&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
   suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))

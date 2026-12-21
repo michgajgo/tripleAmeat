@@ -455,7 +455,7 @@ export async function createGame(view,options,events){
       g.rig.group.visible=true
       g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
       if(gap<64&&env.wet>.012){
-        const wet=env.wet*(.04+.96*rainExposure(s))
+        const wet=env.wet*(.04+.96*rainExposure(s,x))
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*(.38+1.17*env.rain),economical,true)
       }
@@ -583,7 +583,7 @@ export async function createGame(view,options,events){
     scene.fog.color.setRGB(...env.fogColor,T.SRGBColorSpace)
     scene.fog.density=env.rainFog*(1-.93*tunnel)
     chunks.setConditions(env,delta)
-    const wet=env.wet*(.04+.96*rainExposure(s))
+    const wet=env.wet*(.04+.96*rainExposure(s,x))
     spray.update(delta,env,front,c.speed)
     if(running){
       spray.emit(p,front,s,x,c.yaw,c.speed,c.wheelAngle,wet,env.rain,1+.2*c.skid,economical)
@@ -631,7 +631,7 @@ export async function createGame(view,options,events){
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
-    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s),reduced,c,wake)
+    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.

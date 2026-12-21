@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {heading,length,trackside,WIDEN} from './track.js'
+import {silverstone} from './circuit.js'
 import {hasStand} from './scenery.js'
 
 // Seated figure in metres, facing local +Z. The vertex palette separates
@@ -57,10 +58,10 @@ export function spectators(scene,low){
   let seed=6129
   function rand(){seed=seed*16807%2147483647;return seed/2147483647}
   const groups=[],dummy=new T.Object3D(),color=new T.Color()
-  for(let start=0;start<length;start+=52){
+  for(const side of silverstone?[-1,1]:[-1])for(let start=0;start<length;start+=52){
     const seats=[[],[]]
     for(let s=start;s<Math.min(length,start+52);s+=2){
-      if(!hasStand(s))continue
+      if(!hasStand(s,side))continue
       for(let row=0;row<10;row+=low?2:1)for(let seat=0;seat<3;seat++){
         const station=s+.32+.65*seat
         if(station%22<1.7||rand()<.28)continue
@@ -73,8 +74,8 @@ export function spectators(scene,low){
       const mesh=new T.InstancedMesh(templates[pose],fabric,list.length/2)
       for(let i=0;i<list.length;i+=2){
         const s=list[i],r=list[i+1]
-        trackside(s,-15.81-WIDEN-r*.85,1.58+r*.62,dummy.position)
-        dummy.rotation.set(.05*rand(),-heading(s)+(rand()-.5)*.6,(rand()-.5)*.1)
+        trackside(s,side*(15.81+WIDEN+r*.85),1.58+r*.62,dummy.position)
+        dummy.rotation.set(.05*rand(),(side>0?Math.PI:0)-heading(s)+(rand()-.5)*.6,(rand()-.5)*.1)
         dummy.scale.setScalar(.88+rand()*.21);dummy.updateMatrix()
         mesh.setMatrixAt(i/2,dummy.matrix)
         mesh.setColorAt(i/2,color.setHex(palette[Math.floor(rand()*palette.length)]).multiplyScalar(.65+.35*rand()))

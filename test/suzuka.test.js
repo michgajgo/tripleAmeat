@@ -97,3 +97,55 @@ test('The overpass has a continuous grade, dry shelter and clearance below its l
     }
   }
 })
+
+test('The upper road crosses on the paved span with the same rail positions in mesh, sound and physics',async()=>{
+  const {onDeck,overpass,trackside,tracksideX,barrierX}=await import('../track.js')
+  const {surfaceMix}=await import('../surface-audio.js')
+  const {chunk}=await import('../scenery.js')
+  const {advance,newCar}=await import('../drive.js')
+  const {start,end,upper,lower}=overpass
+  const data=chunk(start,end)
+  assert.equal(onDeck(lower),false)
+  assert.ok(onDeck(upper)&&onDeck(start)&&!onDeck(end))
+  assert.ok(!data.layer.includes(2)&&!data.layer.includes(3)&&!data.layer.includes(5))
+  assert.ok(data.layer.includes(4)&&data.layer.includes(20))
+  for(const side of [-1,1]){
+    const rail=tracksideX(upper,side*barrierX)
+    assert.ok(Math.abs(Math.abs(rail)-9.6)<.001)
+    const c=Object.assign(newCar(),{s:upper,x:rail-side*.6,speed:51,timed:true,release:false})
+    const mix=surfaceMix(c)
+    assert.equal(mix.grass+mix.stones+mix.kerb,0)
+    advance(c,{steer:0,brake:0,gas:1},{},()=>{},()=>{})
+    assert.ok(Math.abs(c.x)<=Math.abs(rail)-1.34)
+    assert.ok(!c.rough&&!c.gravel)
+    const pier=trackside(4654,side*11.2)
+    for(let s=2280;s<2360;s++){
+      const p=at(s)
+      assert.ok(Math.hypot(p.x-pier.x,p.z-pier.z)>16)
+    }
+  }
+  const {rainExposure}=await import('../wet-grip.js')
+  assert.ok(rainExposure(lower+13,-6)<.01&&rainExposure(lower+13,6)>.99)
+})
+
+test('A racing lap passes below the span first and then crosses the full upper deck before 130R',async()=>{
+  const {localRace}=await import('../local-race.js')
+  const {newCar}=await import('../drive.js')
+  const {onDeck,overpass}=await import('../track.js')
+  const race=localRace(newCar(),{level:2,laps:1},()=>{},()=>{})
+  const bot=race.bots[0]
+  let lower,upper,travel=0
+  for(let i=0;i<12000&&!bot.finish;i++){
+    const prev=bot.s
+    race.advance(.01)
+    if(prev<overpass.lower&&bot.s>=overpass.lower)lower=at(bot.s,bot.x)
+    if(prev<overpass.upper&&bot.s>=overpass.upper)upper=at(bot.s,bot.x)
+    if(onDeck(bot.s)){
+      assert.ok(lower)
+      travel+=bot.s-prev
+    }
+  }
+  assert.ok(bot.finish>0)
+  assert.ok(upper.y-lower.y>8)
+  assert.ok(Math.abs(travel-(overpass.end-overpass.start))<2)
+})
