@@ -10,8 +10,9 @@ test('Only a hot, fast lift gives one short afterfire',()=>{
   run(50,true);run(1,false);assert.equal(r.flame,0)
   run(400,true);assert.equal(r.flame,0)
   run(1,false);assert.ok(r.flame>0)
-  run(13,false);assert.equal(r.flame,0)
-  run(200,false);assert.equal(r.flame,0)
+  run(13,false);assert.ok(r.flame>0)
+  run(10,false);assert.equal(r.flame,0);assert.ok(r.glow>.7)
+  run(200,false);assert.equal(r.flame,0);assert.ok(r.glow<.3)
   run(400,true);run(1,false,5);assert.equal(r.flame,0)
 })
 

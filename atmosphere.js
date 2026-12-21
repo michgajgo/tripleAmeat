@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {snowfall} from './snowfall.js'
 import {makeVisor} from './visor.js'
 
 const skyVert=`varying vec3 vDir;
@@ -29,7 +30,11 @@ void main(){
   vec3 nightCol=mix(vec3(.06,.085,.14),vec3(.022,.034,.064),clamp(h*1.6,0.,1.));
   float star=step(.9985,hash21(floor(dir.xz*210.)+floor(dir.y*210.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
   nightCol+=star*vec3(.85,.9,1.);
+  // Twilight: warm horizon, a cooler band overhead and a moon opposite the sun.
+  float moon=max(0.,dot(dir,-sunDir));
+  nightCol+=vec3(.67,.78,1.)*(smoothstep(.9999,.99997,moon)+.19*pow(moon,135.))*(1.-cloud);
   vec3 col=mix(nightCol,day,daylight);
+  col=mix(col,vec3(.37,.32,.54),.43*dusk*smoothstep(.08,.35,h)*(1.-.78*cloud));
   vec2 flatDir=normalize(vec2(dir.x,dir.z)+1e-5);
   vec2 sunFlat=normalize(vec2(sunDir.x,sunDir.z)+1e-5);
   float toward=max(0.,dot(flatDir,sunFlat));
@@ -51,9 +56,11 @@ void main(){
     vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
     lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
     vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
-    float sunSide=clamp(dot(normalize(vec3(cp*.35,1.)),sunDir)*.5+.55,0.,1.);
+    float sunSide=clamp(.37+.48*dot(dir,sunDir)+.22*c1,0.,1.);
     vec3 cloudCol=mix(shade,lit,sunSide*.85+shape*.2);
     cloudCol=mix(vec3(.055,.072,.112),cloudCol,daylight);
+    cloudCol+=sunColor*(1.-cover)*(.12+.74*pow(sd,8.))*clear*daylight;
+    cloudCol+=vec3(.31,.084,.036)*dusk*(.35+.65*toward)*(1.-cloud*.76);
     cloudCol=mix(cloudCol,fogColor,rain*.35);
     col=mix(col,cloudCol,mask*mix(.62,1.,cloud));
   }
@@ -66,7 +73,7 @@ void main(){
 // wrapped in a volume that follows the camera. Two layers (far fine rain and
 // near heavy drops) give real depth, and depth testing lets the car, halo and
 // terrain hide drops correctly.
-const rainVert=`uniform float uTime,uRain,uWind,uNear,uBox,uWidth,uLen;
+const rainVert=`uniform float uTime,uRain,uWind,uNear,uBox,uWidth,uLen,uSpeed;
 uniform vec3 uEye;
 attribute vec2 aCorner;
 attribute float aSeed;
@@ -76,13 +83,14 @@ void main(){
   float seed=aSeed;
   float fall=mix(8.5,16.,uRain)*mix(.74,1.32,seed);
   float gust=uWind*(.62+.58*seed);
-  vec2 drift=vec2(4.5*gust+sin(uTime*1.8+seed*39.)*(.32+.85*uWind),1.25*gust+cos(uTime*1.45+seed*23.)*(.2+.5*uWind));
+  vec2 drift=vec2(4.5,1.25)*gust;
+  vec2 sway=vec2(sin(uTime*1.8+seed*39.),cos(uTime*1.45+seed*23.))*(.21+.39*uWind);
   float H=26.;
   float span=uBox*2.;
   float t=uTime*mix(.92,1.08,seed);
   vec3 rel;
-  rel.x=mod(position.x*span+drift.x*t-uEye.x+uBox,span)-uBox;
-  rel.z=mod(position.z*span+drift.y*t-uEye.z+uBox,span)-uBox;
+  rel.x=mod(position.x*span+drift.x*t+sway.x-uEye.x+uBox,span)-uBox;
+  rel.z=mod(position.z*span+drift.y*t+sway.y-uEye.z+uBox,span)-uBox;
   rel.y=mod(position.y*H-fall*t,H)-3.4;
   vec3 head=uEye+rel;
   float len=mix(.36,1.22,uRain)*mix(.62,1.42,seed)*uLen;
@@ -91,6 +99,7 @@ void main(){
   vec3 vHead=(viewMatrix*vec4(head,1.)).xyz;
   vec3 vTail=(viewMatrix*vec4(tail,1.)).xyz;
   vec3 axis=vTail-vHead;
+  axis.z-=uSpeed*(.004+.003*seed);
   float al=max(length(axis),1e-4);
   axis/=al;
   vec3 normal=normalize(vHead);
@@ -115,7 +124,7 @@ void main(){
   float across=pow(max(0.,1.-x*x),1.4);
   float along=clamp(vUv.y,0.,1.);
   float streak=pow(1.-along,1.7);
-  float a=across*streak*vFade*uAlpha;
+  float a=across*streak*vFade*uAlpha*(.68+.32*streak);
   if(a<.004)discard;
   vec3 col=uTint*(uNear>.5?1.06:1.);
   gl_FragColor=vec4(col,a);
@@ -142,7 +151,7 @@ function makeRainLayer(scene,drops,{box,width,len,near,alpha},seed0){
   geo.setAttribute('aSeed',new T.BufferAttribute(seeds,1))
   geo.setIndex(new T.BufferAttribute(index,1))
   const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,fog:false,side:T.DoubleSide,
-    uniforms:{uTime:{value:0},uRain:{value:0},uWind:{value:.3},uEye:{value:new T.Vector3()},uNear:{value:near?1:0},uBox:{value:box},uWidth:{value:width},uLen:{value:len},uAlpha:{value:alpha},uTint:{value:new T.Vector3(.8,.88,.97)}},
+    uniforms:{uTime:{value:0},uSpeed:{value:0},uRain:{value:0},uWind:{value:.3},uEye:{value:new T.Vector3()},uNear:{value:near?1:0},uBox:{value:box},uWidth:{value:width},uLen:{value:len},uAlpha:{value:alpha},uTint:{value:new T.Vector3(.8,.88,.97)}},
     vertexShader:rainVert,fragmentShader:rainFrag})
   const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=near?41:40
   scene.add(mesh)
@@ -153,20 +162,23 @@ function makeRainLayer(scene,drops,{box,width,len,near,alpha},seed0){
 // Small, generated studio-like sky for car paint and metal. The visible sky
 // is animated separately; this map never contains photographed scenery.
 function skyLighting(){
-  const w=128,h=64,bytes=new Uint8Array(w*h*4)
+  const w=256,h=128,bytes=new Uint16Array(w*h*4)
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const az=((x+.5)/w-.5)*Math.PI*2,el=((y+.5)/h-.5)*Math.PI
     const up=Math.sin(el),side=Math.cos(el)*Math.cos(az+.8)
     const sky=Math.max(0,up),base=.11+.34*Math.max(0,1-Math.abs(up-.1)*2)
     const horizon=Math.exp(-((up-.055)**2)*240)
-    const softbox=Math.max(0,side*.72+up*.69)**38*.51+.17*horizon
+    // High dynamic range horizon strips and alternating dark silhouettes
+    // of armco, stands and tree breaks remain sharp in the clear coat.
+    const strip=Math.exp(-((up-.32)**2)*1100)*(.18+.82*Math.max(0,Math.cos(az*4.))**2)
+    const stand=up<.13+.038*Math.sin(az*13.)+.02*Math.cos(az*31.)&&up>-.035?.18:1
+    const key=Math.max(0,side*.72+up*.69)
+    const radiance=key**44*.8+key**430*7+strip*.96+.36*horizon
     const i=(y*w+x)*4
-    bytes[i]=255*Math.min(1,base+sky*.13+softbox)
-    bytes[i+1]=255*Math.min(1,base+sky*.23+softbox)
-    bytes[i+2]=255*Math.min(1,base+sky*.4+softbox)
-    bytes[i+3]=255
+    for(let c=0;c<3;c++)bytes[i+c]=T.DataUtils.toHalfFloat((base+sky*(c===2?.42:c===1?.24:.13)+radiance)*stand)
+    bytes[i+3]=T.DataUtils.toHalfFloat(1)
   }
-  const map=new T.DataTexture(bytes,w,h)
+  const map=new T.DataTexture(bytes,w,h,T.RGBAFormat,T.HalfFloatType)
   map.mapping=T.EquirectangularReflectionMapping
   map.minFilter=map.magFilter=T.LinearFilter
   map.needsUpdate=true
@@ -185,10 +197,10 @@ export function makeAtmosphere(scene){
   sky.scale.setScalar(320);sky.renderOrder=10000;sky.frustumCulled=false;scene.add(sky)
 
   const rainLayers=[
-    makeRainLayer(scene,1500,{box:36,width:.021,len:.9,near:false,alpha:.62},1337),
-    makeRainLayer(scene,520,{box:12.5,width:.055,len:1.05,near:true,alpha:.8},4243)
+    makeRainLayer(scene,2200,{box:33,width:.016,len:.83,near:false,alpha:.62},1337),
+    makeRainLayer(scene,840,{box:12.5,width:.026,len:.91,near:true,alpha:.66},4243)
   ]
-  const glass=makeVisor()
+  const glass=makeVisor(),snow=snowfall(scene)
   const tint=new T.Vector3()
   let elapsed=0
   function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car,wake=0){
@@ -208,9 +220,10 @@ export function makeAtmosphere(scene){
     const rainfall=env.rain*(1-cover),show=visible&&rainfall>.02
     for(const layer of rainLayers){
       const r=layer.mat.uniforms
-      r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
+      r.uSpeed.value=reduced?0:Math.abs(car?.speed||0);r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
+    snow(env,cameraPosition,elapsed,visible?env.snow*(1-cover):0,detail,reduced)
     glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake)
   }
   return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}

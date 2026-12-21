@@ -1,3 +1,4 @@
+import {teams} from './teams.js'
 import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js'
 import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
@@ -15,13 +16,14 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:10}
+const options={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:10}
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
   for(const key of ['muted','precision','autoBrake','durability','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
@@ -384,12 +386,12 @@ function help(){
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 자동으로 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 타이어와 배터리 교체에 기본 2.6초가 걸려요. 날개·차체·휠이 손상되면 수리 시간이 추가돼요. 예약이 없으면 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
-   <p>일시 정지에서 ‘차량 보기’를 누르면 7번 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요.</p>
-   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(silverstone?'5번과 14번':yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
+   <p>일시 정지에서 ‘차량 선택 · 보기’를 누르면 에이펙스 GP, 레드불, 페라리 중에 고르고 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요. 세 차의 주행 성능은 같아요. 후방 추적 시점에서 고회전으로 가속하면 배기구가 달아오르고, 고속에서 가속을 놓을 때 짧게 불꽃이 보여요.</p>
+   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(silverstone?'5번과 14번':yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 눈이나 비가 오면 DRS가 자동으로 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>출발선을 처음 지나기 전에는 위쪽 타이어 버튼으로 바로 교체해요. 이후에는 다음 피트 정비 때 쓸 타이어를 예약해요. 다른 종류로 예약을 바꾸거나 현재 장착한 종류를 눌러 취소할 수 있어요.</p>
-   <p>오른쪽 위 날씨를 누르면 맑음 → 흐림 → 적은 비 → 중간 비 → 강한 비 순으로 바뀌어요. 중간 비부터 안개가 끼고 고속에서 수막현상이 생길 수 있어요. 앞차의 물보라를 피해 달리고, 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
+   <p>오른쪽 위 날씨를 누르면 맑음 → 흐림 → 적은 비 → 중간 비 → 강한 비 → 적은 눈 → 중간 눈 → 많은 눈 순으로 바뀌어요. 눈이 쌓이면 제동 거리가 길어지고 바이저에 눈이 달라붙어요. 중간 비부터 안개가 끼고 고속에서 수막현상이 생길 수 있어요. 앞차의 물보라를 피해 달리고, 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
    ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
    <p>왼쪽은 DRS(E 또는 RB), 오른쪽 번개는 배터리 부스트(B 또는 LB)예요. 켜 두면 버튼이 금색을 유지해요. 제동·후진·대파·방전 중에는 출력이 멈춰요. 피트에 들어가면 DRS와 부스트가 모두 꺼져요.</p>
    <p>배터리는 모든 코스에서 3MJ예요. 제동하거나 랩을 마쳐도 충전되지 않고, 내 노란 피트박스에서 정비를 마치면 교체돼요.</p>
@@ -598,7 +600,11 @@ function rankings(){
 }
 
 function inspectCar(){
-  show('<span>7</span> APXGP',`<div id="carStage"></div>
+  const title=()=>`<span style="color:${teams[options.team].accent}">${teams[options.team].number}</span> ${teams[options.team].title}`
+  show(title(),`<div id="carStage"></div>
+    <div class="teamPicker" role="group" aria-label="차량 선택">
+      ${Object.entries(teams).map(([id,t])=>`<button type="button" data-team="${id}" aria-pressed="${id===options.team}" style="--paint:${t.accent};--trim:${t.stripe}"><b>${t.number}</b>${t.name}</button>`).join('')}
+    </div>
     <output id="serviceLabel" hidden></output>
     <div class="angles" role="group" aria-label="차량 시점">
       <button data-angle aria-pressed="true">앞</button><button data-angle aria-pressed="false">옆</button><button data-angle aria-pressed="false">뒤</button>
@@ -606,6 +612,14 @@ function inspectCar(){
     </div>`,'car')
   $('#panelTitle').translate=false
   game.inspect($('#carStage'))
+  const choices=document.querySelectorAll('[data-team]')
+  for(const button of choices)button.onclick=()=>{
+    const id=button.dataset.team
+    if(id===options.team)return
+    game.setTeam(id);options.team=id;save()
+    $('#panelTitle').innerHTML=title()
+    for(const other of choices)other.setAttribute('aria-pressed',String(other===button))
+  }
 }
 function pause(){
   if(loading||race.hidden)return
@@ -616,7 +630,7 @@ function pause(){
       <button id="pickMap">${outline(route)}<span>${courseName}<small>맵 선택 <i data-lucide="chevron-right"></i></small></span></button>
       <button id="continue"><i data-lucide="play" fill="currentColor"></i>계속 주행</button>
       <button id="soloMode" ${multi.role?'disabled':''}><i data-lucide="trophy"></i>${multi.role?'방을 나가면 레이싱 가능':solo?`레이싱 모드 · ${solo.laps}랩 · ${levels[solo.level]}`:'레이싱 모드'}<i data-lucide="chevron-right"></i></button>
-      <button id="inspectCar"><i data-lucide="camera"></i>차량 보기</button>
+      <button id="inspectCar"><i data-lucide="camera"></i>차량 선택 · 보기</button>
       <button id="prefs"><i data-lucide="settings"></i>설정</button>
       <button id="guide"><i data-lucide="gamepad-2"></i>조작법</button>
       <button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button>

@@ -1,3 +1,4 @@
+import {wetReflection} from './wet-reflection.js'
 import {makeDistrict,occupiedByBuilding} from './buildings/index.js'
 import {circuit,suzuka,monaco,yas,silverstone} from './circuit.js'
 import {infieldStand,silverstoneScenery} from './silverstone-scenery.js'
@@ -114,6 +115,9 @@ const frag=`
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
+uniform float snowPack,mirrorPass,mirrorOn;
+uniform mat4 reflectionMatrix;
+uniform sampler2D reflectedScene;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
@@ -166,6 +170,12 @@ void main(){
   vec3 albedo=vec3(1.);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
+  bool ground=id==1||id==2||id==3||id==9||id==10;
+  if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
+  float exposed=1.,tracks=0.;
+  if(ground){
+    exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+  }
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
     float grit=texture2D(asphalt,p/2.1).r;
@@ -173,6 +183,7 @@ void main(){
     float lane=p.x-(plan.x-.5)*12.;
     float dx=abs(abs(lane)-.82);
     float rubber=smoothstep(.06,1.47,dx);
+    tracks=1.-smoothstep(.15,1.08,dx);
     float streak=texture2D(asphalt,vec2(lane*.81,p.y*.008)).r;
     float marbles=smoothstep(${(EDGE-2.37).toFixed(2)},${(EDGE-.02).toFixed(2)},abs(p.x));
     col*=(.64*tex+.68*grit)*mix(.78,1.,rubber)*(.79+.64*streak);
@@ -196,8 +207,13 @@ void main(){
     if(dist<48.){
       vec3 chip=texture2D(aggregate,p*.215).rgb;
       float detail=(1.-smoothstep(9.,48.,dist))*(1.-wet*.58);
+      vec3 micro=texture2D(aggregate,p.yx*vec2(.39,.72)).rgb;
+      chip=mix(chip,micro,.34);
       float relief=dot(chip.rg-.5,sunDir.xz);
-      col*=1.+detail*(relief*.77*sunPower+(chip.b-.77)*.34);
+      float pores=texture2D(asphalt,p*.95).r;
+      col*=1.+detail*(.46*(pores-.44)-.085*tracks*streak);
+      col+=.042*detail*smoothstep(.66,.82,pores)*sunPower;
+      col*=1.+detail*(relief*.91*sunPower+(chip.b-.77)*.52);
       vec3 grainNormal=normalize(vec3((chip.r-.5)*.32,1.,(chip.g-.5)*.32));
       float polish=clamp((1.-rubber)*.22+(1.-chip.b)*.63+.36*wet,.0,1.);
       float glint=pow(max(0.,dot(reflect(dir,grainNormal),sunDir)),mix(12.,34.,polish));
@@ -205,11 +221,34 @@ void main(){
     }
     col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
     col-=.145*marbles*smoothstep(.36,.56,grit);
-    col*=mix(1.,.68,wet);
+    col*=mix(1.,.59,wet*exposed);
     if(abs(p.x)>${(EDGE-.19).toFixed(2)}) col=vec3(.99,.99,.98)*tone*(.89+grit*.48)*(1.-.25*wet);
   } else if(id==2){
-    albedo=texture2D(grass,p/6.).rgb;col*=(1.14+.06*sin(p.x*1.4)+.09*sin(p.y*.16));
-  } else if(id==3){albedo=texture2D(sand,p/5.).rgb;}
+    // Bent blades, mown strips and irregular patches of lighter dry grass.
+    float meadow=noise2(world.xz*.17);
+    float stripe=sin(p.y*.63+.21*meadow);
+    albedo=texture2D(grass,p/6.+.12*meadow).rgb;
+    col*=1.07+.083*stripe+.19*meadow;
+    col*=mix(vec3(.92,1.02,.96),vec3(1.12,.99,.81),meadow);
+    if(dist<44.){
+      float fade=1.-smoothstep(8.,44.,dist);
+      vec3 blade=texture2D(grass,vec2(p.x*.91+p.y*.24,p.y*.42)).rgb;
+      albedo=mix(albedo,blade,.38*fade);
+      float cut=texture2D(aggregate,world.xz*vec2(.66,.24)).g;
+      col*=1.+(cut-.5)*fade*(.72+.29*sunPower);
+    }
+  } else if(id==3){
+    albedo=texture2D(sand,p/5.).rgb;
+    float rake=sin(p.x*24.+noise2(p*.65)*2.);
+    col*=.96+.075*noise2(world.xz*.38)+.065*rake*(1.-smoothstep(10.,35.,dist));
+    if(dist<36.){
+      vec3 chips=texture2D(aggregate,world.xz*.157).rgb;
+      float fade=1.-smoothstep(6.,36.,dist);
+      float facets=dot(chips.rg-.5,sunDir.xz)*1.18+(chips.b-.71)*.65;
+      albedo=mix(albedo,texture2D(sand,p.yx*.49).rgb,.31*fade);
+      col*=1.+fade*facets*(.54+.46*sunPower);
+    }
+  }
   else if(id==4){
     vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
     vec2 wire=abs(fract(lattice)-.5);
@@ -286,6 +325,17 @@ void main(){
     float grain=fract((n.x+n.y)*n.z);
     col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
   }
+  if(snowPack>.003&&ground&&exposed>.01){
+    // Snow catches along the shoulders first. Twin contact paths stay darker.
+    float crust=noise2(world.xz*.67)*.54+texture2D(asphalt,p*.46).r*.82;
+    float depth=snowPack*exposed;
+    float fill=smoothstep(.17,1.03,depth+.51*(crust-.5));
+    if(id==1)fill*=mix(.54,.91,smoothstep(3.8,7.6,abs(p.x)))*(1.-tracks*.63);
+    else if(id==9||id==10)fill*=.37;
+    else fill=clamp(fill+depth*.3,0.,.98);
+    col=mix(col,vec3(.775,.841,.905)*(.86+.21*crust),fill);
+    albedo=mix(albedo,vec3(1.),fill);
+  }
   col*=skyTint*lightLevel;
   ${monaco?`if(id==1||id==10||id==9){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
@@ -349,7 +399,7 @@ void main(){
   float lampFootprint=0.;
   if(uLamp>.002&&(id==1||id==2||id==3||id==9||id==10)){
     float spacing=${lampSpacing.toFixed(1)};
-    float rainy=smoothstep(.04,.55,uRain);
+    float rainy=smoothstep(.04,.55,uRain+snowPack);
     float nearest=floor(p.y/spacing+.5);
     float pool=0.;
     float lat=(abs(p.x)-${(lampX-5.9).toFixed(2)})/mix(10.2,6.7,rainy);
@@ -358,37 +408,51 @@ void main(){
       pool+=exp(-ds*ds-lat*lat);
     }
     float exposure=mix(1.,.26,smoothstep(.26,.78,lightLevel));
-    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.46,.91,rainy);
+    lampFootprint=(pool/(1.+.38*pool))*uLamp*(1.-.42*snowPack)*exposure*mix(1.46,.91,rainy);
     col+=(col*.71+tone*vec3(.36,.31,.24))*lampFootprint;
     // Keep the road legible on a rainy night with diffuse light, not glare.
-    if(id==1)col+=vec3(.045,.047,.052)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
+    if(id==1)col+=vec3(.084,.087,.092)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
   }
   // Reuse the lamp footprint and sky colour for shallow pools on the asphalt.
-  if(wet>.01&&(id==1||id==2||id==3)){
+  if(wet>.01&&ground){
     float amount=smoothstep(.03,.73,wet);
     if(id!=1)col*=1.-.17*amount;
-    if(id==1&&dist<56.){
-      float exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+    if((id==1||id==9||id==10)&&dist<78.){
       float falling=uRain*exposed;
-      float nearby=1.-smoothstep(18.,56.,dist);
+      float nearby=1.-smoothstep(27.,78.,dist);
       float a=p.y*(6.2831853/${length}.0);
       float pool=.24+.29*sin(41.*a+.23*p.x)+.24*sin(79.*a-.41*p.x)+.018*abs(p.x);
-      float puddle=max(standingWater(puddleField(p),wet),smoothstep(.43,.85,pool)*smoothstep(.35,.94,wet))*exposed*nearby;
+      float field=puddleField(p)+.075*(texture2D(asphalt,p*.77).r-.46);
+      float puddle=max(standingWater(field,wet),smoothstep(.43,.77,pool)*smoothstep(.25,.94,wet))*exposed*nearby;
+      puddle*=id==1?1.-.22*tracks:.45;
       float grazing=pow(max(0.,1.-abs(dir.y)),3.);
       // Broken reflections stretch along the wet racing surface at grazing angles.
       float sheen=amount*nearby*exposed*grazing;
       float grain=noise2(p*vec2(8.,.68));
-      col+=(fogColor*.035+vec3(1.,.88,.67)*lampFootprint*(.06+.21*grain*grain))*sheen;
+      vec3 reflectedSky=mix(fogColor,skyTint*lightLevel,smoothstep(.0,.71,abs(dir.y))*.56);
+      float wave=noise2(p*vec2(4.,10.)+vec2(0.,uTime*.62))-.5;
+      if(mirrorOn>.5){
+        vec4 clip=reflectionMatrix*vec4(world,1.);
+        vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
+        uv+=vec2((grain-.5)*.016,wave*.018)*(.22+.78*falling);
+        if(clip.w>.01&&all(greaterThan(uv,vec2(.0)))&&all(lessThan(uv,vec2(1.)))){
+          vec4 sampleColor=texture2D(reflectedScene,uv);
+          reflectedSky=mix(reflectedSky,sRGBTransferOETF(sampleColor).rgb,sampleColor.a*.87);
+        }
+      }
+      col=mix(col,reflectedSky,.28*sheen);
+      col+=(fogColor*.036+vec3(1.,.88,.67)*lampFootprint*(.068+.31*grain*grain))*sheen;
       if(puddle>.001){
-        float wave=noise2(p*vec2(4.,10.)+vec2(0.,uTime*.62))-.5;
-        float fresnel=.1+.24*grazing+wave*.11*falling;
-        vec3 sky=mix(fogColor,skyTint*lightLevel,abs(dir.y)*.35);
+        float fresnel=.235+.48*grazing+wave*.11*falling;
+        vec3 sky=reflectedSky;
+        float spec=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunDir)),106.);
+        sky+=vec3(1.,.82,.54)*spec*sunPower*.87;
         vec3 light=vec3(1.,.92,.78)*lampFootprint*(.16+.22*grazing);
         col=mix(col,mix(col*.92,sky,fresnel)+light,puddle);
       }
       if(falling>.02&&dist<30.){
         float rip=puddle>.015?ripples(p,uTime)*puddle:0.;
-        col+=vec3(.62,.73,.85)*(rip*.16+splashes(p,uTime)*.21)*falling*(1.-smoothstep(6.,30.,dist))*amount;
+        col+=vec3(.62,.73,.85)*(rip*.24+splashes(p,uTime)*.27)*falling*(1.-smoothstep(6.,30.,dist))*amount;
       }
     }
   }
@@ -1142,6 +1206,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
+  mat.uniforms.snowPack={value:0}
+  const reflection=wetReflection(scene,mat.uniforms)
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
   const beams=(()=>{
@@ -1233,7 +1299,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     const geo=new T.BufferGeometry()
     for(const name of ['position','uv','tint','layer'])geo.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     geo.setIndex(new T.BufferAttribute(attributes.index,1));geo.computeBoundingSphere()
-    const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;scene.add(obj)
+    const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;obj.layers.enable(1);scene.add(obj)
     obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=depth
     return obj
   }
@@ -1319,23 +1385,24 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
   }
+  update.reflect=reflection.update
   update.setConditions=(env,dt=0)=>{
     const u=mat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
     u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
-    u.uRain.value=env.rain;u.uTime.value+=dt
+    u.snowPack.value=env.pack;u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms
-    bu.uLamp.value=env.lamp;bu.uRain.value=env.rain
+    bu.uLamp.value=env.lamp*(1-.62*env.snow);bu.uRain.value=env.rain+env.snow
     beams.visible=env.lamp>.015
   }
   update.dispose=()=>{
     stopWorkers()
     wanted.clear();pending.clear()
     for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
-    depth.dispose()
+    reflection.dispose();depth.dispose()
   }
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)

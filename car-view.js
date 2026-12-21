@@ -34,7 +34,7 @@ export function openCarView(host,renderer,car,animateCar,crew,tyre,limited){
   renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
   renderer.toneMappingExposure=.94
   const initialLabel=canvas.getAttribute('aria-label')
-  host.append(canvas);canvas.setAttribute('aria-label','7번 차량 · 끌기 또는 방향키로 회전, 두 손가락이나 더하기·빼기 키로 확대·축소');canvas.tabIndex=0
+  host.append(canvas);canvas.setAttribute('aria-label','선택한 차량 · 끌기 또는 방향키로 회전, 두 손가락이나 더하기·빼기 키로 확대·축소');canvas.tabIndex=0
 
   const buttons=host.parentElement.querySelectorAll('[data-angle]'),play=host.parentElement.querySelector('#showService')
   const label=host.parentElement.querySelector('#serviceLabel'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -140,7 +140,7 @@ export function openCarView(host,renderer,car,animateCar,crew,tyre,limited){
     }
   })
   stopDemo();resize()
-  return {resize,close(){
+  return {resize,request,close(){
     cancelAnimationFrame(frame);abort.abort();crew.hide()
     track.add(car,crew.group);owner.prepend(canvas);canvas.removeAttribute('tabindex');canvas.setAttribute('aria-label',initialLabel)
     renderer.shadowMap.enabled=enabled;renderer.shadowMap.autoUpdate=autoUpdate;renderer.shadowMap.needsUpdate=true

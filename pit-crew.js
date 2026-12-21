@@ -1,10 +1,12 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {at,pitBox,ease} from './track.js'
-import {paintedTexture,wordmark,brass} from './apx-livery.js'
+import {paintedTexture,wordmark,type} from './apx-livery.js'
+import {teams} from './teams.js'
+import {reskin} from './team-paint.js'
 
 const ramp=(t,a,b)=>ease((t-a)/(b-a))
-const ink=0x17171b,suit=0x303038,pad=0x202027,glove=0x101114,amber=0xf3b352,metal=0x999ba2
+const ink=0x17171b,pad=0x202027,glove=0x101114,amber=0xf3b352,metal=0x999ba2
 
 export function serviceStage(t){
   return t<.14?'정비팀 진입':t<.24?'차체 들어 올리기':t<.41?'휠 분리':t<.69?'새 타이어 장착':t<.79?'휠 고정':t<.87?'차체 내리기':'출발 준비'
@@ -33,31 +35,42 @@ export function makeStall(scene){
   return {set,group:g}
 }
 
-function overalls(){
-  const map=paintedTexture(1024,512,g=>{
-    g.fillStyle='#26262c';g.fillRect(0,0,1024,512)
+function overalls(id){
+  const t=teams[id],classic=id==='apex'
+  return paintedTexture(1024,512,g=>{
+    g.fillStyle=classic?'#26262c':id==='ferrari'?'#d61629':'#182948';g.fillRect(0,0,1024,512)
     for(const x of [256,768]){
       g.save();g.translate(x,0)
       for(const s of [-1,1]){
         g.save();g.scale(s,1)
         g.fillStyle='#111117';g.fill(new Path2D('M101 0L164 175L103 391L126 512H256V0Z'))
-        g.fillStyle='#be8b4e';g.fill(new Path2D('M93 0L175 162L113 380L152 174L77 0Z'))
-        g.fillStyle='#d8b27e';g.fillRect(173,190,3,114);g.restore()
+        g.fillStyle=classic?'#be8b4e':t.stripe;g.fill(new Path2D('M93 0L175 162L113 380L152 174L77 0Z'))
+        g.fillStyle=classic?'#d8b27e':'#fafcff';g.fillRect(173,190,3,114);g.restore()
       }
       if(x===256){g.fillStyle='#111116';g.fillRect(-3,0,6,512)}
-      wordmark(g,0,157,240,49)
+      if(classic)wordmark(g,0,157,240,49)
+      else type(g,t.title,0,151,257,43)
       g.translate(x===256?62:0,232);g.scale(x===256?.52:1,1)
-      g.fillStyle='#edbf78';g.fill(new Path2D('M-46 0H48V30L-4 137H-33L19 29H-46Z'))
+      type(g,String(t.number),0,65,t.number===44?182:103,132,classic?'#edbf78':'#ffffff')
       g.restore()
     }
-    g.fillStyle='#131316';g.fillRect(0,412,1024,58);g.fillStyle='#b98e54';g.fillRect(0,404,1024,6)
+    g.fillStyle='#131316';g.fillRect(0,412,1024,58);g.fillStyle=classic?'#b98e54':t.stripe;g.fillRect(0,404,1024,6)
   })
-  return new T.MeshStandardMaterial({map,roughness:.81})
 }
 
 // Four wheel-gun operators and two jack operators, with a pair of tyre
 // carriers per corner. Articulation, tools and clothes share instance buffers.
-export function makeCrew(scene,parts,spares){
+export function makeCrew(scene,parts,spares,initial='apex'){
+  const uniform=new T.MeshStandardMaterial({map:overalls(initial),roughness:.81})
+  let active=initial,suit,trim,helmet
+  function setTeam(id){
+    if(active!==id)reskin(uniform.map,overalls(id))
+    active=id
+    suit=teams[id].suit
+    trim=id==='redbull'?0xff233d:teams[id].trim
+    helmet=id==='ferrari'?teams[id].paint:trim
+  }
+  setTeam(initial)
   const group=new T.Group(),temp=new T.Object3D(),color=new T.Color()
   const material=new T.MeshStandardMaterial({roughness:.69,metalness:.06})
   const polished=new T.MeshStandardMaterial({roughness:.23,metalness:.58})
@@ -69,7 +82,7 @@ export function makeCrew(scene,parts,spares){
   const spheres=batch(new T.SphereGeometry(1,12,8),300),boxes=batch(new RoundedBoxGeometry(1,1,1,1,.14),128)
   const bars=batch(new T.CylinderGeometry(1,1,1,10),260),lenses=batch(new T.SphereGeometry(1,20,12),60,polished)
   const profile=[[.74,-.5],[.87,-.38],[.83,-.18],[.94,.1],[1,.28],[.92,.43],[.52,.5]]
-  const jackets=batch(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),24,-Math.PI/2),14,overalls())
+  const jackets=batch(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),24,-Math.PI/2),14,uniform)
   const shadows=batch(new T.CircleGeometry(1,18),32,new T.MeshBasicMaterial({transparent:true,opacity:.44,depthWrite:false}))
   const sets=[spheres,boxes,bars,lenses,jackets,shadows]
   // Separate the outgoing compound and the booked set in the carriers' hands.
@@ -108,9 +121,9 @@ export function makeCrew(scene,parts,spares){
     const ex=(sx+hx)*.5+pole.x,ey=(sy+hy)*.5+pole.y,ez=(lean+hz)*.5+pole.z
     ball(suit,sx,sy,lean,.091,.1,.1)
     link(suit,sx,sy,lean,ex,ey,ez,.084)
-    link(brass,sx+(ex-sx)*.11,sy+(ey-sy)*.11,lean+(ez-lean)*.11,sx+(ex-sx)*.25,sy+(ey-sy)*.25,lean+(ez-lean)*.25,.088)
+    link(trim,sx+(ex-sx)*.11,sy+(ey-sy)*.11,lean+(ez-lean)*.11,sx+(ex-sx)*.25,sy+(ey-sy)*.25,lean+(ez-lean)*.25,.088)
     ball(pad,ex,ey,ez,.086,.085,.083);link(pad,ex,ey,ez,hx,hy,hz,.063)
-    link(brass,ex*.39+hx*.61,ey*.39+hy*.61,ez*.39+hz*.61,ex*.32+hx*.68,ey*.32+hy*.68,ez*.32+hz*.68,.065)
+    link(trim,ex*.39+hx*.61,ey*.39+hy*.61,ez*.39+hz*.61,ex*.32+hx*.68,ey*.32+hy*.68,ez*.32+hz*.68,.065)
     ball(glove,hx,hy,hz,.057,.071,.078,-.24)
     ball(ink,hx-k*.043,hy+.022,hz+.016,.027,.032,.056)
   }
@@ -127,7 +140,7 @@ export function makeCrew(scene,parts,spares){
       link(pad,k*.178,kh,knee,k*.175,heel,foot,.079)
       box(glove,k*.175,heel,foot+.055,.159,.139,.285)
       box(ink,k*.175,heel-.06,foot+.055,.166,.046,.3)
-      box(brass,k*.175,heel+.012,foot+.19,.136,.022,.02)
+      box(trim,k*.175,heel+.012,foot+.19,.136,.022,.02)
       const wave=k===1?signal:0
       const handX=jack?k*.17:carrier?k*.166:k*.046+wave*.235
       const handY=jack?y:carrier?y+.125+k*.131:y-.056+k*.052+wave*.57
@@ -138,8 +151,8 @@ export function makeCrew(scene,parts,spares){
     shape(jackets,0xffffff,0,(sy+hip)*.5,lean*.5,.226,Math.hypot(sy-hip,lean)+.15,.149,tilt)
     const head=sy+.204-.045*work,face=lean+.054+.061*work,nod=.08+work*.31-signal*.25
     ball(glove,0,head-.131,face-.059,.114,.135,.119)
-    shape(lenses,jack?brass:ink,0,head,face,.146,.166,.166,nod)
-    shape(lenses,jack?ink:brass,0,head+.038,face+.013,.148,.124,.169,nod)
+    shape(lenses,jack?helmet:ink,0,head,face,.146,.166,.166,nod)
+    shape(lenses,jack?ink:helmet,0,head+.038,face+.013,.148,.124,.169,nod)
     shape(lenses,0x202833,0,head-.014,face+.056,.149,.083,.139,nod)
     shape(lenses,0x7f8e9a,0,head+.008,face+.083,.124,.012,.11,nod)
     ball(pad,0,head-.086,face+.056,.127,.061,.131,nod)
@@ -167,13 +180,13 @@ export function makeCrew(scene,parts,spares){
       const bar=.43+lift*1.39,y=.976-lift*2.17
       mechanic('jack',work,pace*end,y,bar)
       box(ink,0,.089,.843,.288,.063,.514)
-      box(brass,0,.079+lift,1.037,.32,.042,.162)
+      box(trim,0,.079+lift,1.037,.32,.042,.162)
       for(const k of [-1,1]){
         link(metal,k*.096,.071,.72,k*.096,.075+lift,1.041,.024)
         link(ink,k*.13,.089,.806,k*.212,.089,.806,.083)
         link(metal,k*.212,.089,.806,k*.226,.089,.806,.044)
       }
-      link(brass,0,.096,.805,0,y,bar,.031);link(ink,-.247,y,bar,.247,y,bar,.028)
+      link(trim,0,.096,.805,0,y,bar,.031);link(ink,-.247,y,bar,.247,y,bar,.028)
     }
     for(let i=0;i<4;i++){
       const sign=i%2?1:-1,front=i<2,end=front?-1:1,axle=front?-1.54:1.58,hub=front?.839:.789
@@ -189,7 +202,7 @@ export function makeCrew(scene,parts,spares){
       const gunY=.365+lift+.31*(1-work)+(burst?.009*Math.sin(phase*248):0)
       const gunZ=.439+.196*engage
       mechanic('gun',work,pace*sign,gunY,gunZ,ready)
-      box(brass,0,gunY,gunZ,.136,.123,.205)
+      box(trim,0,gunY,gunZ,.136,.123,.205)
       link(ink,0,gunY,gunZ-.117,0,gunY,gunZ-.07,.056)
       link(metal,0,gunY,gunZ+.088,0,gunY,gunZ+.207,.04)
       link(burst?amber:ink,0,gunY,gunZ+.161,0,gunY,gunZ+.205,.049)
@@ -231,5 +244,5 @@ export function makeCrew(scene,parts,spares){
     }
     for(const m of sets){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
   }
-  return {group,draw,hide(){group.visible=false}}
+  return {group,draw,setTeam,hide(){group.visible=false}}
 }

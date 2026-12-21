@@ -100,9 +100,22 @@ test('Weather control cycles all three rains. Fog, saturation and DRS survive ho
     const remote=guest.applySnapshot(JSON.parse(JSON.stringify(host.snapshot())))
     assert.equal(remote.rainFog,fog);assert.equal(remote.wet,wet)
   }
+  let pack=0
+  for(const [key,label] of [['flurry','적은 눈'],['snow','중간 눈'],['blizzard','많은 눈']]){
+    c.drs=true;updateSurface(c,host.cycleWeather())
+    assert.ok(!c.drs&&c.raining)
+    const env=host.advance(30)
+    assert.equal(env.weather,key);assert.equal(env.label,label)
+    assert.ok(env.pack>pack);assert.equal(env.rain,0)
+    const remote=guest.applySnapshot(JSON.parse(JSON.stringify(host.snapshot())))
+    assert.equal(remote.pack,env.pack);assert.equal(remote.snow,env.snow)
+    pack=env.pack
+  }
   assert.equal(host.cycleWeather().weather,'clear')
+  assert.ok(host.advance(12).pack<pack)
+
   host.setFixed({weather:true})
-  assert.equal(host.cycleWeather().rain,0)
+  assert.equal(host.cycleWeather().rain,0);assert.equal(host.env.pack,0);assert.equal(host.env.snow,0)
   assert.equal(host.advance(1).rainFog,0)
 })
 

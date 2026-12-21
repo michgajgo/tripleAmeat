@@ -21,7 +21,7 @@ export function wordmark(g,x,y,w,h,color=ivory){
   g.restore()
 }
 
-function type(g,label,x,y,w,h,color=ivory,family='Arial',weight=900){
+export function type(g,label,x,y,w,h,color=ivory,family='Arial',weight=900){
   g.save();g.fillStyle=color;g.textAlign='center';g.textBaseline='middle'
   g.font=`${weight} 100px ${family}`;g.translate(x,y);g.scale(w/g.measureText(label).width,h/74)
   g.fillText(label,0,2);g.restore()
@@ -47,7 +47,7 @@ function wrap(g){
     }
   }
 }
-function sides(g,offset,y,draw){
+export function sides(g,offset,y,draw){
   for(const sign of [-1,1]){
     g.save();g.translate(g.canvas.width/2-sign*offset,y);g.rotate(sign*Math.PI/2);draw(sign);g.restore()
   }

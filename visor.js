@@ -26,6 +26,19 @@ const fragment=`
   void main(){
     vec2 p=local;
     float seed=lens.y;
+    // A negative phase identifies a patch of snow in the same instance buffer.
+    if(seed<0.){
+      float edge=.072*sin(12.*p.x+seed)*cos(p.y*16.-seed)+.09*sin(p.y*7.+p.x*9.);
+      float r=length(p)+edge;
+      if(r>.97)discard;
+      float grain=fract(52.982*fract(dot(floor(p*max(lens.z,.5)*.77),vec2(.06711,.00584))));
+      float frost=.64+.25*grain+.11*p.y;
+      vec3 powder=mix(vec3(.58,.7,.83),vec3(.99,1.,1.),frost)*(.42+.58*light);
+      vec2 uv=gl_FragCoord.xy/viewport;
+      vec3 base=texture2D(image,uv-p*1.73*lens.z/viewport).rgb;
+      gl_FragColor=vec4(mix(base,powder,.91-.32*smoothstep(.48,.91,r)),lens.x*(1.-smoothstep(.55,.96,r)));
+      return;
+    }
     p.x*=1.+.13*sin(3.*p.y+seed)-.35*min(1.,lens.w-1.)*p.y;
     p.x+=.041*sin(4.7*p.y+seed);
     p.y+=.047*cos(p.x*4.+seed);
@@ -55,6 +68,7 @@ const fragment=`
   }`
 
 const maxRain=252,maxBeads=maxRain+148,maxTrail=144,limit=maxBeads+maxTrail
+const snowLimit=188
 const clamp=(x,lo=0,hi=1)=>Math.min(hi,Math.max(lo,x))
 
 // Gap is signed along the racing surface, not a straight line through a bend.
@@ -68,8 +82,8 @@ export function makeVisor(){
   const layer=new T.Scene(),camera=new T.Camera(),quad=new T.PlaneGeometry(2,2)
   const geo=new T.InstancedBufferGeometry()
   geo.setIndex(quad.index);geo.setAttribute('position',quad.attributes.position)
-  const beads=new T.InstancedBufferAttribute(new Float32Array(limit*4),4).setUsage(T.DynamicDrawUsage)
-  const flows=new T.InstancedBufferAttribute(new Float32Array(limit*4),4).setUsage(T.DynamicDrawUsage)
+  const beads=new T.InstancedBufferAttribute(new Float32Array((limit+snowLimit)*4),4).setUsage(T.DynamicDrawUsage)
+  const flows=new T.InstancedBufferAttribute(new Float32Array((limit+snowLimit)*4),4).setUsage(T.DynamicDrawUsage)
   geo.setAttribute('bead',beads);geo.setAttribute('flow',flows)
   const u={image:{value:null},viewport:{value:new T.Vector2()},light:{value:1}}
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:u,transparent:true,
@@ -101,6 +115,8 @@ export function makeVisor(){
   // Nearby beads alone can merge. Bins are wider than two maximum radii.
   const bins=new Int16Array(25*25),links=new Int16Array(maxBeads)
   const drops=Array.from({length:limit},()=>({r:0}))
+  const snow=Array.from({length:snowLimit},()=>({age:0,life:0}))
+  let coating=0
   let seed=8271,clock=0,cursor=0,active=false,aspect=1,film=0,mist=0
   const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
   function land(d,initial,spray){
@@ -121,7 +137,8 @@ export function makeVisor(){
   }
   function clear(){
     if(active)for(const d of drops)d.r=0
-    active=false;film=mist=0;geo.instanceCount=0
+    for(const patch of snow)patch.life=0
+    active=false;film=mist=coating=0;geo.instanceCount=0
   }
   function update(env,dt,inside,cover,speed,lateral,reduced,wake=0){
     if(!inside){clear();return}
@@ -129,10 +146,12 @@ export function makeVisor(){
     const step=clamp(dt,0,.09)
     mist+=(clamp(wake)*(1-cover)-mist)*(1-Math.exp(-step*(wake>mist?13:5)))
     const water=clamp(rain+mist)
-    if(!active&&water<.015)return
+    const fall=(env.snow||0)*(1-cover)
+    if(!active&&water<.015&&fall<.005)return
+    coating+=(fall-coating)*(1-Math.exp(-step*(fall>coating?1.6:.53+1.2*water)))
     clock+=step
     film=Math.max(water,film-step*(.54+air*.81))
-    if(film<.008){clear();return}
+    if(film<.008&&coating<.006&&fall<.005){clear();return}
     const intensity=clamp((rain-.23)/.77)
     const count=Math.round((166+86*air)*rain),total=count+Math.round(148*mist*(.24+.76*intensity))
     const haze=veilMaterial.uniforms
@@ -187,6 +206,28 @@ export function makeVisor(){
       const radius=d.r*(1+.18*Math.exp(-d.age*22))
       beads.setXYZW(n,d.x,d.y,radius,opacity)
       flows.setXYZW(n,v>.01?d.vx/v:0,v>.01?d.vy/v:1,1+Math.min(1.85,v*1.86),d.phase)
+      n++
+    }
+    // More flakes strike at speed. Larger clumps survive along the visor rim;
+    // on the centreline airflow clears the driver's sight line sooner.
+    const amount=Math.round(snowLimit*coating*(.68+.32*air))
+    for(let i=0;i<snowLimit;i++){
+      const d=snow[i]
+      if(!d.life&&i<amount){
+        d.x=random();d.y=random()
+        const rim=Math.max(Math.abs(d.x-.5),Math.abs(d.y-.5))*2
+        d.size=(.004+.025*random()**2)*(.39+.94*rim**2)*(.68+.55*coating)
+        d.life=1.3+random()*3.1+rim*2.1;d.age=reduced?.35:0
+        d.phase=-1-random()*42;d.rim=rim
+      }
+      if(!d.life)continue
+      if(!reduced||i>=amount)d.age+=step*(i>=amount?5:1+air*(1-d.rim))
+      if(d.age>=d.life){d.life=0;continue}
+      const thaw=clamp((d.life-d.age)*.9)
+      const opacity=clamp(d.age*8)*thaw*clamp(coating*4)*(.38+.51*d.rim)
+      if(!reduced)d.y+=step*(air*air*.015-.012*(1-thaw))
+      beads.setXYZW(n,d.x,d.y,d.size*(.63+.37*thaw),opacity)
+      flows.setXYZW(n,0,1,1+.38*(1-thaw),d.phase)
       n++
     }
     geo.instanceCount=n;beads.needsUpdate=flows.needsUpdate=true;active=true

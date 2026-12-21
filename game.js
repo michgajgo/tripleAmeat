@@ -86,8 +86,8 @@ export async function createGame(view,options,events){
   crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null
   scene.fog=new T.FogExp2(0xffffff,0)
-  const {mesh:car,animate:animateCar,makeGhost,pieces,spares}=makeCar();scene.add(car)
-  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares)
+  const {mesh:car,animate:animateCar,setTeam,makeGhost,pieces,spares}=makeCar(options.team);scene.add(car)
+  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares,options.team)
   let repair=null,inspection=null
   const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -230,7 +230,13 @@ export async function createGame(view,options,events){
   }
   function surfaceFeedback(){
     const v=Math.abs(c.speed)
-    if(v<4||!options.haptic||performance.now()<vibration)return
+    if(!options.haptic||c.service||gridLocked)return
+    if(Math.abs(c.steer)>.96&&Math.abs(input.steer)>.94){
+      // End-stop pulses have priority over the normal rolling sensation.
+      pulse(.72,29)
+      return
+    }
+    if(v<4||performance.now()<vibration)return
     if(c.kerb)pulse(.61,Math.round(clamp(1600/v,13,42)))
     else if(c.rough)pulse(.5,35)
     else if(c.skid>.32||c.brake>.66)pulse(.26+.26*Math.max(c.brake,c.skid),21)
@@ -265,7 +271,7 @@ export async function createGame(view,options,events){
   view.canvas.addEventListener('webglcontextrestored',resize)
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
-  const cockpit=makeCockpit()
+  const cockpit=makeCockpit(options.team)
   car.add(cockpit.mesh)
   let drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
@@ -510,7 +516,7 @@ export async function createGame(view,options,events){
     sun.target.position.copy(p).addScaledVector(front,9)
     sun.position.copy(sun.target.position).add(lightVector)
     const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
-    const rainSoftness=1-.25*clamp(env.rain/.55,0,1)
+    const rainSoftness=1-.25*clamp(env.rain/.55,0,1)-.43*env.snow
     const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?42:60)
     if(!lampGain)for(const lamp of lampLights)lamp.intensity=0
     else for(let k=0;k<2;k++){
@@ -553,11 +559,10 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.11-seat*.055).addScaledVector(bank,.88+shake-seat*.005).addScaledVector(side,roll*.32)
+      camera.position.copy(p).addScaledVector(front,-.052-seat*.039).addScaledVector(bank,.876+shake-seat*.005).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
-      // Raise the eye line so the road opens beneath the halo and the wheel
-      // sits at the lower edge. Taper on short screens to retain the LCD.
-      const eyePitch=clamp(.081-Math.max(0,camera.aspect-1.8)*.028,.058,.081)
+      // A slight downward pitch keeps both the apex and the complete LCD in view.
+      const eyePitch=-.084-.019*clamp(camera.aspect-1.4,0,1)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
@@ -575,7 +580,7 @@ export async function createGame(view,options,events){
       camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
       camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
     }
-    const fov=inside?2*Math.atan(clamp(.963/camera.aspect,.49,1.48))*180/Math.PI+zoom*.31+seat*3.15:
+    const fov=inside?2*Math.atan(clamp(.91/camera.aspect,.483,1.42))*180/Math.PI+zoom*.31+seat*3.15:
       viewMode==='tcam'?58+zoom*.72+Math.max(0,1.25-camera.aspect)*20:
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -629,17 +634,19 @@ export async function createGame(view,options,events){
     sparks(delta,p,side,front,c)
     const smokeWasActive=smoke.active
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
-    const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
+    const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.snow*40)}/${Math.round(env.pack*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
     atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
-    if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+    if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain+env.snow>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
       const shadowMs=options.quality==='high'&&!software?0:economical?64:32
       if(!running||dirty||now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
+      const reflection=options.quality==='high'?2:economical||limited||coarse?0:1
+      chunks.reflect(renderer,camera,p,bank,now,reflection,!settle)
       renderer.render(scene,camera);atmosphere.glass.render(renderer)
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
       if(!pausedAt&&lights===6)gridLocked=false
@@ -766,6 +773,10 @@ export async function createGame(view,options,events){
     raf=requestAnimationFrame(tick)
   }
   return {
+    setTeam(id){
+      setTeam(id);cockpit.setTeam(id);crew.setTeam(id)
+      renderer.shadowMap.needsUpdate=true;inspection?.request();dirty=true
+    },
     inspect(host){
       if(running||inspection)return
       cockpit.mesh.visible=false

@@ -1,5 +1,5 @@
 import {rearSignals,updateRear} from './rear-signals.js'
-import {waterLift,rainExposure} from './wet-grip.js'
+import {waterLift,rainExposure,snowGrip,snowSlip} from './wet-grip.js'
 import {monaco} from './circuit.js'
 import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
@@ -51,14 +51,15 @@ export function newCar(durability=true){
     durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
-    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
+    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,snow:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   return c
 }
 // Lock at the weather change, before the first drops have faded in. Keep
 // the lock during the outgoing rain, but don't wait for the whole track to dry.
 export function updateSurface(c,env){
   c.wet=env.wet;c.rain=env.rain??0
-  c.raining=env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
+  c.snow=.74*(env.pack||0)+.26*(env.snow||0)
+  c.raining=env.weather==='flurry'||env.weather==='snow'||env.weather==='blizzard'||env.snow>.02||c.snow>.12||env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
   if(c.raining){c.drs=false;c.eligible=false}
 }
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
@@ -98,7 +99,7 @@ function steering(c,input,options,v,pulse){
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
   const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*Math.sqrt(1-.57*c.brake*c.brake)
-  slideStep(d,step,c.wet,c.steer)
+  slideStep(d,step,Math.max(c.wet,c.snow),c.steer)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58*(1-.82*(d.slide||0))
   // Progressive saturation around the limit keeps countersteer responsive.
   const ceiling=lateral/Math.max(6,v),demand=Math.abs(requested)/ceiling
@@ -158,7 +159,7 @@ function selectDirection(c,input){
 
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
-  const lead=Math.max(3,Math.round(v*(.25+.17*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
+  const lead=Math.max(3,Math.round(v*(.25+.17*(1-c.gripScale)+.21*c.snow))),target=c.limit[wrap(i+lead)]*c.gripScale
   if(v<target-8)return 0
   const decel=clamp((c.limit[i]*c.gripScale-target)*v/lead,0,24)
   return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)
@@ -279,8 +280,9 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.gravel=off&&runoff(i)
   updateCondition(c,v,step,off)
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
-  const patch=contact(c,v)*(1-c.condition.gripLoss)*(1-.55*lift)
-  c.gripScale=Math.sqrt(patch)
+  const ice=snowSlip(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.snow,c.load,step)
+  const patch=Math.min(contact(c,v),snowGrip(c.snow,c.s,c.x))*(1-c.condition.gripLoss)*(1-Math.max(.55*lift,.38*ice))
+  c.gripScale=Math.sqrt(patch)*(1-.09*c.snow)
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}

@@ -321,3 +321,33 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #fitted[data-timed=true]~.tyreMenu::after{content:'피트에서 교체할 타이어'}
 #tyreReservation:not([hidden])~.tyreMenu::after{content:'장착 중인 타이어 선택 시 취소'}
 .tyreBox:has(.tyreMenu:not([hidden])) #tyreReservation{visibility:hidden}
+
+.teamPicker{position:absolute;display:flex;gap:4px;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:4px;border-radius:13px;border:1px solid #ffffff30;background:#121318eb;white-space:nowrap}
+.teamPicker button{position:relative;gap:9px;height:44px;padding:0 17px;overflow:hidden;border-radius:9px;font-size:15px;font-weight:700;color:#ced0d8}
+.teamPicker b{font:italic 800 24px/1 'Barlow Condensed',sans-serif;color:var(--paint)}
+.teamPicker button[aria-pressed=true]{color:white;background:#363741}
+.teamPicker button[aria-pressed=true]:after{content:'';position:absolute;bottom:0;left:10%;width:80%;height:3px;background:linear-gradient(110deg,var(--paint) 69%,transparent 70% 72%,var(--trim) 73%)}
+.teamPicker button:hover{background:#40414a}
+#serviceLabel{top:auto;bottom:calc(max(4%,env(safe-area-inset-bottom),12px) + 65px)}
+@media(max-width:900px){
+ .teamPicker button{padding:0 11px;font-size:14px;gap:6px}
+ #panel[data-kind=car] h2{font-size:14px;gap:7px}
+}
+@media(max-width:735px){
+ #panel[data-kind=car] h2{visibility:hidden}
+ .teamPicker{left:max(9px,env(safe-area-inset-left));transform:none}
+ .teamPicker button{padding:0 7px;font-size:13px;gap:4px}
+ .teamPicker b{font-size:19px}
+}
+@media(max-width:550px) and (orientation:portrait){
+ #panel[data-kind=car] h2{visibility:visible;font-size:18px}
+ .teamPicker{left:50%;transform:translateX(-50%);top:calc(max(16px,env(safe-area-inset-top)) + 52px)}
+}
+@media(max-height:460px){
+ .teamPicker{top:max(6px,env(safe-area-inset-top));padding:2px}
+ .teamPicker button{height:37px}
+ #serviceLabel{bottom:65px}
+}
+#conditions:is([data-weather=flurry],[data-weather=snow],[data-weather=blizzard]){background:#152638c9}
+#conditions[data-weather=snow] #weather{color:#b5e6ff}
+#conditions[data-weather=blizzard] #weather{color:#ffdfaa}

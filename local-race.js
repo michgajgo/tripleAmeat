@@ -1,6 +1,6 @@
 import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve} from './track.js'
 import {line,speedPlan} from './trajectory.js'
-import {waterLift,pool} from './wet-grip.js'
+import {waterLift,pool,snowSlip,snowGrip} from './wet-grip.js'
 import {tyres} from './tyres.js'
 import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
@@ -47,15 +47,17 @@ export function localRace(car,{laps,level},report,impact){
   }
   function drive(r,dt){
     if(r.retired||time<r.reaction)return
-    const i=Math.floor(r.s),v=r.v,wet=car.wet||0
+    const i=Math.floor(r.s),v=r.v,snow=car.snow||0,wet=Math.max(car.wet||0,snow)
     if(!r.launched){
       r.tyre=car.rain>.8?4:car.rain>.36?3:1
       r.launched=true
     }
     const load=clamp(steeringCurve[i]*v*v/44,-1,1)
-    const lift=waterLift(r,r.s,r.x,v,car.rain,wet,tyres[r.tyre].code,load,dt)
+    const ice=snowSlip(r,r.s,r.x,v,snow,load,dt)
+    const lift=Math.max(ice,waterLift(r,r.s,r.x,v,car.rain,car.wet||0,tyres[r.tyre].code,load,dt))
+    const packed=snowGrip(snow,r.s,r.x)
     slideStep(r,dt,wet,clamp(-(r.omega||0)*(.34+.26*level),-1,1))
-    const pace=r.pace*(1-wet*(r.tyre>=3?.17:.226))*(1+.009*Math.sin(r.distance*.006+r.slot))
+    const pace=r.pace*Math.min(1-wet*(r.tyre>=3?.17:.226),Math.sqrt(packed)*(1-.08*snow))*(1+.009*Math.sin(r.distance*.006+r.slot))
     const look=wrap(i+Math.round(v*(.19-.042*level))),launch=clamp((r.distance+18)/135,0,1)
     const apex=wrap(i+Math.round(Math.max(0,v)*.31))
     let target=r.startX*(1-launch)+line[apex]*launch
@@ -190,7 +192,7 @@ export function localRace(car,{laps,level},report,impact){
     }
     // Tuck in on the straights. A tow diminishes with offset, distance and water.
     const tow=ahead&&v>39&&!brakingZone?clamp(1-gap/65,0,1)*clamp(1-Math.abs(ahead.x-r.x)/2.4,0,1)*(1-.66*wet):0
-    const traction=(1-.38*wet)*(1-.55*lift)
+    const traction=Math.min(1-.38*wet,packed)*(1-(ice>=lift?.38:.55)*lift)
     const accel=driveForce(v,traction,r.drs)-.43-(r.drs?.00087:.00102)*v*v*(1-.19*tow)
     const emergency=ahead&&gap<9+Math.max(0,v-ahead.v)*.6
     if(r.slide)desired*=1-r.slide*.87
@@ -200,7 +202,7 @@ export function localRace(car,{laps,level},report,impact){
     const spend=(attacking||defending||exit)&&!brakingZone&&!r.slide&&lift<.06&&v>14&&desired>v+1
     const assist=spend?motorAssist(r,v,traction,.64+.14*level,dt):0
     desired=Math.min(desired,max+(assist?speedLimit(r.drs,true)-speedLimit(r.drs):0))
-    r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt,(Math.max(.4,accel)*pace+assist)*dt))
+    r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt*packed,(Math.max(.4,accel)*pace+assist)*dt))
     const decel=(v-r.v)/dt
     r.br=decel>5
     updateRear(r.rear,dt,r.v,!r.br&&desired>=v-.1,r.br,r.ersPower/delivery,decel,car.raining)

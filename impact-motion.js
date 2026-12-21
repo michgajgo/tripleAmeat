@@ -28,5 +28,5 @@ export function slideStep(body,dt,wet,steer=0){
   body.rotation+=body.omega*dt
   body.slide=clamp(Math.max(Math.abs(body.omega)*.16,Math.abs(angle)*.78),0,1)
   // Water applies small continuing yaw impulses even at the 2 ms step.
-  if(!body.aqua&&Math.abs(angle)<.003&&Math.abs(body.omega)<.025)body.rotation=body.omega=body.slide=0
+  if(!body.aqua&&!body.ice&&Math.abs(angle)<.003&&Math.abs(body.omega)<.025)body.rotation=body.omega=body.slide=0
 }
