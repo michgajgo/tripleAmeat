@@ -32,7 +32,7 @@ import {createConditions} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
 import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
-import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
+import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
 
 export async function createGame(view,options,events){
@@ -89,13 +89,12 @@ export async function createGame(view,options,events){
   const wheel=suzuka?landmarks(scene):null
   scene.fog=new T.FogExp2(0xffffff,0)
   const {mesh:car,animate:animateCar,setTeam,makeGhost,pieces,spares}=makeCar(options.team,slicks);scene.add(car)
-  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares,options.team)
+  const dust=makeSmoke(scene,52,true),fragments=trackFragments(scene,coarse||software,dust)
+  const debris=makeDebris(scene,pieces,markerPlan,undefined,fragments.scatter),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares,options.team)
   let repair=null,inspection=null
   const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
-  const dust=makeSmoke(scene,36,true)
   const sparks=makeSparks(scene)
-  const fragments=trackFragments(scene,coarse||software)
   const tilt=new T.Quaternion(),mount=new T.Quaternion(),inverse=new T.Quaternion(),pivot=new T.Vector3(),flightAngles=new T.Euler()
   const smoke=makeSmoke(scene,software||options.quality==='low'?56:108)
   const spray=makeSpray(scene,software||coarse)
@@ -132,6 +131,7 @@ export async function createGame(view,options,events){
   clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.cycleWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
+  const tyreCode=fitted.querySelector('#tyreCode')
   const frameRate=createFrameRate()
   let c,running=false,previous=0,acc=0,gamepad,buttons=[],lastCamera,awaitBrakeRelease=false
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
@@ -423,11 +423,21 @@ export async function createGame(view,options,events){
       const ds=Math.abs(s-c.s),gap=Math.hypot(Math.min(ds,length-ds),x-c.x)
       const {damage,lift,out,service}=motion
       const detached=damage&~(g.lastDamage??damage)&63
-      if(solid&&detached&&gap<60&&!service){
+      const elevation=motion.air?.height||motion.height||0
+      if(solid&&gap<105&&!service){
+        if(!elevation&&!motion.pit)fragments.gravel(g,delta,s,x,yaw,v,damage,env.wet,0,motion.travel??yaw,.52)
+        if(Math.abs(x)>4&&Math.abs(v)>1){
+          const rivalCar={s,x,yaw,speed:v,travel:motion.travel,height:elevation,pit:motion.pit}
+          if(debris.hit(rivalCar)&&gap<30)foamSound({...rivalCar.foam,speed:Math.abs(v)*(1-gap/30)})
+        }
         for(let i=0;i<6;i++)if(detached&(1<<i)){
-          debris.release(motion,{index:i,side:i%2?1:-1,normal:26,speed:g.lastSpeed??v},g.rig.pieces)
+          const event=g.bot?.condition.fragments.find(e=>e.index===i)
+          const force=clamp(18+Math.abs((g.lastSpeed??v)-v)*.84,18,65)
+          debris.release(motion,event??{index:i,side:i<4?i%2?1:-1:Math.sign(x-(g.lastX??x))||1,normal:force,speed:g.lastSpeed??v},g.rig.pieces)
         }
       }
+      if(g.bot)g.bot.condition.fragments.length=0
+      g.lastX=x
       if(g.lastDamage!==damage||service||g.servicing)dirty=true
       g.lastDamage=damage;g.lastSpeed=v;g.servicing=service
       if(gap<nearest){
@@ -462,7 +472,6 @@ export async function createGame(view,options,events){
       ghostNeg.copy(ghostFront).negate()
       g.rig.group.position.copy(ghostAt)
       g.rig.group.quaternion.setFromRotationMatrix(ghostBasis.makeBasis(ghostSide,ghostBank,ghostNeg))
-      const elevation=motion.air?.height||motion.height||0
       if(motion.rear)motion.rear.height=elevation
       if(elevation){
         g.rig.group.translateY(.36)
@@ -655,12 +664,6 @@ export async function createGame(view,options,events){
         }
       }
     }else smokeAcc=1
-    if(c.gravel&&!c.air&&v>5&&wet<.35&&delta>0){
-      for(let sign=-1;sign<=1;sign+=2){
-        dust.spawn(p.x+side.x*sign-front.x*1.55,p.y+.11,p.z+side.z*sign-front.z*1.55,
-          side.x*sign*2,1.7,side.z*sign*2,.54,.48,Math.min(.78,v/55))
-      }
-    }
     dust.update(delta,.35+.65*env.lightLevel)
     sparks(delta,p,side,front,c)
     const smokeWasActive=smoke.active
@@ -680,7 +683,10 @@ export async function createGame(view,options,events){
       if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false)
       renderer.render(scene,camera);atmosphere.glass.render(renderer)
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
-      if(!pausedAt&&lights===6)gridLocked=false
+      if(gridLocked&&!pausedAt&&lights===6){
+        gridLocked=false;c.gas=0;c.revTime=0
+        if(input.gas<=.05)c.rpm=3800
+      }
     }
     view.root.classList.toggle('cockpit',inside)
     const speed=String(Math.round(Math.abs(v)*3.6))
@@ -708,11 +714,11 @@ export async function createGame(view,options,events){
     if(clockEl.title!==clockTitle)clockEl.title=clockTitle
     if(weatherEl.title!==weatherTitle)weatherEl.title=weatherTitle
     const request=c.pendingTyre
-    if(fitted.textContent!==c.tyre.code||fitted.dataset.request!==(request?.code||'')||fitted.dataset.timed!==String(c.timed)){
-      fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
+    if(tyreCode.textContent!==c.tyre.code||fitted.dataset.request!==(request?.code||'')||fitted.dataset.timed!==String(c.timed)){
+      tyreCode.textContent=c.tyre.code;tyreCode.style.color=c.tyre.color
       fitted.dataset.request=request?.code||'';fitted.dataset.timed=String(c.timed)
       const action=request?`피트에서 ${request.name} 교체 예약 · 현재 타이어를 선택하면 취소`:c.timed?'피트 교체 예약':'출발 타이어 변경'
-      fitted.title=`${c.tyre.name} 장착 · ${action}`;fitted.setAttribute('aria-label',fitted.title)
+      fitted.title=`${c.tyre.name} 장착 · 온도 보기 및 ${action}`
       reservation.hidden=!request
       reservation.textContent=request?`피트 예약 · ${request.code}`:''
       if(request)reservation.style.setProperty('--compound',request.color)
@@ -770,6 +776,9 @@ export async function createGame(view,options,events){
     // A held pedal is sampled again on the frame after green was drawn.
     if(gridLocked){
       changes.length=0;acc=0;previous=t;readInput(input)
+      const before=c.rpm,revving=gridRev(c,input.gas,Math.min(elapsed,.15))
+      motor(c,conditions.env,0,options,revving)
+      if(before!==c.rpm)dirty=true
       draw(delta);raf=requestAnimationFrame(tick);return
     }
     if(repair){
@@ -792,11 +801,12 @@ export async function createGame(view,options,events){
     }
     changes.length=0;previous=t
     readInput(input);simulate((t-cursor)/1000)
+    if(c.release&&c.rpm>3800&&input.gas<=.05){c.rpm=3800;dirty=true}
     local?.advance((t-Math.max(frameStart,Math.min(t,gridEpoch+RED_MS)))/1000)
     if(local?.finished)return
     if(c.service){beginRepair();draw(delta);raf=requestAnimationFrame(tick);return}
     surfaceFeedback()
-    motor(c,conditions.env,tunnelDepth(c.s),options);draw(delta)
+    motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05);draw(delta)
     const scale=frameRate.scale,moving=!!c.speed||!!local
     const fps=frameRate.sample(stamp,moving,options.quality==='auto')
     if(scale!==frameRate.scale)adjustResolution=true

@@ -63,7 +63,7 @@ function maps(){
 /* HUD tyre switcher ---------------------------------------------------- */
 const tyreBox=$('#tyreBox'),fitted=$('#fitted'),tyreMenu=$('#tyreMenu')
 if(tyreMenu){
-  tyreMenu.innerHTML=tyres.map((t,i)=>`<button type="button" class="tyreOpt" role="option" data-tyre="${i}" aria-label="${t.name} 타이어" aria-selected="${i===1}"><b style="--c:${t.color}">${t.code}</b></button>`).join('')
+  $('#tyreChoices').innerHTML=tyres.map((t,i)=>`<button type="button" class="tyreOpt" data-tyre="${i}" aria-label="${t.name} 타이어" title="${t.name} · 적정 ${t.low}~${t.high}°C" aria-pressed="${i===1}"><b style="--c:${t.color}">${t.code}</b></button>`).join('')
   const optionsList=[...tyreMenu.querySelectorAll('.tyreOpt')]
   for(const btn of optionsList)btn.onclick=e=>{
     e.stopPropagation()
@@ -76,12 +76,13 @@ if(tyreMenu){
 function closeTyreMenu(){
   if(!tyreMenu||tyreMenu.hidden)return
   tyreMenu.hidden=true;fitted.setAttribute('aria-expanded','false')
+  if(tyreMenu.contains(document.activeElement))fitted.focus({preventScroll:true})
 }
 function openTyreMenu(){
-  const code=fitted.dataset.request||fitted.textContent
+  const code=fitted.dataset.request||$('#tyreCode').textContent
   for(const btn of tyreMenu.querySelectorAll('.tyreOpt')){
     const t=tyres[Number(btn.dataset.tyre)]
-    btn.setAttribute('aria-selected',String(t.code===code))
+    btn.setAttribute('aria-pressed',String(t.code===code))
   }
   tyreMenu.hidden=false;fitted.setAttribute('aria-expanded','true')
 }
@@ -381,9 +382,10 @@ function help(){
    <div><b>시점 변경</b><span>C</span></div><div><b>DRS 열기 · 닫기</b><span>E &nbsp; / &nbsp; RB</span></div><div><b>일시 정지</b><span>Esc &nbsp; / &nbsp; P</span></div></div>
    <p>미디엄 타이어로 출발해요. 방향은 직접 조작하세요. 설정에서 ‘코너 자동 감속’을 끄면 코너 진입 전에 직접 브레이크를 밟아야 해요.</p>
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
-   <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
+   <p>빨간불이 켜졌을 때 가속을 누르면 차는 멈춘 채 엔진 회전수와 소리만 올라가요. 그대로 누르고 있으면 5초 뒤 초록불과 함께 출발해요.</p>
    <p>제동을 계속 누르면 멈춘 뒤 0.45초 후에 후진해요. 피트 박스를 지나쳤을 때도 후진할 수 있어요. 가속을 누르면 다시 전진해요.</p>
    <p>설정에서 차량 내구성을 켜면 화면 위 차량 그림으로 부위별 내구도를 볼 수 있어요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 첫 계측선을 통과하면 피트박스에서만 교체할 수 있어요.</p>
+   <p>타이어 버튼에 평균 온도가 표시돼요. 누르면 각 바퀴의 온도와 현재 타이어의 적정 범위를 볼 수 있어요. 제동하면 앞바퀴, 가속하면 뒷바퀴, 코너에서는 바깥쪽 바퀴가 더 뜨거워져요. 비가 오면 빨리 식어요. 차갑거나 과열된 타이어는 접지력이 낮고, 과열되면 더 빨리 닳아요.</p>
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
    <p>자갈밭에 고속으로 진입해 옆으로 미끄러지면 새 타이어도 터질 수 있어요. 강한 충돌로 바퀴가 걸리거나 차체가 들리면 공중에서는 조향과 제동이 듣지 않아요.</p>
    <p>레이싱 모드와 멀티플레이에서 최대 25랩까지 달릴 수 있어요. AI도 파손, 타이어 마모와 날씨를 보고 피트에 들어가요. 순위표에서 진입과 정비 상태를 볼 수 있어요.</p>

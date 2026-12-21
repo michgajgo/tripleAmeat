@@ -10,7 +10,7 @@ if(typeof document!=='undefined'){
 
   const taps=new Map()
   let last
-  const surface=target=>target.closest('#race')&&!target.closest('button:not([data-input])')
+  const surface=target=>target.closest('#race')&&!target.closest('button:not([data-input]),#tyreMenu')
   document.addEventListener('touchstart',e=>{
     if(surface(e.target)||e.touches.length>1)cancel(e)
     for(const point of e.changedTouches)taps.set(point.identifier,{x:point.clientX,y:point.clientY,multi:e.touches.length>1})

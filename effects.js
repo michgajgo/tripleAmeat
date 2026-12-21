@@ -1,58 +1,94 @@
 import * as T from 'three'
 import {waterField} from './water.js'
-import {at,heading,clamp,trackLimit} from './track.js'
+import {at,heading,clamp,trackLimit,hill,wrap,runoff} from './track.js'
 
 // One shared batch for stones and broken expanded-foam flakes. Fragments
 // keep their velocity in world space after the car changes direction.
-export function trackFragments(scene,small){
-  const size=small?168:348,mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),size)
+export function trackFragments(scene,small,dust){
+  const size=small?260:560,mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),size)
   const pose=new T.Object3D(),color=new T.Color(),point=new T.Vector3()
   const pool=Array.from({length:size},()=>({t:0})),rnd=Math.random
-  let cursor=0,carry=0
+  const stone=[0xaa8864,0x63594c,0xd1b28d,0x75685a,0x90816d,0xc4aa86]
+  let cursor=0
   mesh.frustumCulled=false;mesh.visible=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh)
-  function launch(origin,angle,speed,side,foam){
-    const f=pool[cursor++%size],cs=Math.cos(angle),sn=Math.sin(angle)
-    const forward=foam?speed*(.18+.42*rnd()):-speed*(.04+.23*rnd()),cross=side*(.6+rnd()*4)+(rnd()-.5)*3
-    f.x=origin.x;f.y=origin.y+(foam?rnd()*.64:.05);f.z=origin.z;f.floor=origin.y+.018
-    f.dx=cs*forward-sn*cross;f.dz=sn*forward+cs*cross;f.dy=foam?1+6*rnd():.7+speed*(.013+.062*rnd())
-    f.radius=(foam?.023:.012)*(1+1.8*rnd());f.t=foam?1.45:.45+.43*rnd();f.foam=foam
-    f.color=foam?0xf7f6ed:[0xaa8864,0x63594c,0xd1b28d,0x75685a][cursor%4]
+  function emit(kind,s,y,forward,cross,up,radius,tint){
+    const f=pool[cursor++%size],angle=heading(s),cs=Math.cos(angle),sn=Math.sin(angle)
+    const grade=hill[Math.floor(wrap(s))]
+    f.x=point.x;f.y=point.y+y;f.z=point.z;f.floor=point.y+radius*.5
+    f.dx=cs*forward-sn*cross;f.dz=sn*forward+cs*cross;f.dy=up;f.grade=grade*forward
+    f.radius=radius;f.t=(kind==='gravel'?.67:1.36)+.78*rnd();f.kind=kind
+    f.color=tint;f.spin=(rnd()-.5)*58;f.angle=rnd()*6.28;f.aspect=1+rnd()*1.25
   }
-  function update(c,dt){
-    if(c.foam){
-      const {s,x,side,speed}=c.foam;c.foam=null
-      at(s,x,0,point)
-      for(let i=0;i<Math.min(44,5+speed*.5);i++)launch(point,heading(s),speed,side,true)
+  function scatter(kind,{s,x,side,speed,travel,direction,height,normal}){
+    const foam=kind==='foam',carbon=kind==='carbon'
+    const n=Math.min(foam?126:52,foam?25+speed*1.4:5+normal*1.4)*(small?.64:1)
+    at(s,x,0,point)
+    for(let i=0;i<n;i++){
+      const v=speed*direction*(foam?.07+.61*rnd():.25+.68*rnd())
+      const radius=foam?.006+.047*rnd()**3:carbon?.023+.089*rnd()**2:.012+.04*rnd()
+      const tint=foam?0xfaf9f4:carbon?[0x11151a,0x383b41,0x13151c,0x626572][i%4]:0x1c1c20
+      emit(kind,s,foam?.36+rnd()*.94:height,v*Math.cos(travel),v*Math.sin(travel)+side*1.3+(rnd()-.5)*Math.min(20,2+speed*.31),
+        (1+Math.min(8,speed*.14)*rnd())*(foam?1:.8),radius,tint)
     }
-    const speed=Math.abs(c.speed)
-    if(c.gravel&&!c.air&&speed>5){
-      carry+=dt*Math.min(720,speed*7)*(small?.55:1)
-      const angle=heading(c.s)+c.yaw
+  }
+  // Each wheel samples the actual trap, including the outside pair when the
+  // centre is still on tarmac. Spin flings stones back; sideslip ploughs them out.
+  function gravel(owner,dt,s,x,yaw,v,broken,wet,slip,travel,weight=1){
+    const speed=Math.abs(v)
+    if(speed<3||dt<=0||Math.abs(x)<trackLimit-2||!runoff(s))return
+    const cs=Math.cos(yaw),sn=Math.sin(yaw),skew=Math.sin(travel-yaw)*v
+    const scrub=clamp(Math.abs(skew)/24+slip,0,1)
+    let carry=owner.stoneCarry||0
+    for(let i=0;i<4;i++){
+      const side=i%2?1:-1,z=i<2?1.54:-1.58
+      const wx=x+side*.84*cs+z*sn,station=s+z*cs-side*.84*sn
+      if((broken&(1<<i))||Math.abs(wx)<trackLimit||!runoff(station))continue
+      const rate=Math.min(230,speed*(i<2?1.58:2.2)*(1+.82*scrub))*weight*(small?.57:1)
+      carry+=dt*rate
       while(carry>=1){
         carry--
-        const wheel=Math.floor(rnd()*4),side=wheel%2?1:-1
-        if(c.condition.broken&(1<<wheel)||Math.abs(c.x+side*.83)<trackLimit)continue
-        at(c.s+(wheel<2?1.55:-1.58),c.x+side*.85,0,point)
-        launch(point,angle,speed,side,false)
+        const r=.008+.028*rnd()**2,light=1-r*17
+        const back=-v*(.015+rnd()**2*.27)*light*(1+(i>=2?slip*.65:0))
+        const out=side*(.5+rnd()*(1+speed*.056))+skew*.29+(rnd()-.5)*2.4
+        const up=.42+light*speed*(.009+.071*rnd()**2)*(1+scrub*.53)
+        at(station-v*Math.min(dt,.045)*Math.cos(travel)*rnd(),wx+(rnd()-.5)*.32,0,point)
+        emit('gravel',station,.04,cs*back-sn*out,sn*back+cs*out,up,r,stone[cursor%stone.length])
+        if(wet<.43&&cursor%7===0){
+          const angle=heading(station)+yaw,k=out*.59
+          dust?.spawn(point.x,point.y+.09,point.z,-Math.sin(angle)*k,up*.42,Math.cos(angle)*k,
+            .56+rnd()*.38,.42+scrub*.42,Math.min(.9,speed/57)*(1-wet/.43))
+        }
       }
     }
+    owner.stoneCarry=carry
+  }
+  function update(c,dt){
+    if(!c.pit&&(!c.air||c.air.settling))gravel(c,dt,c.s,c.x,c.yaw+(c.condition.rotation||0),c.speed,
+      c.condition.broken,c.wet,c.wheelSlip+c.skid,c.yaw-c.slipAngle)
     let n=0
     if(!cursor)return false
     for(const f of pool){
       if(f.t<=0)continue
-      f.t-=dt;f.dy-=dt*9.81;f.x+=dt*f.dx;f.y+=dt*f.dy;f.z+=dt*f.dz
-      const drag=Math.exp(-dt*(f.foam?2.2:.56));f.dx*=drag;f.dz*=drag
-      if(f.y<f.floor){f.y=f.floor;f.dy*=-.32;f.dx*=.54;f.dz*=.54}
+      const foam=f.kind==='foam',chip=f.kind==='carbon'
+      f.t-=dt;f.dy-=dt*9.81;f.x+=dt*f.dx;f.y+=dt*(f.dy+f.grade);f.z+=dt*f.dz
+      f.floor+=dt*f.grade;f.angle+=dt*f.spin
+      const drag=Math.exp(-dt*(foam?2.1+Math.abs(Math.sin(f.angle)):chip?1.22:.54))
+      f.dx*=drag;f.dz*=drag;f.grade*=drag
+      if(foam)f.dy*=Math.exp(-dt*1.73)
+      if(f.y<f.floor){
+        f.y=f.floor;f.dy=f.dy<-.75?-f.dy*(foam?.18:chip?.29:.43):0
+        f.dx*=.67;f.dz*=.67;f.grade*=.67;f.spin*=.54
+      }
       const r=f.radius*clamp(f.t*6,0,1)
-      pose.position.set(f.x,f.y,f.z);pose.rotation.set(19*f.t,13*f.t,8*f.t)
-      pose.scale.set(r*1.3,r*.73,f.foam?r*.31:r);pose.updateMatrix()
+      pose.position.set(f.x,f.y,f.z);pose.rotation.set(f.angle,f.angle*.57,f.angle*.39)
+      pose.scale.set(r*f.aspect,chip?r*.42:r*.85,chip?r*.064:foam?r*.38:r*.74);pose.updateMatrix()
       mesh.setColorAt(n,color.setHex(f.color));mesh.setMatrixAt(n++,pose.matrix)
     }
     mesh.visible=n>0;mesh.count=n
     if(n){mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true}else cursor=0
     return true
   }
-  return {update,clear(){cursor=carry=0;mesh.visible=false;for(const f of pool)f.t=0}}
+  return {update,scatter,gravel,clear(){cursor=0;mesh.visible=false;for(const f of pool)f.t=0}}
 }
 
 // Camera-facing quads keep the edges of a puff visible when its centre has

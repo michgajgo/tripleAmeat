@@ -27,7 +27,8 @@ export function applyDamage(c,normal,side,along,glancing=false){
   const breakPart=(bit,index)=>{
     if(d.broken&bit)return
     d.broken|=bit
-    d.fragments.push({index,side,normal,speed:c.speed,s:c.s,x:c.x,yaw:c.yaw+(d.rotation||0)})
+    d.fragments.push({index,side,normal,speed:c.speed,s:c.s,x:c.x,yaw:c.yaw+(d.rotation||0),
+      travel:c.travel??c.yaw-c.slipAngle,omega:c.omega??d.omega,drift:c.drift??d.drift,air:c.air?{...c.air}:null})
   }
   d.body=Math.max(0,d.body-loss*(close?.29:.43))
   for(let i=0;i<2;i++){
@@ -63,7 +64,7 @@ export function updateCondition(c,v,dt,off,compound=c.tyre){
     const load=clamp(1-side*c.load*.33+(front?1:-1)*clamp(-c.accel*.013,-.19,.37),.36,1.8)
     const scrub=front?c.lockSmoke*12+c.brake*.72:c.gas*.26+(c.wheelSlip||0)*3.4
     const edge=c.kerb&&side*c.x>0?1.9:1
-    const abrasion=wear*(load+scrub)*edge*(off&&c.gravel?1.18:1)
+    const abrasion=wear*(load+scrub)*edge*(off&&c.gravel?1.18:1)*(c.heat?.wear[i]??1)
     d.rubber[i]=Math.max(0,d.rubber[i]-abrasion)
     // Accumulated casing fatigue instead of a frame-dependent random roll.
     const thin=Math.max(0,1-d.rubber[i]/.12)

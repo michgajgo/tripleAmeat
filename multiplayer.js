@@ -31,7 +31,7 @@ function carState(s){
   if(!s||!Number.isFinite(s.s)||!Number.isFinite(s.x))return null
   const n=(x,a,b)=>Number.isFinite(x)?Math.round(Math.min(b,Math.max(a,x))*1000)/1000:0
   return {s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,lit:!!s.lit,flame:n(s.flame,0,1),tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs,
-    height:n(s.height,0,7),airPitch:n(s.airPitch,-1.2,1.2),airRoll:n(s.airRoll,-16,16),
+    height:n(s.height,0,9),airPitch:n(s.airPitch,-16,16),airRoll:n(s.airRoll,-24,24),
     travel:n(s.travel??s.yaw,-Math.PI,Math.PI),damage:Math.round(n(s.damage,0,0x3ffffff)),service:!!s.service,divided:!!s.divided,recovery:Math.round(n(s.recovery,0,65535)),lift:n(s.lift,0,.18),out:n(s.out,0,.6)}
 }
 

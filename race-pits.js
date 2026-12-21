@@ -2,6 +2,7 @@ import {clamp,ease,length,wrap,apronEnd,pitEntry,pitWallStart,pitWallEnd,pitWall
 import {servicePlan,serviceClock,newCondition,limping} from './damage.js'
 import {capacity,pitSpeed} from './drive.js'
 import {tyres} from './tyres.js'
+import {freshHeat} from './tyre-heat.js'
 import {updateRear} from './rear-signals.js'
 
 const lane=12.55,bay=17.5
@@ -32,6 +33,7 @@ function service(r,dt){
   r.out=.44*ease((p.phase-.28)/.13)*(1-ease((p.phase-.58)/.13))
   if(p.elapsed<p.duration)return
   r.lastStop=p.duration;r.stops++;r.stop.done=true;r.tyre=r.stop.tyre
+  r.heat=freshHeat(tyres[r.tyre])
   r.condition=newCondition();r.energy=capacity;r.damage=r.ersPower=r.lift=r.out=0
   r.gear=1;r.speed=r.accel=r.gas=r.brake=r.skid=r.wheelSlip=r.shift=0
   r.drift=r.slide=r.omega=r.rotation=r.aqua=0

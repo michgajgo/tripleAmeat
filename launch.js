@@ -5,6 +5,20 @@ export function startSignal(ms){
   return ms>=RED_MS?6:1+Math.floor(ms/1000)
 }
 
+// Clutch open: only the sound and wheel display follow the pedal. There is
+// no tyre heat, hybrid demand or input carried into the first physics step.
+export function gridRev(car,throttle,dt){
+  const target=throttle>.04?Math.min(1,throttle):0
+  if(!target&&!car.gas&&car.rpm===3800)return false
+  car.gas+=(target-car.gas)*-Math.expm1(-dt/(target>car.gas?.054:.092))
+  car.revTime=(car.revTime||0)+dt
+  const limiter=Math.max(0,(car.gas-.91)/.09)*155*Math.sin(car.revTime*44)
+  const rpm=3800+car.gas*7810+limiter
+  car.rpm+=(rpm-car.rpm)*-Math.expm1(-dt/(rpm>car.rpm?.063:.098))
+  if(!target&&car.rpm<3990){car.gas=0;car.rpm=3800;car.revTime=0}
+  return car.gas>0
+}
+
 // A little acceleration-induced seat travel, with a longer easing-out phase.
 // At cruising speed keep a small amount of the wider view until lift-off.
 export function seatLoad(load,car,dt){

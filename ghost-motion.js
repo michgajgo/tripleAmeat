@@ -59,7 +59,8 @@ export class MotionBuffer {
     this.s=(s%this.length+this.length)%this.length;this.x=x
     this.yaw=a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*u
     this.travel=b.travel
-    this.height=a.height+(b.height-a.height)*u;this.airPitch=a.airPitch+(b.airPitch-a.airPitch)*u
+    this.height=a.height+(b.height-a.height)*u
+    this.airPitch=a.airPitch+Math.atan2(Math.sin(b.airPitch-a.airPitch),Math.cos(b.airPitch-a.airPitch))*u
     this.airRoll=a.airRoll+Math.atan2(Math.sin(b.airRoll-a.airRoll),Math.cos(b.airRoll-a.airRoll))*u
     this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br;this.lit=b.lit;this.flame=a.flame+(b.flame-a.flame)*u
     this.tyre=b.tyre;this.drs=b.drs;this.damage=b.damage;this.lift=b.lift

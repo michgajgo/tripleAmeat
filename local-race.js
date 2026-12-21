@@ -1,7 +1,8 @@
-import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve,pitEntry,ease} from './track.js'
+import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve,pitEntry,ease,heading,angleDelta} from './track.js'
 import {line} from './trajectory.js'
 import {waterLift,pool,surfaceGrip} from './wet-grip.js'
 import {tyres} from './tyres.js'
+import {freshHeat,updateHeat} from './tyre-heat.js'
 import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
@@ -52,8 +53,8 @@ export function localRace(car,{laps,level},report,impact){
     r.contacts++;r.speed=r.v
     applyDamage(r,hit.normal,hit.side,hit.along)
     startSlide(r,hit,r.v,car.wet)
-    if(hit.wheel&&hit.along>-.3)liftOff(r,r.v,hit.normal,hit.side,hit.along,'hook')
-    r.damage=packCondition(r.condition);r.condition.fragments.length=0
+    if(hit.wheel&&hit.along>-.3)liftOff(r,r.v,hit.normal,hit.side,hit.along,hit.ramp?'ramp':'hook')
+    r.damage=packCondition(r.condition)
     r.v=clamp(r.v+hit.dv,0,r.v+6);r.drift+=hit.dx*2.5
     r.x=clamp(r.x+hit.dx*.42,-bound,bound)
     r.pass=r.coverUntil=0;r.nextCover=time+2
@@ -64,6 +65,7 @@ export function localRace(car,{laps,level},report,impact){
     const i=Math.floor(r.s),v=r.v,wet=car.wet||0
     if(!r.launched){
       r.tyre=car.rain>.8?4:car.rain>.36?3:1
+      r.heat=freshHeat(tyres[r.tyre])
       r.launched=true
     }
     planStop(r,car,goal-r.distance)
@@ -71,20 +73,25 @@ export function localRace(car,{laps,level},report,impact){
     flightStep(r,dt,v,r)
     if(r.land){
       const shock=r.land;r.land=0;r.v*=1-shock*.16;r.drift=(r.drift||0)*.42
-      if(shock>.4)applyDamage(r,shock*13,Math.sign(r.air.roll),-Math.sign(r.air.pitch))
-      r.condition.fragments.length=0
+      if(shock>.4)applyDamage(r,shock*13,r.air.side,r.air.along)
+      r.damage=packCondition(r.condition)
     }
     if(r.air&&!r.air.settling){
       r.v=Math.max(0,r.v-.0011*r.v*r.v*dt);r.br=false;r.st=0
-      r.x=clamp(r.x+(r.drift||0)*dt,-bound,bound);r.yaw=r.travel+(r.rotation||0)
-      progress(r,r.v*dt,dt);return
+      const prev=r.s
+      r.x=clamp(r.x+((r.drift||0)+Math.sin(r.travel)*r.v)*dt,-bound,bound)
+      progress(r,r.v*dt*Math.cos(r.travel),dt)
+      r.travel-=angleDelta(heading(r.s)-heading(prev));r.yaw=r.travel+(r.rotation||0)
+      return
     }
     const load=clamp(steeringCurve[i]*v*v/44,-1,1)
     r.load=load;r.condition.slide=r.slide||0
+    r.wet=wet;r.sun=car.sun
+    const thermal=updateHeat(r,tyres[r.tyre],v,dt)
     updateCondition(r,Math.max(0,v),dt,false,tyres[r.tyre]);r.damage=packCondition(r.condition)
     const code=tyres[r.tyre].code
     const lift=waterLift(r,r.s,r.x,v,car.rain,wet,code,load,dt)
-    const grip=surfaceGrip(code,r.s,r.x,v,wet)*(1-r.condition.gripLoss)
+    const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*(1-r.condition.gripLoss)
     slideStep(r,dt,wet,clamp(-(r.omega||0)*(.34+.26*level),-1,1))
     // Skill changes the decision point, not acceleration or the speed limit.
     const margin=(2-level)*.145+.09*(1-r.risk)
