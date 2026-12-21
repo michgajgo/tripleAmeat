@@ -76,7 +76,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       r.v=r.speed=0
       if(r.control.recover){
         const box=serviceBox(r.slot)
-        r.stop={tyre:r.tyre,box,reason:'repair',startX:roadHalf};r.repair=servicePlan(r.condition)
+        r.stop={tyre:r.tyre,box,reason:'repair',startX:roadHalf};r.repair=servicePlan(r.condition,Math.max(.01,r.control.budget??0))
         r.distance=Math.max(0,Math.floor(r.distance/length))*length+box-timingLine
         r.s=box;r.x=17.5;r.yaw=r.lateral=0;r.pit=r.service=r.divided=true;r.control=null
         Object.assign(r.prev,{s:box,x:r.x,v:0,yaw:0})

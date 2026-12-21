@@ -350,6 +350,7 @@ export function advance(c,input,options,lapCompleted,pulse){
 // Recover only an immobilised wreck after the crane has lifted it clear.
 // The unfinished lap is forfeited and the ordinary damage service is owed.
 export function towToBox(c){
+  c.repairBudget=Math.max(.01,c.control?.budget??0)
   c.s=c.box;c.x=17.5;c.pit=c.limiter=c.service=true;c.boxServed=false
   c.air=null;c.speed=c.yaw=c.accel=c.gas=c.steer=c.slip=c.slipAngle=c.turnRate=0
   c.drs=c.eligible=c.boost=c.timed=c.launch=false;c.control=null

@@ -1,4 +1,5 @@
 import {apronEnd,clamp,ease,length,pitEntry,pitWallEnd,roadHalf,steeringCurve,timingLine,wrap} from './track.js'
+import {towSeconds} from './damage.js'
 
 // All distances are centreline metres. Only the race owner runs this clock.
 // 1: local yellow, 2: double yellow, 3: VSC, 4: physical safety car.
@@ -83,8 +84,8 @@ export function raceControl(){
     const j=state.job
     if(!j||j.tow||j.owner!==r.id||!r.disabled||!moving(r)||Math.abs(r.v)>.9||r.air?.height>.2||r.height>.2||Math.abs(delta(j.s,r.s))>68){rec.stopped=0;return}
     rec.stopped+=dt
-    if(rec.stopped>=1.6){
-      j.tow=r.id;j.debrisS=j.s;j.s=r.s;j.x=r.x;j.work=0;j.access=0
+    if(rec.stopped>=1){
+      j.tow=r.id;j.debrisS=j.s;j.s=r.s;j.x=r.x;j.work=0;j.access=0;j.towClock=rec.stopped
       j.level=4;raise(4)
     }
   }
@@ -92,6 +93,7 @@ export function raceControl(){
     const job=state.job
     if(!job)return
     job.elapsed+=dt
+    if(job.tow)job.towClock+=dt
     const stranded=job.tow&&field.find(r=>r.id===job.tow&&moving(r)&&Math.abs(r.v)<1&&Math.abs(delta(r.s,job.s))<4)
     if(job.tow&&!stranded&&!job.recover){job.tow=null;job.s=job.debrisS}
     // Marshals wait beyond the line until there is a gap. If traffic closes
@@ -105,7 +107,7 @@ export function raceControl(){
     const passingSC=state.level===4&&state.phase!=='wait'&&approaching(state.sc)
     const allowed=job.work<1&&!passingSC&&!field.some(approaching)&&job.elapsed>.22
     job.access=clamp(job.access+dt*(allowed?1.42:-3.1),0,1)
-    if(job.access>.98&&allowed)job.work=Math.min(1,job.work+dt/(job.tow?6.8:[0,1.15,1.75,2.6,3.5][job.level]))
+    if(job.access>.98&&allowed)job.work=Math.min(1,job.work+dt/(job.tow?3.4:[0,1.15,1.75,2.6,3.5][job.level]))
     if(job.tow&&job.work>.82)job.recover=true
     if(job.work>=1&&job.access===0){
       state.cleared.push({s:job.debrisS??job.s,id:job.id,tow:job.tow});if(state.cleared.length>8)state.cleared.shift()
@@ -198,7 +200,7 @@ export function raceControl(){
     if(j&&d> -14&&d<90)rule.lane=beside(j.x)
     if(j?.tow===r.id&&(j.access>.8||j.work>.42)){
       rule.cap=0;rule.hoist=j.work
-      if(j.recover)rule.recover=j.id
+      if(j.recover){rule.recover=j.id;rule.budget=Math.max(0,towSeconds-j.towClock)}
       return rule
     }
     let closest=145
