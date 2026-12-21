@@ -6,6 +6,39 @@ import {teamBox} from '../track.js'
 import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
 import {gridLine,line} from '../trajectory.js'
 import {tyres} from '../tyres.js'
+import {updateHeat} from '../tyre-heat.js'
+
+test('Outside load and front braking heat individual treads; rain and stopping cool the rubber',()=>{
+  const car=newCar()
+  Object.assign(car,{load:.78,brake:.71,accel:-21})
+  for(let i=0;i<4000;i++)updateHeat(car,car.tyre,48,step)
+  const [fl,fr,rl,rr]=car.heat.tread
+  assert.ok(fl>fr&&rl>rr&&fl>rl&&fl>car.heat.core[0])
+  car.load=car.brake=car.accel=0;car.wet=1
+  for(let i=0;i<4000;i++)updateHeat(car,car.tyre,60,step)
+  assert.ok(car.heat.tread[0]<fl-8)
+  const warm=car.heat.tread[0]
+  for(let i=0;i<8000;i++)updateHeat(car,car.tyre,0,step)
+  assert.ok(car.heat.tread[0]<warm)
+})
+
+test('Heat changes real grip and wear, and only a completed pit stop fits a warm new set',()=>{
+  function run(t){
+    const c=Object.assign(newCar(),{s:1500,x:0,speed:57,timed:true,release:false})
+    c.heat.tread.fill(t);c.heat.core.fill(t)
+    for(let i=0;i<250;i++)advance(c,{gas:0,steer:0,brake:.54},{autoBrake:false},()=>{},()=>{})
+    return c
+  }
+  const cold=run(40),ideal=run(90),hot=run(138)
+  assert.ok(cold.speed>ideal.speed+1&&hot.speed>ideal.speed+1)
+  assert.ok(hot.condition.rubber[0]<ideal.condition.rubber[0])
+  changeTyres(hot,tyres[4]);assert.ok(hot.heat.tread[0]>120)
+  Object.assign(hot,{pit:true,service:true,s:hot.box,x:17,speed:0})
+  fitTyres(hot,hot.tyre,3)
+  assert.equal(hot.tyre.code,'W')
+  assert.ok(hot.heat.tread.every(t=>t===tyres[4].blanket))
+  assert.deepEqual(hot.heat.tread,hot.heat.core)
+})
 
 const gas={steer:0,gas:1,brake:0},brake={steer:0,gas:0,brake:1},coast={steer:0,gas:0,brake:0}
 // Pedal and steering inputs like a driver who only holds the throttle and steers

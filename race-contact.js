@@ -51,13 +51,17 @@ export function resolvePairs(cars,length,now,contacts,send){
       const along=Math.max(-1,Math.min(1,station/2.5)),side=Math.abs(offset)<.24?0:Math.sign(offset)
       const fore=ns*cs+nx*sn,across=nx*cs-ns*sn
       // Exposed wheels hook on a side hit, converting relative speed to yaw.
-      const hook=station>3.7&&station<5.25&&Math.abs(offset)>1.2&&Math.abs(offset)<1.96&&vs*sign>13
-      const wheel=hook||Math.abs(offset)>1.28&&Math.abs(station)<3.95&&Math.abs(across)>.54
+      const rearOverlap=station>3.7&&station<5.25&&vs*sign>13
+      const hook=rearOverlap&&Math.abs(offset)>1.2&&Math.abs(offset)<1.96
+      // Nose riding up a rear tyre produces a pitch moment, unlike two
+      // exposed wheels interlocking at a much wider lateral offset.
+      const ramp=rearOverlap&&Math.abs(offset)>.5&&Math.abs(offset)<=1.2&&normal>23&&Math.abs(fore)>.88
+      const wheel=ramp||hook||Math.abs(offset)>1.28&&Math.abs(station)<3.95&&Math.abs(across)>.54
       const scrub=wheel?Math.min(11,Math.abs(vs*nx-vx*ns)*.23)*Math.min(1,normal/3):0
       const moment=(Math.max(-1,Math.min(1,offset))*fore-Math.max(-1.6,Math.min(1.6,station*.55))*across)*sign
       const spin=Math.max(-3,Math.min(3,moment*normal*.075))
       const dv=-sign*ns*(sign*ns*Math.sign(car.v||1)>0?brake:impulse)-Math.abs(nx)*Math.sign(car.v)*(impulse*.15+scrub*.36)
-      return {dv,dx:-sign*nx*push,force,side,along,spin,normal:normal+scrub,wheel,sideSpeed:-sign*nx*Math.min(9,normal*.48)}
+      return {dv,dx:-sign*nx*push,force,side,along,spin,normal:normal+scrub,wheel,ramp,sideSpeed:-sign*nx*Math.min(9,normal*.48)}
     }
     send(id,response(a,1));send(other,response(b,-1))
     contacts.set(key,now+230)

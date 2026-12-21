@@ -230,7 +230,7 @@ function instrument(wheel,m){
   }
   return (car,gear)=>{
     const speed=Math.round(Math.abs(car.speed)*3.6),rpm=Math.round(car.rpm/100)*100
-    const n=speed?clamp(Math.round((car.rpm-6200)/418),0,15):0
+    const n=clamp(Math.round((car.rpm-6200)/418),0,15)
     if(n!==lit){
       for(let i=0;i<15;i++)row.setColorAt(i,color.setHex(i>=n?0x343942:i<5?0x2dff84:i<11?0xff3734:0x79cfff))
       row.instanceColor.needsUpdate=true;lit=n

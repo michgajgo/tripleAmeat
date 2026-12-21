@@ -75,19 +75,36 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #serviceHud strong{font-size:16px}#serviceHud span{color:#c8d5e2;font-size:13px}#serviceHud b{margin-left:auto;font-size:19px;color:#55efd1}
 #serviceHud i{display:block;height:4px;background:linear-gradient(90deg,#55efd1 var(--done),#445361 var(--done))}
 #race.repairing :is(.pads,#pitHint,#pitLimit,#powerPair,#chase,#gridSignal,#standings,#notice,.hud>*:not(#pause)){display:none!important}
-#race:has(.tyreMenu:not([hidden])) #health{visibility:hidden}
 @media(max-width:590px){#healthToggle{padding:4px}#healthToggle span{display:none}#healthPanel{left:-86px}#damageNote:not([hidden]){padding:6px 7px;gap:6px;font-size:12px;max-width:94vw;white-space:normal;word-break:keep-all}}
 @media(max-width:375px){#race .hud{gap:2px}#race #conditions{gap:2px;padding:0 5px}#race #healthToggle{min-width:34px}}
 @media(max-height:330px){#serviceHud{bottom:3%}#serviceHud div{padding:3px 10px}#serviceHud b{font-size:15px}#serviceHud strong{font-size:13px}#damageNote:not([hidden]){top:auto;bottom:4%;padding:3px 8px;font-size:12px}}
-#fitted{display:grid;place-items:center;color:#ffd428;font:900 14px/1 Arial,sans-serif;border-radius:50%;width:36px;height:36px;padding:0;border:2px solid currentColor;background:#111724;box-shadow:0 0 0 3px #12141b,0 3px 7px #10162588;cursor:pointer;transition:background-color .14s,box-shadow .14s,color .14s}
-#fitted:hover{background:#1a2335;box-shadow:0 0 0 3px #12141b,0 0 14px #ffd42840,0 3px 7px #10162588}
-#fitted[aria-expanded=true]{background:#202b3f;box-shadow:0 0 0 3px #12141b,0 0 0 2px #ffd4288a,0 0 18px #ffd42855}
-.tyreMenu{position:absolute;left:calc(100% + 9px);top:50%;width:auto;padding:4px;display:flex;align-items:center;gap:3px;background:linear-gradient(160deg,#1b222ef7,#0b1019fa);border:1px solid #ffffff2e;border-radius:999px;box-shadow:0 10px 32px #000c,inset 0 1px #ffffff16;z-index:9;transform:translateY(-50%);transform-origin:left center;animation:tyrePop .16s ease-out}
-.tyreMenu:before{content:'';position:absolute;left:-5px;top:50%;width:9px;height:9px;background:#141b27;border-left:1px solid #ffffff2e;border-bottom:1px solid #ffffff2e;transform:translateY(-50%) rotate(45deg)}
-@keyframes tyrePop{from{opacity:0;transform:translateY(-50%) translateX(-6px) scale(.94)}to{opacity:1;transform:translateY(-50%)}}
-.tyreOpt{display:grid;place-items:center;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:transparent;color:#e9eef7;flex:none;transition:background-color .12s,box-shadow .12s}
+#fitted{gap:8px;height:44px;padding:5px 8px;border:1px solid #ffffff40;border-radius:10px;background:#09101ee8;color:#fff;transition:background-color .14s}
+#fitted:hover,#fitted[aria-expanded=true]{background:#202e41;border-color:#ffffff80}
+:is(#fitted,.tyreOpt):focus-visible{outline:2px solid white;outline-offset:2px}
+#tyreCode{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid currentColor;color:#ffd428;font:850 14px/1 Pretendard}
+#fitted span{display:grid;gap:3px;width:37px;text-align:left;color:var(--heat)}
+#tyreMean{font:800 17px/1 'Barlow Condensed',Pretendard;font-variant-numeric:tabular-nums}
+#tyreState{font:650 10px/1 Pretendard;color:#e3eaf4}
+[data-heat]{--heat:#75caff}
+[data-heat=적정]{--heat:#55efd1}
+[data-heat=과열]{--heat:#ff8372}
+[data-heat=이탈]{--heat:#b4bece}
+.tyreMenu{position:absolute;left:0;top:calc(100% + 7px);width:262px;max-width:calc(96vw - 52px);max-height:calc(94dvh - 56px);padding:12px 13px 8px;overflow:auto;overscroll-behavior:contain;background:#08121ff7;border:1px solid #ffffff38;border-radius:12px;box-shadow:0 8px 28px #050a1280;z-index:9;font-size:13px;font-variant-numeric:tabular-nums}
+#race .hud:has(.tyreMenu:not([hidden])){z-index:7;pointer-events:none}
+#race .hud:has(.tyreMenu:not([hidden])) :is(button,.tyreMenu){pointer-events:auto}
+#race .tyreMenu,#race .tyreMenu *{touch-action:pan-y}
+.heatHeading,#tyreChoices{display:flex;align-items:center;justify-content:space-between}
+.heatHeading b{font-size:15px}.heatHeading span{color:#cbd6e6;font-size:12px;font-weight:600}
+#heatWheels{display:grid;grid-template-columns:1fr 1fr;gap:5px 6px;margin:10px 0}
+#heatWheels div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:2px 3px;background:#ffffff0b;border-left:3px solid var(--heat);border-radius:3px;padding:6px 8px}
+#heatWheels span,#heatWheels small{font:600 11px/1.15 Pretendard;color:#c7d3e5}
+#heatWheels small{color:var(--heat)}
+#heatWheels b{grid-row:1/3;grid-column:2;justify-self:end;font:800 20px/1 'Barlow Condensed',Pretendard;color:var(--heat)}
+#tyreAction{padding-top:8px;border-top:1px solid #ffffff26;font-weight:650;font-size:12px;color:#e8eff8}
+#tyreChoices{margin-top:5px}
+.tyreOpt{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:transparent;color:#e9eef7;transition:background-color .12s,box-shadow .12s}
 .tyreOpt:hover,.tyreOpt:focus-visible{background:#ffffff12}
-.tyreOpt[aria-selected=true]{background:#ffffff1a;box-shadow:inset 0 0 0 1.5px #ffd12e99}
+.tyreOpt[aria-pressed=true]{background:#ffffff1a;box-shadow:inset 0 0 0 1px #ffffff62}
 .tyreOpt b{width:27px;height:27px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--c);border:2px solid currentColor;font:900 12px/1 Arial,sans-serif}
 #race #brakeLabel{font-weight:inherit}
 #conditions{display:flex;align-items:center;gap:4px;height:32px;padding:0 8px;border-radius:999px;background:#050c177a;font:700 clamp(12px,1.05vw,16px)/1 Pretendard,sans-serif;letter-spacing:.01em;text-shadow:0 1px 3px #000a;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px #ffffff1c;white-space:nowrap}#conditions button{display:inline-flex;align-items:center;height:32px;padding:0 7px;margin:0;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:700;letter-spacing:inherit;text-shadow:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s,color .12s}#conditions button:hover{background:#ffffff22;color:#fff}#conditions button:active{background:#ffffff3d;transform:none}#conditions button:disabled{opacity:.86;cursor:default;background:none;color:inherit}#conditions button:focus-visible{outline:2px solid #fff;outline-offset:1px}#conditions i{width:1px;height:12px;background:#ffffff5c;flex:none}#conditions[data-weather=light],#conditions[data-weather=rain],#conditions[data-weather=storm]{background:#0b1a2d9e}#conditions[data-weather=rain] #weather{color:#a4d4ff}#conditions[data-weather=storm] #weather{color:#ffd58f}#conditions[data-weather=cloudy] #weather{color:#d5dde8}
@@ -97,12 +114,10 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #race #time,#race #lap,#race #velocity b{font-family:'Barlow Condensed',Pretendard,sans-serif;letter-spacing:.01em;font-weight:800}
 #race #time{font-size:1.05em}#race #velocity .speed{font-size:1.22em}
 @media(max-height:510px){.hud{gap:6px}}
-@media(max-width:740px){#fitted{font-size:13px;width:38px;height:38px}.tyreMenu{gap:2px;padding:3px}.tyreOpt{width:30px;height:30px}.tyreOpt b{width:24px;height:24px;font-size:11px}}
-@media(max-height:490px){.tyreMenu{gap:2px;padding:3px}.tyreOpt{width:28px;height:28px}.tyreOpt b{width:22px;height:22px;font-size:10.5px}}
-@media(max-width:420px){.tyreOpt{width:27px;height:27px}.tyreOpt b{width:21px;height:21px;font-size:10px}}
-@media(max-width:380px){.tyreMenu{gap:2px;padding:2px}.tyreOpt{width:24px;height:24px}.tyreOpt b{width:19px;height:19px;font-size:9.5px}}
+@media(max-width:590px){#fitted{flex-direction:column;gap:2px;width:45px;padding:2px}#tyreCode{font-size:11px;width:21px;height:21px}#fitted span{text-align:center}#tyreState{display:none}#tyreMean{font-size:14px}}
+@media(max-height:330px){.tyreMenu{padding:7px 10px 5px}#heatWheels{margin:5px 0;gap:4px}#heatWheels div{padding:4px 7px}#tyreAction{padding-top:5px}#tyreChoices{margin-top:2px}}
 @media(max-width:580px){#race .hud{gap:5px}#race #pitLimit{top:calc(max(3vh,env(safe-area-inset-top)) + 52px)}#race #pitHint{top:calc(max(3vh,env(safe-area-inset-top)) + 94px)}}
-@media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}#fitted{width:44px;height:44px;font-size:15px}}
+@media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}}
 @media(orientation:portrait){#race.cockpit #minimap{bottom:49.5vh;width:min(25vw,14vh)}}
 @media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}
 #panel[data-kind=pause],#panel[data-kind=maps]{width:min(570px,94vw);background:linear-gradient(122deg,#181e27fa,#0c1017fa);word-break:keep-all}
@@ -317,15 +332,12 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #panel[data-kind=solo] .soloExit{grid-column:1/-1;margin:-8px 0 -10px}
 }
 
-#tyreReservation,.tyreMenu::after{
+#tyreReservation{
   position:absolute;top:calc(100% + 5px);white-space:nowrap;
   background:#090f18ea;border:1px solid #ffffff35;padding:5px 8px;
   border-radius:6px;font:700 11px/1.2 Pretendard,sans-serif;pointer-events:none
 }
 #tyreReservation{left:-5px;color:#fff;border-left:3px solid var(--compound)}
-.tyreMenu::after{content:'출발 타이어 선택';left:0;color:#dce5f3}
-#fitted[data-timed=true]~.tyreMenu::after{content:'피트에서 교체할 타이어'}
-#tyreReservation:not([hidden])~.tyreMenu::after{content:'장착 중인 타이어 선택 시 취소'}
 .tyreBox:has(.tyreMenu:not([hidden])) #tyreReservation{visibility:hidden}
 
 .teamPicker{position:absolute;display:flex;gap:4px;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:4px;border-radius:13px;border:1px solid #ffffff30;background:#121318eb;white-space:nowrap}

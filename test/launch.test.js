@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {startSignal,seatLoad} from '../launch.js'
+import {startSignal,seatLoad,gridRev} from '../launch.js'
+import {newCar} from '../drive.js'
+
+test('Red lights allow progressive free revs but isolate the wheels, energy and timing',()=>{
+  const car=newCar(),start={...car},baseline=car.heat.tread.slice()
+  assert.equal(gridRev(car,0,.04),false)
+  for(let i=0;i<60;i++)gridRev(car,.5,1/60)
+  assert.ok(car.rpm>7000&&car.rpm<8500)
+  for(let i=0;i<60;i++)assert.ok(gridRev(car,1,1/60))
+  assert.ok(car.rpm>11000&&car.rpm<12000)
+  for(let i=0;i<60;i++)gridRev(car,0,1/60)
+  for(const key of ['speed','spin','s','x','release','gas','rpm','energy','progress','elapsed'])assert.equal(car[key],start[key])
+  assert.deepEqual(car.heat.tread,baseline)
+})
 
 test('Real-time grid phases, even over a dropped frame or a scheduled shared start',()=>{
   assert.deepEqual([-5,0,999,1000,2200,3000,4999,5000,9999,10000,16000].map(startSignal),[0,1,1,2,3,4,5,6,6,0,0])

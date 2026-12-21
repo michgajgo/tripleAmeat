@@ -159,8 +159,8 @@ export function foamSound({speed,side}){
     if(offset===.06)src.onended=()=>pan.disconnect()
   }
 }
-export function motor(car,env,tunnel=0,mix={}){
-  if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
+export function motor(car,env,tunnel=0,mix={},revving=false){
+  if(car.service||!revving&&(car.release||Math.abs(car.speed)<.05)){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
@@ -171,10 +171,11 @@ export function motor(car,env,tunnel=0,mix={}){
     previousGas=pedal
   }
   set(master.gain,mix.muted?0:.83*(mix.volume??1),.012)
-  set(effects.gain,mix.sfx??1)
-  set(engine.gain,mix.engine??1)
+  set(effects.gain,revving?0:mix.sfx??1)
+  set(engine.gain,(mix.engine??1)*(revving?.78:1))
   const change=previousGear===undefined?0:Math.sign(car.gear-previousGear)
   updateEngine(car,mix.camera,change,fresh)
+  if(revving){previousGas=pedal;previousGear=undefined;return}
   if(car.hit&&t-lastCrash>.3){
     lastCrash=t
     set(crash.pitch,car.wall===1?640:car.wall===2?85:162)

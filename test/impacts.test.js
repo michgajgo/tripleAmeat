@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Group,Scene} from 'three'
 import {makeDebris} from '../debris.js'
+import {trackFragments} from '../effects.js'
+import {trackLimit} from '../track.js'
 import {newCar,rivalImpact,advance,step,fitTyres} from '../drive.js'
 import {resolvePairs} from '../race-contact.js'
 import {launch,flightStep} from '../flight.js'
@@ -95,7 +97,30 @@ test('A discarded wheel can be struck again after settling, not twice on one con
   assert.ok(debris.update(c,.1))
 })
 
-test('A board and detached parts settle, survive a lap and reset only on restart',()=>{
+test('A side trip into gravel rolls onto the rear, while riding up a rear tyre pitches end over end',()=>{
+  function touchdown(c,v){
+    let high=0
+    for(let i=0;i<1250&&!c.land;i++){
+      flightStep(c,step,v,c.condition)
+      high=Math.max(high,c.air.height)
+    }
+    assert.ok(c.land>0)
+    return {high,...c.air}
+  }
+  const c=newCar()
+  launch(c,58,47,1,-.5,'gravel')
+  const trip=touchdown(c,42)
+  assert.ok(trip.age>.78&&trip.age<1.1&&trip.high<2)
+  assert.ok(Math.abs(trip.roll+3*Math.PI)<1&&trip.along===-1)
+  const chaser=Object.assign(newCar(),{speed:86,s:1200,x:0,release:false})
+  resolvePairs([['a',{s:1200,x:0,v:86,yaw:0},0],['b',{s:1204.7,x:.83,v:39,yaw:0},0]],7004,0,new Map(),(id,h)=>{
+    if(id==='a')rivalImpact(chaser,h)
+  })
+  const ramp=touchdown(chaser,chaser.speed)
+  assert.ok(ramp.high>3&&ramp.pitch>5.6&&Math.abs(ramp.roll)<1.5)
+})
+
+test('A board breaks into independently moving printed pieces; only a restart restores it',()=>{
   const scene=new Scene(),c=newCar(),parts=Array.from({length:6},()=>new Group())
   const debris=makeDebris(scene,parts,[{s:450,side:1,label:'100'}],()=>new Group())
   Object.assign(c,{s:448,speed:62,x:6})
@@ -103,12 +128,30 @@ test('A board and detached parts settle, survive a lap and reset only on restart
   assert.equal(debris.hit(c),false)
   c.x=9;assert.ok(debris.hit(c));assert.ok(!debris.hit(c))
   applyDamage(c,34,1,1);debris.update(c,.15)
-  assert.ok(board.position.distanceTo(origin)>2&&scene.children.length===3)
+  const [face,batch]=board.children
+  assert.equal(face.visible,false);assert.equal(scene.children.length,3)
+  const {position,uv}=batch.geometry.attributes
+  assert.ok(position.count>600&&uv.count===position.count)
+  const first=batch.geometry.boundingSphere.radius
   for(let i=0;i<100;i++)debris.update(c,.1)
+  assert.ok(batch.geometry.boundingSphere.radius>first+2)
+  const settled=position.array.slice()
   const resting=scene.children.map(m=>m.position.clone())
   assert.equal(debris.update(c,90),false)
+  assert.deepEqual(position.array,settled)
   assert.deepEqual(scene.children.map(m=>m.position),resting);assert.equal(resting.length,3)
-  debris.clear();assert.equal(scene.children.length,1);assert.deepEqual(board.position,origin);assert.ok(debris.hit(c))
+  debris.clear();assert.equal(scene.children.length,1);assert.equal(board.children.length,1);assert.ok(face.visible)
+  assert.deepEqual(board.position,origin);assert.ok(debris.hit(c))
+})
+
+test('Only wheels touching the trap throw gravel, including the outside pair before the car leaves the road',()=>{
+  const scene=new Scene(),fx=trackFragments(scene,false),c=Object.assign(newCar(),{s:230,speed:63,x:trackLimit-.4})
+  c.condition.broken=10
+  assert.equal(fx.update(c,.05),false)
+  c.condition.broken=0;fx.update(c,.05)
+  assert.ok(scene.children[0].count>0)
+  fx.clear();c.air={height:1};assert.equal(fx.update(c,.05),false)
+  c.air=null;c.s=800;c.x=11;assert.equal(fx.update(c,.05),false)
 })
 
 test('Loaded tyres can be cut in deep gravel at high speed, a short straight crossing stays intact',()=>{
