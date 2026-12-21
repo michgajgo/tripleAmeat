@@ -3,6 +3,7 @@ import {waterLift,surfaceGrip} from './wet-grip.js'
 import {monaco} from './circuit.js'
 import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
+import {incident,regulatedDistance} from './race-control.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './damage.js'
@@ -18,7 +19,7 @@ export const delivery=350_000
 export const speedLimit=(drs,assist=false)=>((drs?365:350)+(assist?7:0))/3.6
 export const driveForce=(v,grip,drs)=>Math.min(12*grip+.081*v,2000/Math.max(25,v))+(drs?9.5*clamp((v-20)/22,0,1):0)
 export const energyPercent=c=>c.energy>0?Math.max(1,Math.round(100*c.energy/capacity)):0
-export const boostAvailable=c=>c.energy>0&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
+export const boostAvailable=c=>c.energy>0&&!c.control&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
 export function toggleBoost(c){if(c.boost||boostAvailable(c))c.boost=!c.boost}
 
 // Shared by the player's 2 ms powertrain and the 10 ms local race field.
@@ -37,6 +38,7 @@ const plan=speedPlan(1)
 export function rivalImpact(c,hit){
   if(!c||c.service||!Number.isFinite(hit?.dv)||!Number.isFinite(hit.dx)||!Number.isFinite(hit.force))return
   const force=clamp(hit.force,0,1)
+  incident(c,'impact',hit.normal)
   const side=Math.sign(Number(hit.side)||0),along=clamp(Number(hit.along)||0,-1,1)
   applyDamage(c,clamp(Number(hit.normal)||0,0,100),side,along)
   const severe=startSlide(c.condition,hit,c.speed,c.wet)
@@ -134,6 +136,7 @@ function steering(c,input,options,v,pulse){
       const impact=clamp(Math.abs(c.slip)/12+.12,.18,1)
       pulse(impact,Math.round(48+impact*90))
       const normal=Math.abs(c.slip),tangent=c.speed*Math.max(0,Math.cos(c.yaw))
+      incident(c,'wall',normal)
       c.wall=divided||monaco?0:runoff(c.s)?2:1
       if(!divided)launch(c,c.speed,normal,side,1,c.wall===2?'tyre':'wall')
       applyDamage(c,normal*(c.wall===2?.71:1),side,travelSide*c.yaw>.07?(c.speed<0?-1:1):.28,true)
@@ -219,12 +222,13 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const smoke=reverse||off||c.pit||c.raining?0:spike*clamp((v-12)/17,0,1)*Math.max(0,1-3*c.wet)
   c.manualBrake=approach(c.manualBrake,brake,brake>c.manualBrake?.017:.04)
   c.lockSmoke=Math.max(smoke,c.lockSmoke-.0085)
-  const auto=autoBrake&&!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0
+  const rule=!reverse&&!c.pit?c.control:null
+  const auto=Math.max(autoBrake&&!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0,rule?clamp((v-rule.cap+.3)/5,0,1):0)
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
   const d=c.condition,limp=limping(d)
-  c.eligible=!limp&&!d.slide&&d.rear>=.48&&!c.raining&&!reverse&&!c.pit&&inZone(c.s)&&!c.braking&&!brake&&throttle>.05&&v>8&&!off
+  c.eligible=!rule&&!limp&&!d.slide&&d.rear>=.48&&!c.raining&&!reverse&&!c.pit&&inZone(c.s)&&!c.braking&&!brake&&throttle>.05&&v>8&&!off
   if(!c.eligible)c.drs=false
   const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
@@ -241,7 +245,7 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!off&&!slide
   // Taper at the edge of the corner assist instead of repeatedly cutting torque.
   const brakeMargin=clamp(1-Math.max(auto,c.brake)/.045,0,1)
-  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:speedLimit(c.drs,deploy)
+  const cap=reverse?reverseSpeed:c.limiter?pitSpeed:rule?rule.cap:speedLimit(c.drs,deploy)
   // Coast down from boost or DRS without an instantaneous speed cut.
   const maxSpeed=limp?Math.max(v,limpSpeed):reverse||c.limiter?cap:Math.max(v,cap)
   c.ersPower=0
@@ -261,6 +265,7 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const overrun=!limp&&!reverse&&!c.limiter&&v>cap?Math.max(0,driven-drag)+Math.min(5,(v-cap)*3):0
   c.accel=approach(c.accel,direction*(driven-overrun-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
+  if(rule)c.speed=Math.min(c.speed,Math.max(rule.cap,v-19*step))
   if(!limp&&Math.abs(c.speed)>=cap&&direction*c.accel>0)c.accel=0
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
@@ -292,6 +297,7 @@ function pitLane(c){
 
 export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
+  if(c.control?.hoist!=null){c.speed=c.gas=c.accel=0;c.drs=c.eligible=false;if(c.timed)c.elapsed+=step;return}
   if(c.wallCooldown>0)c.wallCooldown-=step
   if(!c.air)selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
@@ -330,7 +336,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.rough=off||c.kerb
   suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
-  const ds=c.speed*Math.max(0,Math.cos(c.yaw-c.slipAngle))*step/Math.max(.28,1-k*c.x)
+  const ds=regulatedDistance(c,c.speed*Math.max(0,Math.cos(c.yaw-c.slipAngle))*step/Math.max(.28,1-k*c.x),step)
   c.s=wrap(c.s+ds);c.progress+=ds
   if(c.launch&&c.progress>135)c.launch=false
   c.yaw=angleDelta(c.yaw-angleDelta(heading(c.s)-heading(prev)))
@@ -341,4 +347,13 @@ export function advance(c,input,options,lapCompleted,pulse){
     if(c.timed){lapCompleted(c.elapsed);c.lap++}
     c.timed=true;c.elapsed=0;c.progress=c.s-timingLine
   }
+}
+
+// Recover only an immobilised wreck after the crane has lifted it clear.
+// The unfinished lap is forfeited and the ordinary damage service is owed.
+export function towToBox(c){
+  c.s=c.box;c.x=17.5;c.pit=c.limiter=c.service=true;c.boxServed=false
+  c.air=null;c.speed=c.yaw=c.accel=c.gas=c.steer=c.slip=c.slipAngle=c.turnRate=0
+  c.drs=c.eligible=c.boost=c.timed=c.launch=false;c.control=null
+  c.progress=c.elapsed=0;c.condition.rotation=0;c.recovery=(c.recovery||0)+1
 }

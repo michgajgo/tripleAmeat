@@ -8,6 +8,7 @@ import {updateRear} from './rear-signals.js'
 const lane=12.55,bay=17.5
 const gap=(s,from)=>wrap(s-from+length/2)-length/2
 const boxes=Math.min(9,Math.floor((teamBox(0)-pitWallStart-26)/9))
+export const serviceBox=slot=>teamBox(1+(slot%boxes))
 
 // Reconsider compounds on approach, not in response to one splash. Commit
 // before the split so a late puncture doesn't cause a cut through the wall.
@@ -19,10 +20,11 @@ export function planStop(r,weather,remaining){
   const mismatch=compound===4?r.tyre!==4:compound===3?r.tyre<3||r.tyre===4&&wet<.62:r.tyre>=3&&wet<.34
   const left=Math.min(...d.rubber),nextLap=tyres[r.tyre].wear*length*1.2
   const repair=d.flat||d.broken||d.body<.74||d.front<.59||d.rear<.56||Math.min(...d.mounts)<.56
-  const worn=left<nextLap+.085+.09*r.risk
+  const discounted=r.control?.level>=3&&!repair&&left<.65&&remaining>length&&r.stops<Math.ceil(r.distance/(length*3))
+  const worn=left<nextLap+.085+.09*r.risk+(discounted?.22:0)
   if(!repair&&!worn&&!mismatch)return
   const tyre=compound||(remaining<16500?0:remaining<32000||r.risk>.76?1:2)
-  r.stop={tyre,box:teamBox(1+(r.slot%boxes)),reason:repair?'repair':mismatch?'weather':'wear'}
+  r.stop={tyre,box:serviceBox(r.slot),reason:repair?'repair':mismatch?'weather':'wear'}
   r.pass=r.coverUntil=0
 }
 

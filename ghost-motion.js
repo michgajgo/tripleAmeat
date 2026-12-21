@@ -28,7 +28,7 @@ export class MotionBuffer {
     h.height=state.height||0;h.airPitch=state.airPitch||0;h.airRoll=state.airRoll||0
     h.v=state.v||0;h.st=state.st||0;h.br=!!state.b;h.lit=!!state.lit;h.flame=state.flame||0
     h.tyre=state.tyre??1;h.drs=!!state.drs;h.damage=state.damage||0;h.lift=state.lift||0
-    h.out=state.out||0;h.recovery=state.recovery||0;h.service=!!state.service
+    h.out=state.out||0;h.recovery=state.recovery||0;h.service=!!state.service;h.pit=!!state.pit
   }
   sample(now,dt,solid=false){
     if(!this.count||now-this.time>1500)return false
@@ -64,7 +64,7 @@ export class MotionBuffer {
     this.airRoll=a.airRoll+Math.atan2(Math.sin(b.airRoll-a.airRoll),Math.cos(b.airRoll-a.airRoll))*u
     this.v=a.v+(b.v-a.v)*u;this.st=a.st+(b.st-a.st)*u;this.br=b.br;this.lit=b.lit;this.flame=a.flame+(b.flame-a.flame)*u
     this.tyre=b.tyre;this.drs=b.drs;this.damage=b.damage;this.lift=b.lift
-    this.out=b.out;this.service=b.service
+    this.out=b.out;this.service=b.service;this.pit=b.pit
     this.playing=true
     return true
   }

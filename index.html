@@ -40,6 +40,7 @@
   <main id="race" aria-label="스파 · 모나코 · 야스 마리나 · 스즈카 · 실버스톤 타임 트라이얼">
     <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 · 스즈카 · 실버스톤 타임 트라이얼</h1>
     <div id="gridSignal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="flagNotice" role="status" hidden><b></b><span></span></div>
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <aside id="raceTower" aria-label="레이싱 순위" hidden></aside>
     <output id="standings" hidden></output><div class="hud">
@@ -91,6 +92,8 @@
               <path id="route" fill="none" stroke="url(#routeFade)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
               <path id="line" stroke="white" stroke-width="5"/>
               <g id="mapRivals"></g>
+              <path id="mapHazard" hidden d="M0 -9L9 7H-9Z" fill="#ffde1b" stroke="#271e04" stroke-width="1.7"/>
+              <rect id="mapPacer" hidden x="-6" y="-6" width="12" height="12" rx="2" fill="#ffde1b" stroke="#0b1221" stroke-width="2"/>
               <circle id="position" r="7" fill="#ffb42a" stroke="#fff5dc" stroke-width="2.4"/>
             </g>
           </svg>

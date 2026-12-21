@@ -8,8 +8,9 @@ import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
 import {capacity,powertrain,step,newCar,pitSpeed} from './drive.js'
 import {launch as liftOff,flightStep} from './flight.js'
-import {planStop,pitDrive} from './race-pits.js'
-import {applyDamage,updateCondition,packCondition} from './damage.js'
+import {planStop,pitDrive,serviceBox} from './race-pits.js'
+import {applyDamage,updateCondition,packCondition,limping,servicePlan} from './damage.js'
+import {raceControl,incident,regulatedDistance} from './race-control.js'
 
 const names='KAI SOL RIO LEO JIN NOA TEA REN VIC ARI YUN ZEN IAN TOM LUZ MAX SAM BEN LEE ROY ELI'.split(' ')
 const colors=['#ff3038','#2275ff','#ffaf07','#932fff','#24da63','#ff5baf','#00bbef','#dfef16','#e05d28','#8874ff','#26cfbd','#cc194b','#84baff','#fa7431','#8fea32','#c446e7','#f0ce8e','#055f46','#ec91a9','#3547cc','#b3cbdb']
@@ -20,7 +21,7 @@ const order=(a,b)=>a.finish!=null||b.finish!=null?(a.finish??Infinity)-(b.finish
 
 // Positions are measured continuously across the circuit seam. The first
 // timing-line crossing starts lap one, and reversing really loses distance.
-export function localRace(car,{laps,level},report,impact){
+export function localRace(car,{laps,level,flags=false},report,impact){
   const plan=car.limit
   const field=[],bots=[],contacts=new Map(),goal=laps*length
   let time=0,displayAt=0,finished=false,carry=0
@@ -39,6 +40,12 @@ export function localRace(car,{laps,level},report,impact){
     }
   }
   const me=field[10]
+  let director=flags?raceControl():null,controlClock=0
+  function setFlags(enabled){
+    if(enabled===!!director)return
+    director=enabled?raceControl():null;controlClock=0;car.control=car.alert=null
+    for(const r of field)r.control=r.alert=null
+  }
   const byId=new Map(field.map(r=>[r.id,r])),packets=field.map(r=>[r.id,r,0]),nearby=[]
   car.s=me.s;car.x=me.x
   function paint(){
@@ -51,6 +58,7 @@ export function localRace(car,{laps,level},report,impact){
     const r=byId.get(id)
     if(r.self){impact(hit);return}
     r.contacts++;r.speed=r.v
+    incident(r,'impact',hit.normal)
     applyDamage(r,hit.normal,hit.side,hit.along)
     startSlide(r,hit,r.v,car.wet)
     if(hit.wheel&&hit.along>-.3)liftOff(r,r.v,hit.normal,hit.side,hit.along,hit.ramp?'ramp':'hook')
@@ -62,7 +70,20 @@ export function localRace(car,{laps,level},report,impact){
   }
   function drive(r,dt){
     if(r.retired||time<r.reaction)return
+    if(r.control?.hoist!=null){
+      r.v=r.speed=0
+      if(r.control.recover){
+        const box=serviceBox(r.slot)
+        r.stop={tyre:r.tyre,box,reason:'repair',startX:roadHalf};r.repair=servicePlan(r.condition)
+        r.distance=Math.max(0,Math.floor(r.distance/length))*length+box-timingLine
+        r.s=box;r.x=17.5;r.yaw=r.lateral=0;r.pit=r.service=r.divided=true;r.control=null
+        Object.assign(r.prev,{s:box,x:r.x,v:0,yaw:0})
+      }
+      return
+    }
     const i=Math.floor(r.s),v=r.v,wet=car.wet||0
+    const rule=r.control
+    if(rule)r.pass=r.coverUntil=r.backUntil=0
     if(!r.launched){
       r.tyre=car.rain>.8?4:car.rain>.36?3:1
       r.heat=freshHeat(tyres[r.tyre])
@@ -98,6 +119,7 @@ export function localRace(car,{laps,level},report,impact){
     const look=wrap(i+Math.round(v*(.21+margin))),launch=clamp((r.distance+18)/135,0,1)
     const apex=wrap(i+Math.round(Math.max(0,v)*(.26+.038*level)))
     let target=r.startX*(1-launch)+line[apex]*launch
+    if(rule?.lane!=null)target=rule.lane
     const scale=Math.sqrt(grip)
     let speedCap=plan[look]*scale
     if(car.rain>.28&&wet>.25&&v>40){
@@ -124,7 +146,7 @@ export function localRace(car,{laps,level},report,impact){
       if(ds>135||ds< -75)continue
       if(ds<0&&Math.abs(dx)<2.28)behind=Math.min(behind,-ds)
       if(Math.abs(ds)<8.5)alongside=true
-      if(!other.self&&v>21&&Math.abs(ds)<12&&Math.abs(dx)<4.5&&(r.pass>time||other.pass>time))duel=true
+      if(!rule&&!other.self&&v>21&&Math.abs(ds)<12&&Math.abs(dx)<4.5&&(r.pass>time||other.pass>time))duel=true
       if(ds<0&&-ds<backGap&&Math.abs(dx)<4.6&&other.v>v+.6){
         challenger=other;backGap=-ds
       }
@@ -149,7 +171,7 @@ export function localRace(car,{laps,level},report,impact){
       // Predict braking while the leader is still decelerating, including
       // player inputs. Start looking for a free lane before losing the tow.
       const leaderBrake=ahead.br?Math.min(6,Math.max(0,ahead.v)*.16):0
-      if(gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
+      if((!rule||rule.pass||ahead.disabled||ahead.v<1.3)&&gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
         // Hold the chosen corridor through the pass. Avoid a dive into a
         // narrowing turn or into a car approaching in the adjacent lane.
         let best=Infinity
@@ -193,7 +215,7 @@ export function localRace(car,{laps,level},report,impact){
     }
     // Commit to one early cover, never chase the attacker's second move.
     // The overlap constraint below always outranks the planned lane.
-    if(launch===1&&challenger&&time>=r.nextCover&&time>=r.pass&&!r.slide&&!alongside&&
+    if(!rule&&launch===1&&challenger&&time>=r.nextCover&&time>=r.pass&&!r.slide&&!alongside&&
        v>24&&gap>24&&backGap>10&&backGap<16+.3*v&&!brakingZone&&Math.abs(steeringCurve[i])<.0035){
       const closing=challenger.v-v,arrival=(backGap-6)/closing
       if(arrival>1.1+wet*.4&&arrival<4.5){
@@ -218,7 +240,7 @@ export function localRace(car,{laps,level},report,impact){
     else if(defending)target=r.coverX
     // Leave a corridor for a late-braking player. Stay predictable if there
     // is no escape lane; never steer across the nose of an overtaking car.
-    if(!me.pit&&!me.service&&!defending){
+    if(!rule&&!me.pit&&!me.service&&!defending){
       const back=separation(r.s,me.s),closing=me.v-v
       if(back>3&&closing>2&&back<8+closing*1.45){
         const future=me.x+clamp(me.lateral*.45,-1.6,1.6)
@@ -246,8 +268,9 @@ export function localRace(car,{laps,level},report,impact){
     if(r.slide)desired*=1-r.slide*.87
     const exit=r.energy>capacity*(r.distance>goal-1100?0:.33+.08*r.style)&&
       v>35&&v<78&&gap>23&&plan[wrap(i+150)]>v+12&&Math.abs(load)<.52
-    r.boost=!r.stop&&(attacking||defending||exit)&&!brakingZone&&!r.slide&&lift<.06&&v>14&&desired>v+1
-    r.drs=!r.stop&&!car.raining&&inZone(r.s)&&v>8&&desired>v-.2
+    if(rule)desired=Math.min(desired,rule.cap)
+    r.boost=!rule&&!r.stop&&(attacking||defending||exit)&&!brakingZone&&!r.slide&&lift<.06&&v>14&&desired>v+1
+    r.drs=!rule&&!r.stop&&!car.raining&&inZone(r.s)&&v>8&&desired>v-.2
     const pedals=r.pedals,error=v-desired
     pedals.brake=clamp((error+.15)*(emergency?.55:.21),0,1)
     pedals.gas=clamp(1-error*.68,0,1)
@@ -280,9 +303,9 @@ export function localRace(car,{laps,level},report,impact){
     r.st=clamp(steeringCurve[i]*10+r.travel,-1,1)
     // A stopped car can be trapped at an angle after contact. Back clear of
     // its nose before steering around it, only when the rear is clear.
-    if(v<.45&&gap<5.6&&behind>6.5)r.backUntil=time+1.15
+    if(!rule&&v<.45&&gap<5.6&&behind>6.5)r.backUntil=time+1.15
     if(r.backUntil>time&&behind>6){r.v=Math.max(-3.2,v-dt*6);r.br=true}
-    const ds=r.v*dt*Math.cos(r.travel)/clamp(1-steeringCurve[i]*x,.76,1.25)
+    const ds=regulatedDistance(r,r.v*dt*Math.cos(r.travel)/clamp(1-steeringCurve[i]*x,.76,1.25),dt)
     progress(r,ds,dt)
   }
   function progress(r,ds,dt){
@@ -292,11 +315,22 @@ export function localRace(car,{laps,level},report,impact){
   }
   function advance(dt){
     if(finished)return
-    me.distance+=separation(car.s,me.s)
+    if(me.recovery!==(car.recovery||0)){
+      me.recovery=car.recovery||0
+      me.distance=(car.lap-1)*length+car.s-timingLine
+    }else me.distance+=separation(car.s,me.s)
     Object.assign(me,{s:car.s,x:car.x,v:car.speed,br:car.braking,yaw:car.yaw+(car.condition.rotation||0),travel:car.yaw-car.slipAngle,lateral:car.slip,pit:car.pit,service:car.service,air:car.air})
     carry+=dt
     while(carry>=.01){
       time+=.01;carry-=.01
+      if(director){
+        controlClock+=.01
+        if(controlClock>=.05){
+          me.alert=car.alert;me.damage=car.condition.broken;me.disabled=limping(car.condition)
+          for(const bot of bots)bot.disabled=limping(bot.condition)
+          director.step(controlClock,field,car);controlClock=0;car.control=me.control
+        }
+      }
       for(const r of bots){
         const p=r.prev
         p.s=r.s;p.x=r.x;p.yaw=r.yaw;p.st=r.st;p.v=r.v
@@ -322,5 +356,5 @@ export function localRace(car,{laps,level},report,impact){
     return o
   }
   paint()
-  return {bots,advance,sample,get finished(){return finished}}
+  return {bots,advance,sample,setFlags,get flags(){return director?.state},get finished(){return finished}}
 }

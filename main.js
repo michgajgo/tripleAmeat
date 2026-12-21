@@ -18,12 +18,13 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const options={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:10}
+options.flags=true
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
@@ -146,6 +147,16 @@ panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect
 /* Multiplayer ---------------------------------------------------------- */
 let raceMode='attack',solid=true,solo=null
 const tower=$('#raceTower'),levels=['보통','상급','프로']
+function flagChoice(on,locked=false){
+  return `<button type="button" class="prefRow prefToggle flagChoice" role="switch" data-toggle="flags" aria-checked="${on}" ${locked?'disabled':''}><span>황색기 <small>${locked?'방장 설정':'VSC · 세이프티 카'}</small></span><span class="switch" aria-hidden="true"></span></button>`
+}
+function changeFlags(){
+  if(multi.role==='guest')return
+  options.flags=!options.flags;save()
+  if(multi.role==='host')multi.setFlags(options.flags)
+  else game?.setFlags(options.flags)
+  $('.flagChoice')?.setAttribute('aria-checked',String(options.flags))
+}
 function startSolo(config){
   closeBoard();panel.close();unlock();solo=config;tower.hidden=!solo
   start()
@@ -156,11 +167,13 @@ function setupRace(){
     <div class="soloTrack">${outline(route)}<div><strong>${courseName}</strong><small>총 22대 출전 · 11번째 출발</small></div></div>
     <fieldset class="lapChoices"><legend>랩 수 <output id="raceDistance"></output></legend>${choices('laps',raceLaps,solo?.laps??3)}</fieldset>
     <fieldset><legend>AI 난이도</legend>${choices('skill',levels,levels[solo?.level??1])}</fieldset>
+    ${flagChoice(options.flags)}
     <div class="raceActions"><button id="raceBack" aria-label="이전 화면"><i data-lucide="arrow-left"></i></button><button id="goRace"><i class="chequers"></i>레이스 시작<i data-lucide="chevron-right"></i></button></div>
     ${solo?'<button class="soloExit">타임 트라이얼로 돌아가기</button>':''}
   </div>`,'solo')
   const updateDistance=()=>{$('#raceDistance').textContent=`총 ${(Number(courses.find(([id])=>id===circuit)[2]) * Number($('[name=laps]:checked').value)).toFixed(2)} km`}
   $('.soloSetup').onchange=updateDistance;updateDistance()
+  $('.flagChoice').onclick=changeFlags
   $('#raceBack').onclick=back
   $('#goRace').onclick=()=>startSolo({laps:Number($('[name=laps]:checked').value),level:levels.indexOf($('[name=skill]:checked').value)})
   if(solo)$('.soloExit').onclick=()=>startSolo(null)
@@ -183,10 +196,14 @@ let nickname=''
 try{nickname=driverName(localStorage.getItem('triple-driver'))}catch{}
 const multi=createMultiplayer({
   name:nickname,
+  flags:()=>options.flags,
+  onFlags:enabled=>game?.setFlags(enabled),
+  onControl:(state,rule)=>game?.control(state,rule),
   circuit,
   onCourse:joinCourse,
   onChange(state){
     if($('#restart'))$('#restart').disabled=state.role==='guest'
+    if(state.role==='guest')$('.flagChoice')?.setAttribute('aria-checked',String(state.flags))
     if(!solo&&game?.setGhosts)game.setGhosts(state.role?state.players:[],state.selfId,state.env?.solid===true)
     if(panel.open&&panel.dataset.kind==='multi'){
       const field=$('#driverName')
@@ -228,6 +245,7 @@ const multi=createMultiplayer({
   },
   onLeave(reason){
     board.hidden=true
+    game?.setFlags(false)
     game?.setGhosts?.([],null)
     game?.setFixedConditions?.()
     if(panel.open&&panel.dataset.kind==='multi')paintMulti(multi.getState())
@@ -269,6 +287,7 @@ function multiMarkup(state){
       </form>
       <div class="mpPlayersHead" aria-live="polite"><span><i data-lucide="users"></i> 참가자</span><b>${players.length} / ${state.max}명</b></div>
       <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
+      ${flagChoice(state.flags,!isHost)}
       ${isHost
         ?`<label>차량 <select id="carMode"><option value="ghost">고스트 · 충돌 없음</option><option value="solid">실제 차량 · 충돌 적용</option></select></label><label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option>${raceLaps.map(laps=>`<option value="${laps}">랩 모드 · ${laps}랩</option>`).join('')}</select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
           <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 실제 차량 모드에서는 접촉 시 감속하거나 옆으로 밀려요.</p>`
@@ -327,6 +346,7 @@ function wireMulti(state){
   const copy=$('#mpCopy');if(copy)copy.onclick=()=>copyCode(state.code,copy)
   if($('#handoff'))$('#handoff').onclick=()=>multi.handoff()
   const carMode=$('#carMode')
+  if($('.flagChoice'))$('.flagChoice').onclick=changeFlags
   if(carMode){carMode.value=solid?'solid':'ghost';carMode.onchange=()=>solid=carMode.value==='solid'}
   const mode=$('#raceMode')
   if(mode){mode.value=raceMode;mode.onchange=()=>raceMode=mode.value}
@@ -389,6 +409,9 @@ function help(){
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
    <p>자갈밭에 고속으로 진입해 옆으로 미끄러지면 새 타이어도 터질 수 있어요. 강한 충돌로 바퀴가 걸리거나 차체가 들리면 공중에서는 조향과 제동이 듣지 않아요.</p>
    <p>레이싱 모드와 멀티플레이에서 최대 25랩까지 달릴 수 있어요. AI도 파손, 타이어 마모와 날씨를 보고 피트에 들어가요. 순위표에서 진입과 정비 상태를 볼 수 있어요.</p>
+   <p>황색기와 더블 황색기는 사고 구간에서, VSC는 전 구간에서 속도를 제한해요. 추월하지 말고 마샬이 있는 쪽을 피해 주세요. 통제 중에도 피트에 들어갈 수 있어요.</p>
+   <p>큰 사고나 폭우에는 세이프티 카가 피트 출구에서 합류해요. 앞차 뒤를 따라가세요. 통과나 언랩 지시를 받은 차만 세이프티 카 왼쪽으로 지나가요. 언랩은 한 바퀴를 더 돌아 대열 뒤에 붙는 절차예요. 녹색기가 나오면 다시 추월할 수 있어요.</p>
+   <p>황색기를 켜고 트랙 위에서 바퀴가 빠지거나 차가 대파된 채 멈추면 마샬이 차를 피트로 옮겨요. 완주하지 못한 랩은 다시 달려야 해요. 멀티플레이에서는 방장만 황색기를 설정해요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 자동으로 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 타이어와 배터리 교체에 기본 2.6초가 걸려요. 날개·차체·휠이 손상되면 수리 시간이 추가돼요. 예약이 없으면 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
    <p>일시 정지에서 ‘차량 선택 · 보기’를 누르면 에이펙스 GP, 레드불, 페라리, 맥라렌 중에 고르고 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요. 네 차의 주행 성능은 같아요. 후방 추적 시점에서 고회전으로 가속하면 배기구가 달아오르고, 고속에서 가속을 놓을 때 짧게 불꽃이 보여요.</p>
@@ -403,7 +426,8 @@ function help(){
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
    <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 방장이 고스트 또는 실제 차량 모드를 고릅니다.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>
-   <p>슬릭 타이어는 zordew의 F1 TYRES PACK 2022를 게임에 맞게 수정했어요. <a href="./tyre-license.txt" target="_blank" rel="noopener">원본 출처와 이용 조건 (CC BY 4.0)</a></p>`)
+   <p>슬릭 타이어는 zordew의 F1 TYRES PACK 2022를 게임에 맞게 수정했어요. <a href="./tyre-license.txt" target="_blank" rel="noopener">원본 출처와 이용 조건 (CC BY 4.0)</a></p>
+   <p>세이프티 카는 OUTPISTON의 2019 Mercedes-Benz AMG GTR Safety Car를 게임에 맞게 수정했어요. <a href="./safety-license.txt" target="_blank" rel="noopener">원본 출처와 이용 조건 (CC BY-NC-SA 4.0)</a></p>`)
 }
 function settings(){
   const st=multi.getState(),guestEnv=st.role==='guest'&&st.env?st.env:null,envLocked=!!guestEnv
@@ -415,6 +439,8 @@ function settings(){
     <section class="prefGroup">
       ${flip('durability','차량 내구성 <small>타이어 마모 · 펑크 · 부품 파손</small>',options.durability)}
       <p class="hint">모든 모드에서 내 차에 적용돼요. 다시 켜면 수리하지 않은 손상이 돌아와요.</p>
+      ${flagChoice(st.role?st.flags:options.flags,st.role==='guest')}
+      <p class="hint">AI 레이싱은 직접, 멀티플레이는 방장이 정해요. 사고나 폭우 때 속도와 추월을 제한해요.</p>
     </section>
     <section class="prefGroup">
       <h3>사운드</h3>
@@ -494,6 +520,7 @@ function settings(){
   for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{
     if(b.disabled)return
     const key=b.dataset.toggle
+    if(key==='flags')return changeFlags()
     if(key==='fixTime'||key==='fixWeather'){
       if(envLocked)return
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()

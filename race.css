@@ -136,6 +136,20 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 @media(max-aspect-ratio:1/1){#race.cockpit #chase{--delta:11vw}#race.cockpit #minimap{top:10vh;left:24vw}}
 @media(max-height:420px){#race.cockpit :is(#chrono,#velocity){top:49px}}
 #gridSignal{display:none}
+#flagNotice{--flag:#ffda36;position:absolute;z-index:4;pointer-events:none;top:max(11%,58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:stretch;font-size:clamp(12px,1.2vw,16px);font-weight:700;line-height:1.25;white-space:nowrap;color:#fff;border:1px solid var(--flag);border-radius:5px;background:#080f19ef;box-shadow:0 3px 14px #0006;overflow:hidden}
+#flagNotice b{background:var(--flag);color:#10141a;display:flex;align-items:center;gap:7px;font-weight:900}
+#flagNotice b:before{content:'';width:1em;height:.85em;background:currentColor;clip-path:polygon(0 0,100% 0,86% 36%,100% 72%,14% 72%,14% 100%,0 100%)}
+#flagNotice>*{padding:8px 12px}
+#flagNotice[data-clear=true]{--flag:#50f5ad}
+#flagNotice[hidden],#race.repairing #flagNotice,#race:has(#flagNotice:not([hidden])) #gridSignal{display:none!important}
+#race:has(#flagNotice:not([hidden])) :is(#damageNote:not([hidden]),#notice){top:max(calc(11% + 45px),calc(100px + env(safe-area-inset-top)))}
+#race:has(#pitHint:not([hidden])) #flagNotice{display:none}
+@media(max-width:580px){#race:has(#pitLimit:not([hidden])) #flagNotice{display:none}}
+@media(max-width:620px),(max-height:460px){#flagNotice{font-size:12px;top:max(55px,env(safe-area-inset-top) + 48px)}#flagNotice>*{padding:5px 8px}}
+@media(max-width:460px){#flagNotice{top:max(11%,env(safe-area-inset-top) + 58px)}#flagNotice b{gap:4px}}
+.soloSetup .flagChoice,.mpRoom .flagChoice{justify-content:space-between;padding:6px 12px;min-height:44px;height:auto;text-align:left}
+.flagChoice>span:first-child:before{content:'';display:inline-block;width:11px;height:10px;margin-right:7px;background:#ffda36;clip-path:polygon(0 0,100% 0,85% 36%,100% 72%,14% 72%,14% 100%,0 100%)}
+.soloSetup .flagChoice small,.mpRoom .flagChoice small{display:inline-block;margin:0 0 0 6px;color:#c3cddc}
 #race.cockpit #gridSignal{display:flex;gap:5px;position:absolute;top:12%;left:50%;transform:translateX(-50%);pointer-events:none;z-index:1;padding:5px 8px;background:#07090ec9;border-radius:6px}
 #gridSignal i{width:clamp(7px,1.6vh,16px);aspect-ratio:1;background:#31343b;border-radius:50%}
 #gridSignal .red{background:#ff2438;box-shadow:0 0 7px #ff183d}#gridSignal .go{background:#35ff91;box-shadow:0 0 7px #14d683}
@@ -326,7 +340,7 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #panel[data-kind=solo]{width:min(770px,96vw);padding:10px 18px 17px;max-height:97dvh}
   #panel[data-kind=solo] .dialogTitle{margin-bottom:6px}
   #panel[data-kind=solo] .soloSetup{grid-template-columns:32% 1fr;gap:12px 18px}
-  .soloTrack{grid-row:1/4;flex-direction:column;justify-content:center;text-align:center;padding:10px;gap:12px}
+  .soloTrack{grid-row:1/5;flex-direction:column;justify-content:center;text-align:center;padding:10px;gap:12px}
   .soloTrack svg{width:86%;height:clamp(55px,25vh,116px)}.soloTrack strong{font-size:17px}.soloTrack small{font-size:13px}
   .soloSetup label span,.raceActions #raceBack,.raceActions #goRace{height:clamp(44px,13vh,54px)}
   #panel[data-kind=solo] .soloExit{grid-column:1/-1;margin:-8px 0 -10px}
