@@ -79,7 +79,7 @@ test('Boost wins a rolling sprint and stops spending after manual switch-off',()
   toggleBoost(a.car);const left=a.car.energy;a.drive(gas,.5);assert.equal(a.car.energy,left)
 })
 
-test('Water affects all five fresh tyres equally and the chassis settles after braking',()=>{
+test('Low speed launch is predictable with any fresh tyre and the chassis settles after braking',()=>{
   const response=(tyre,wet)=>{
     const {car,drive}=session();car.wet=wet;changeTyres(car,tyre)
     drive(gas,1);assert.ok(car.pitch>0)
@@ -94,6 +94,33 @@ test('Water affects all five fresh tyres equally and the chassis settles after b
     assert.equal(response(tyre,0),dry)
     assert.equal(response(tyre,1),wet)
   }
+})
+
+test('Dry slicks and grooved tyres trade places as the braking zone fills with water',()=>{
+  function stop(tyre,wet){
+    const car=Object.assign(newCar(),{s:1450,x:0,release:false,tyre,wet,speed:65})
+    for(let i=0;i<3000&&car.speed>1;i++)advance(car,brake,{autoBrake:false},()=>{},()=>{})
+    assert.ok(car.speed<=1&&car.progress>0)
+    return car.progress
+  }
+  const [soft,medium,hard,inter,full]=tyres
+  assert.ok(stop(soft,0)<stop(medium,0)&&stop(medium,0)<stop(hard,0))
+  assert.ok(stop(inter,.5)<stop(full,.5)&&stop(inter,.5)<stop(medium,.5))
+  assert.ok(stop(full,1)<stop(inter,1)&&stop(inter,1)<stop(soft,1))
+})
+
+test('Power on a loaded wet axle produces wheel slip and consumes rear rubber',()=>{
+  function exit(steer){
+    const car=Object.assign(newCar(),{s:1450,x:0,speed:24,wet:1,release:false})
+    const tick=input=>advance(car,input,{autoBrake:false},()=>{},()=>{})
+    for(let i=0;i<145;i++)tick({...gas,steer})
+    const slip=car.wheelSlip,speed=car.speed,wear=2-car.condition.rubber[2]-car.condition.rubber[3]
+    for(let i=0;i<500;i++)tick(coast)
+    assert.ok(car.wheelSlip<.003)
+    return {slip,speed,wear}
+  }
+  const straight=exit(0),corner=exit(1)
+  assert.ok(corner.slip>straight.slip+.1&&corner.speed<straight.speed&&corner.wear>straight.wear)
 })
 
 test('Only a sharp pedal application on a dry moving car creates a front lock-up puff',()=>{

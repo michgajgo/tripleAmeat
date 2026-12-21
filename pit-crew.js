@@ -38,7 +38,7 @@ export function makeStall(scene){
 function overalls(id){
   const t=teams[id],classic=id==='apex'
   return paintedTexture(1024,512,g=>{
-    g.fillStyle=classic?'#26262c':id==='ferrari'?'#d61629':'#182948';g.fillRect(0,0,1024,512)
+    g.fillStyle=classic?'#26262c':id==='ferrari'?'#d61629':id==='mclaren'?'#f86e00':'#182948';g.fillRect(0,0,1024,512)
     for(const x of [256,768]){
       g.save();g.translate(x,0)
       for(const s of [-1,1]){

@@ -12,11 +12,8 @@ export const WEATHER={
   light:{label:'적은 비',cloud:.72,rain:.21,wind:.39},
   rain:{label:'중간 비',cloud:.88,rain:.61,wind:.55},
   storm:{label:'강한 비',cloud:1,rain:1,wind:.92},
-  flurry:{label:'적은 눈',cloud:.69,rain:0,snow:.24,wind:.26},
-  snow:{label:'중간 눈',cloud:.87,rain:0,snow:.59,wind:.48},
-  blizzard:{label:'많은 눈',cloud:.98,rain:0,snow:1,wind:.86},
 }
-const ORDER=Object.keys(WEATHER),WEIGHTS=[.3,.23,.14,.13,.08,.055,.04,.025]
+const ORDER=Object.keys(WEATHER),WEIGHTS=[.38,.26,.15,.13,.08]
 const mix=(a,b,t)=>a+(b-a)*t
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
@@ -30,7 +27,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
   let from={...WEATHER[current]},to={...WEATHER[current]},blend=1
   const rollDuration=()=>WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
   let elapsed=0,duration=rollDuration()
-  let wet=0,pack=0,env
+  let wet=0,env
   function pick(exclude){
     const options=ORDER.filter(k=>k!==exclude),weights=options.map(k=>WEIGHTS[ORDER.indexOf(k)])
     let roll=random()*weights.reduce((a,b)=>a+b,0)
@@ -38,35 +35,39 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     return options.at(-1)
   }
   function measure(){
-    const cloud=mix(from.cloud,to.cloud,blend),rain=mix(from.rain,to.rain,blend),wind=mix(from.wind,to.wind,blend)
-    const snow=mix(from.snow||0,to.snow||0,blend)
+    const t=smoothstep(0,1,blend)
+    const cloud=mix(from.cloud,to.cloud,t),rain=mix(from.rain,to.rain,t),wind=mix(from.wind,to.wind,t)
     const angle=(time-.25)*Math.PI*2,elev=Math.sin(angle)
-    const raw=[-Math.cos(angle),elev*1.5,.10+.05*Math.cos(angle)],len=Math.hypot(...raw)
-    const day=smoothstep(-.06,.22,elev)
-    const dusk=Math.max(0,1-Math.abs(elev)/.34)**1.2
+    // An inclined solar arc keeps the direction of illumination continuous
+    // through noon. Diffuse twilight outlasts direct sun after sunset.
+    const raw=[-Math.cos(angle),elev*.84,elev*.54259],len=Math.hypot(...raw)
+    const day=smoothstep(-.17,.24,elev)
+    const direct=smoothstep(-.012,.22,elev)
+    const dusk=smoothstep(-.19,.025,elev)*(1-smoothstep(.025,.38,elev))
+    const twilight=dusk*(1-.81*cloud)
     const night=1-day
-    const lightLevel=(.245+.755*day)*(1-.30*cloud)*(1-.15*rain)
-    const skyTint=mix3([.62,.75,1.08],[1,1,1],day)
-    const warm=mix3(skyTint,[1,.80,.66],clamp(dusk*(1-cloud*.75)*.55,0,1))
-    const dark=clamp((.12-elev)/.09,0,1),rainy=clamp((rain+snow-.03)/.12,0,1),lamp=Math.max(dark,rainy)
-    const fogDay=mix3([.74,.813,.87],[.46,.51,.57],clamp(cloud*.55+rain*.55,0,1))
-    const fogColor=mix3([.05,.072,.118],mix3(fogDay,[.78,.84,.89],snow),day)
-    const warmFog=dusk*(1-cloud*.65)*.55
-    fogColor[0]+=warmFog*.24;fogColor[1]+=warmFog*.10;fogColor[2]+=warmFog*.015
+    const lightLevel=(.23+.77*day)*(1-.28*cloud)*(1-.16*rain)
+    const skyTint=mix3([.66,.76,1.06],[1-.09*rain,1-.045*rain,1],day)
+    const warm=mix3(skyTint,[1.09,.84,.68],twilight*.67)
+    const dark=1-smoothstep(.012,.16,elev),rainy=smoothstep(.025,.19,rain),lamp=Math.max(dark,rainy)
+    const fogDay=mix3([.77,.854,.935],[.475,.523,.59],clamp(cloud*.54+rain*.51,0,1))
+    const horizon=mix3([.057,.081,.137],fogDay,day)
+    const fogColor=mix3(horizon,[.88,.554,.374],twilight*.66)
+    const transmission=direct*(1-.94*cloud**1.8)*(1-.55*rain)
     return {
       time,weather:current,label:WEATHER[current].label,
-      cloud,rain,wind,wet,snow,pack,
+      cloud,rain,wind,wet,
       sunDir:[raw[0]/len,raw[1]/len,raw[2]/len],sunElevation:elev,
       day,night,dusk,lightLevel,skyTint:warm,
-      sunIntensity:2.5*day*(1-.78*cloud)*(1-.25*rain),
-      sunColor:mix3([1,.945,.867],[1,.58,.30],clamp(dusk*(1-.6*cloud),0,1)),
-      hemiIntensity:(.52+.46*day)*(1-.22*cloud),
-      hemiSky:mix3([.34,.44,.68],[.878,.925,1],day),
-      hemiGround:mix3([.15,.17,.23],mix3([.41,.37,.35],[.78,.82,.9],pack),day),
-      envIntensity:(.4+.51*day)*(1-.33*cloud)+.095*pack,
+      sunIntensity:2.47*transmission,
+      sunColor:mix3([1,.95,.895],[1,.535,.24],twilight),
+      hemiIntensity:(.47+.51*day)*(1+.19*cloud-.25*rain),
+      hemiSky:mix3([.32,.43,.69],mix3([.823,.907,1],[.84,.86,.92],cloud),day),
+      hemiGround:mix3([.15,.17,.23],[.41,.37,.35],day),
+      envIntensity:(.4+.51*day)*(1-.33*cloud),
       // Rain extinction in inverse metres, independent of the graphics draw distance.
-      fogColor,rainFog:.0115*smoothstep(.25,1,rain)+.014*snow**1.35,
-      sunPower:day*(1-.7*cloud)*(1-.2*rain),
+      fogColor,rainFog:.0102*smoothstep(.25,1,rain),
+      sunPower:transmission,
       lamp,lightsOn:lamp>.04,
       fixedTime:timeLocked,fixedWeather:weatherLocked,
     }
@@ -82,16 +83,15 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
         elapsed+=dt
         blend=Math.min(1,blend+dt/6)
         if(elapsed>=duration){
-          from={cloud:env.cloud,rain:env.rain,snow:env.snow,wind:env.wind}
+          from={cloud:env.cloud,rain:env.rain,wind:env.wind}
           current=pick(current);to={...WEATHER[current]}
           blend=0;elapsed=0;duration=rollDuration()
         }
-        // Loose powder compacts into a slower-changing layer. Rain washes it away.
-        const targetPack=to.snow||0
-        pack+=(targetPack-pack)*(1-Math.exp(-dt/(targetPack>pack?5:to.rain?7:22)))
-        if(pack<.0001&&!targetPack)pack=0
-        const targetWet=clamp(to.rain*1.12,0,1)
-        wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?3:20)))
+        // Water follows the visible rain, not the next forecast. Evaporation
+        // takes longer under clouds and after sundown.
+        const targetWet=clamp(mix(from.rain,to.rain,smoothstep(0,1,blend))*1.12,0,1)
+        const dryTime=31-13*env.sunPower-4*env.wind
+        wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?3:dryTime)))
       }
     }
     env=measure()
@@ -119,7 +119,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
   function randomizeWeather(){return weatherLocked?env:changeWeather(pick(current))}
   function changeWeather(choice){
     if(weatherLocked)return env
-    from={cloud:env.cloud,rain:env.rain,snow:env.snow,wind:env.wind}
+    from={cloud:env.cloud,rain:env.rain,wind:env.wind}
     current=choice;to={...WEATHER[current]}
     blend=0;elapsed=0;duration=rollDuration()
     env=measure()
@@ -133,29 +133,33 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     if(timeLocked&&!wasTime)time=FIXED_TIME
     if(weatherLocked){
       if(!wasWeather||current!=='clear'||to.rain>0||blend<1){
-        current='clear';from={...WEATHER.clear};to={...WEATHER.clear};blend=1;elapsed=0;duration=rollDuration();wet=pack=0
+        current='clear';from={...WEATHER.clear};to={...WEATHER.clear};blend=1;elapsed=0;duration=rollDuration();wet=0
       }
     }else if(wasWeather){
-      from={cloud:env.cloud,rain:env.rain,snow:env.snow,wind:env.wind}
+      from={cloud:env.cloud,rain:env.rain,wind:env.wind}
       current='clear';to={...WEATHER.clear};blend=1;elapsed=0;duration=rollDuration()
     }
     env=measure()
     return env
   }
   function snapshot(){
-    return {time,current,from:{...from},to:{...to},blend,elapsed,duration,wet,pack,fixedTime:timeLocked,fixedWeather:weatherLocked}
+    return {time,current,from:{...from},to:{...to},blend,elapsed,duration,wet,fixedTime:timeLocked,fixedWeather:weatherLocked}
   }
   function applySnapshot(state){
     if(!state||typeof state!=='object')return env
     if(Number.isFinite(state.time))time=((state.time%1)+1)%1
-    if(Object.hasOwn(WEATHER,state.current))current=state.current
-    if(state.from)from={cloud:+state.from.cloud||0,rain:+state.from.rain||0,wind:+state.from.wind||0,snow:clamp(+state.from.snow||0,0,1)}
-    if(state.to)to={cloud:+state.to.cloud||0,rain:+state.to.rain||0,wind:+state.to.wind||0,snow:clamp(+state.to.snow||0,0,1)}
+    const layer=p=>({cloud:clamp(+p.cloud||0,0,1),rain:clamp(+p.rain||0,0,1),wind:clamp(+p.wind||0,0,1)})
+    if(state.current&&!Object.hasOwn(WEATHER,state.current)){
+      current='cloudy';from=layer(WEATHER.cloudy);to={...from}
+    }else{
+      if(state.current)current=state.current
+      if(state.from)from=layer(state.from)
+      if(state.to)to=layer(state.to)
+    }
     if(Number.isFinite(state.blend))blend=clamp(state.blend,0,1)
     if(Number.isFinite(state.elapsed))elapsed=Math.max(0,state.elapsed)
     if(Number.isFinite(state.duration))duration=clamp(state.duration,WEATHER_MIN,WEATHER_MAX)
     if(Number.isFinite(state.wet))wet=clamp(state.wet,0,1)
-    pack=Number.isFinite(state.pack)?clamp(state.pack,0,1):0
     timeLocked=!!state.fixedTime;weatherLocked=!!state.fixedWeather
     env=measure()
     return env

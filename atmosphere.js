@@ -1,12 +1,11 @@
 import * as T from 'three'
-import {snowfall} from './snowfall.js'
 import {makeVisor} from './visor.js'
 
 const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uTime,uWind,uDetail;
+uniform float daylight,dusk,cloud,rain,night,uTime,uDrift,uDetail;
 varying vec3 vDir;
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise2(vec2 p){
@@ -23,46 +22,60 @@ float fbmLow(vec2 p){return (noise2(p)+.5*noise2(mat2(.8,.6,-.6,.8)*p*2.03+vec2(
 void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
-  float altitude=smoothstep(-.04,.84,h);
-  vec3 day=mix(fogColor,vec3(.26,.55,.85),altitude);
-  vec3 overcast=mix(fogColor,vec3(.41,.48,.58),altitude);
+  float altitude=1.-exp(-max(0.,h)*3.4);
+  vec3 day=mix(fogColor,vec3(.145,.418,.765),altitude);
+  vec3 overcast=mix(fogColor,vec3(.335,.406,.515),altitude);
   day=mix(day,overcast,clamp(cloud*.84+rain*.25,0.,1.));
   vec3 nightCol=mix(vec3(.06,.085,.14),vec3(.022,.034,.064),clamp(h*1.6,0.,1.));
-  float star=step(.9985,hash21(floor(dir.xz*210.)+floor(dir.y*210.)))*smoothstep(.02,.22,h)*night*(1.-cloud);
-  nightCol+=star*vec3(.85,.9,1.);
+  // Stereographic projection avoids a seam or giant square stars overhead.
+  vec2 field=dir.xz*113./max(.5,1.+h);
+  float seed=hash21(floor(field));
+  vec2 starOffset=fract(field)-.18-.64*fract(vec2(seed*517.,seed*137.));
+  float star=step(.984,seed)*exp(-dot(starOffset,starOffset)*174.);
+  nightCol+=star*vec3(.68,.8,1.)*smoothstep(.045,.34,h)*night*night*(1.-cloud);
   // Twilight: warm horizon, a cooler band overhead and a moon opposite the sun.
   float moon=max(0.,dot(dir,-sunDir));
-  nightCol+=vec3(.67,.78,1.)*(smoothstep(.9999,.99997,moon)+.19*pow(moon,135.))*(1.-cloud);
+  nightCol+=vec3(.79,.87,1.)*(smoothstep(.99994,.999974,moon)+.19*pow(moon,245.))*(1.-cloud);
   vec3 col=mix(nightCol,day,daylight);
-  col=mix(col,vec3(.37,.32,.54),.43*dusk*smoothstep(.08,.35,h)*(1.-.78*cloud));
+  col=mix(col,vec3(.21,.216,.43),.76*dusk*smoothstep(.045,.46,h)*(1.-.78*cloud));
   vec2 flatDir=normalize(vec2(dir.x,dir.z)+1e-5);
   vec2 sunFlat=normalize(vec2(sunDir.x,sunDir.z)+1e-5);
   float toward=max(0.,dot(flatDir,sunFlat));
   float horizon=pow(1.-max(h,0.),5.);
-  col+=vec3(1.,.40,.11)*dusk*horizon*(.28+.6*toward)*(1.-cloud*.8);
-  col+=vec3(.55,.18,.08)*dusk*horizon*.35*(1.-cloud*.6);
+  float twilight=dusk*(1.-cloud*.8);
+  col+=vec3(.64,.255,.09)*twilight*horizon*(.21+.79*toward);
+  col+=vec3(.27,.088,.061)*twilight*exp(-44.*(h-.17)*(h-.17));
   float sd=max(dot(dir,sunDir),0.);
   float clear=1.-cloud*.93;
-  col+=sunColor*(pow(sd,1800.)*4.+pow(sd,60.)*.32+pow(sd,8.)*.06)*clear*smoothstep(-.05,.06,sunDir.y);
+  float disk=smoothstep(.99994,.999975,sd);
+  float glare=.56*pow(sd,520.)+.24*pow(sd,37.)+.09*pow(sd,5.);
+  col+=sunColor*(disk*3.2+glare)*clear*smoothstep(-.025,.038,sunDir.y);
   // Two soft cloud layers drift with the wind on a sky plane above the camera.
   if(dir.y>.004&&cloud>.01){
-    vec2 cp=dir.xz/max(dir.y+.17,.05);
-    vec2 drift=vec2(uTime*(.024+.052*uWind),uTime*.012*(1.+uWind));
-    float c1=uDetail>.5?fbm(cp*.52+drift):fbmLow(cp*.52+drift);
-    float c2=uDetail>.5?fbm(cp*1.22-drift*.62+vec2(4.7,1.3)):fbmLow(cp*1.22-drift*.62+vec2(4.7,1.3));
-    float shape=c1*.85+c2*.42;
-    float cover=smoothstep(.885-.42*cloud,1.19-.38*cloud,shape);
-    float mask=cover*smoothstep(.0,.11,dir.y);
+    vec2 cp=dir.xz/(dir.y+.105);
+    vec2 drift=vec2(uDrift*.0068,uDrift*.0021+uTime*.0009);
+    vec2 base=cp*.62-drift;
+    float c1=uDetail>.5?fbm(base):fbmLow(base);
+    vec2 detail=cp*2.5-drift*2.8+vec2(4.7,1.3);
+    float c2=uDetail>.5?fbm(detail):fbmLow(detail);
+    float shape=c1*.84+c2*.34;
+    float cover=smoothstep(.831-.563*cloud,1.015-.524*cloud,shape);
+    float mask=cover*smoothstep(.0,.095,dir.y);
+    // Sample the sunward edge of the density field for a bright rim and
+    // self-shadowing. This uses the same low-frequency layer on mobile.
+    float incident=fbmLow(base+sunFlat*.125);
+    float relief=clamp((c1-incident)*3.4,-.6,.58);
+    float lining=4.*cover*(1.-cover)*pow(sd,7.)*clear;
     vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
     lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
     vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
-    float sunSide=clamp(.37+.48*dot(dir,sunDir)+.22*c1,0.,1.);
-    vec3 cloudCol=mix(shade,lit,sunSide*.85+shape*.2);
-    cloudCol=mix(vec3(.055,.072,.112),cloudCol,daylight);
-    cloudCol+=sunColor*(1.-cover)*(.12+.74*pow(sd,8.))*clear*daylight;
-    cloudCol+=vec3(.31,.084,.036)*dusk*(.35+.65*toward)*(1.-cloud*.76);
-    cloudCol=mix(cloudCol,fogColor,rain*.35);
-    col=mix(col,cloudCol,mask*mix(.62,1.,cloud));
+    float sunSide=clamp(.61+.21*dot(dir,sunDir)+relief-.32*cover+.15*c2,0.,1.);
+    vec3 cloudCol=mix(shade,lit,sunSide);
+    cloudCol=mix(vec3(.052,.069,.108)+sunSide*vec3(.04,.046,.055),cloudCol,daylight);
+    cloudCol+=sunColor*((1.-cover)*.16+lining*.45)*daylight;
+    cloudCol+=vec3(.44,.142,.058)*twilight*(.18+.82*toward)*(.73+.54*relief);
+    cloudCol=mix(cloudCol,fogColor,rain*.22);
+    col=mix(col,cloudCol,mask*mix(.88,1.,cloud));
   }
   col=mix(col,fogColor,(1.-smoothstep(-.035,.14,dir.y))*(.30+rain*.48));
   gl_FragColor=vec4(col,1.);
@@ -73,7 +86,7 @@ void main(){
 // wrapped in a volume that follows the camera. Two layers (far fine rain and
 // near heavy drops) give real depth, and depth testing lets the car, halo and
 // terrain hide drops correctly.
-const rainVert=`uniform float uTime,uRain,uWind,uNear,uBox,uWidth,uLen,uSpeed;
+const rainVert=`uniform float uTime,uRain,uWind,uNear,uBox,uWidth,uLen,uSpeed,uDrift,uFall;
 uniform vec3 uEye;
 attribute vec2 aCorner;
 attribute float aSeed;
@@ -81,19 +94,18 @@ varying vec2 vUv;
 varying float vFade;
 void main(){
   float seed=aSeed;
-  float fall=mix(8.5,16.,uRain)*mix(.74,1.32,seed);
-  float gust=uWind*(.62+.58*seed);
-  vec2 drift=vec2(4.5,1.25)*gust;
+  float rate=mix(.78,1.23,seed);
+  float fall=mix(6.7,10.4,uRain)*rate;
+  vec2 wind=vec2(4.5,1.25)*(.62+.58*seed);
+  vec2 drift=wind*uWind;
   vec2 sway=vec2(sin(uTime*1.8+seed*39.),cos(uTime*1.45+seed*23.))*(.21+.39*uWind);
   float H=26.;
   float span=uBox*2.;
-  float t=uTime*mix(.92,1.08,seed);
   vec3 rel;
-  rel.x=mod(position.x*span+drift.x*t+sway.x-uEye.x+uBox,span)-uBox;
-  rel.z=mod(position.z*span+drift.y*t+sway.y-uEye.z+uBox,span)-uBox;
-  rel.y=mod(position.y*H-fall*t,H)-3.4;
+  rel.xz=mod(position.xz*span+wind*uDrift+sway-uEye.xz+uBox,span)-uBox;
+  rel.y=mod(position.y*H-uFall*rate-uEye.y,H)-3.4;
   vec3 head=uEye+rel;
-  float len=mix(.36,1.22,uRain)*mix(.62,1.42,seed)*uLen;
+  float len=mix(.17,.57,uRain)*mix(.62,1.42,seed)*uLen;
   vec3 vel=vec3(drift.x,-fall,drift.y);
   vec3 tail=head-normalize(vel)*len;
   vec3 vHead=(viewMatrix*vec4(head,1.)).xyz;
@@ -112,7 +124,7 @@ void main(){
   vUv=vec2(aCorner.x*.5+.5,aCorner.y);
   float nearFade=smoothstep(.55,2.2,depth);
   float farFade=1.-smoothstep(uBox*1.05,uBox*1.7,depth);
-  float density=step(seed,mix(.42,1.,clamp(uRain*1.15,0.,1.)));
+  float density=1.-smoothstep(.04,.145,fract(seed*87.1)-mix(.32,1.,uRain));
   vFade=nearFade*farFade*density*smoothstep(.02,.34,uRain)*mix(.5,1.,fract(seed*17.31));
 }`
 const rainFrag=`uniform vec3 uTint;
@@ -151,7 +163,7 @@ function makeRainLayer(scene,drops,{box,width,len,near,alpha},seed0){
   geo.setAttribute('aSeed',new T.BufferAttribute(seeds,1))
   geo.setIndex(new T.BufferAttribute(index,1))
   const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:true,fog:false,side:T.DoubleSide,
-    uniforms:{uTime:{value:0},uSpeed:{value:0},uRain:{value:0},uWind:{value:.3},uEye:{value:new T.Vector3()},uNear:{value:near?1:0},uBox:{value:box},uWidth:{value:width},uLen:{value:len},uAlpha:{value:alpha},uTint:{value:new T.Vector3(.8,.88,.97)}},
+    uniforms:{uTime:{value:0},uDrift:{value:0},uFall:{value:0},uSpeed:{value:0},uRain:{value:0},uWind:{value:.3},uEye:{value:new T.Vector3()},uNear:{value:near?1:0},uBox:{value:box},uWidth:{value:width},uLen:{value:len},uAlpha:{value:alpha},uTint:{value:new T.Vector3(.8,.88,.97)}},
     vertexShader:rainVert,fragmentShader:rainFrag})
   const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=near?41:40
   scene.add(mesh)
@@ -190,7 +202,7 @@ export function makeAtmosphere(scene){
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
       fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
-      uTime:{value:0},uWind:{value:.3},uDetail:{value:1}},
+      uTime:{value:0},uDrift:{value:0},uDetail:{value:1}},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
   // Draw at far depth after opaque scenery, so hidden sky pixels cost no cloud shading.
@@ -200,18 +212,22 @@ export function makeAtmosphere(scene){
     makeRainLayer(scene,2200,{box:33,width:.016,len:.83,near:false,alpha:.62},1337),
     makeRainLayer(scene,840,{box:12.5,width:.026,len:.91,near:true,alpha:.66},4243)
   ]
-  const glass=makeVisor(),snow=snowfall(scene)
+  const glass=makeVisor()
   const tint=new T.Vector3()
-  let elapsed=0
+  let elapsed=0,drift=0,fall=0
   function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car,wake=0){
     elapsed+=dt
+    // Integrate velocity, not elapsed time times the *current* wind. A late
+    // weather transition must not teleport the sky or reverse falling rain.
+    drift+=dt*env.wind*(1+.12*Math.sin(elapsed*.63))
+    fall+=dt*(6.7+3.7*env.rain)
     const u=skyMat.uniforms
     u.uDetail.value=detail
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
-    u.uTime.value=reduced?0:elapsed;u.uWind.value=env.wind
+    u.uTime.value=reduced?0:elapsed;u.uDrift.value=reduced?0:drift
     sky.position.copy(cameraPosition);sky.visible=visible
     // Rotate the one cached sky probe instead of rebuilding PMREM for daylight.
     scene.environmentRotation.y=.8+Math.atan2(env.sunDir[2],env.sunDir[0])
@@ -220,10 +236,10 @@ export function makeAtmosphere(scene){
     const rainfall=env.rain*(1-cover),show=visible&&rainfall>.02
     for(const layer of rainLayers){
       const r=layer.mat.uniforms
+      r.uDrift.value=drift;r.uFall.value=fall
       r.uSpeed.value=reduced?0:Math.abs(car?.speed||0);r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
-    snow(env,cameraPosition,elapsed,visible?env.snow*(1-cover):0,detail,reduced)
     glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake)
   }
   return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}

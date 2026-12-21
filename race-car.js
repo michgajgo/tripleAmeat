@@ -7,6 +7,7 @@ import {clamp} from './track.js'
 import {graphite,brass,paintedTexture} from './apx-livery.js'
 import {teams} from './teams.js'
 import {teamMap,reskin} from './team-paint.js'
+import {wheelCover} from './papaya.js'
 
 // Spanwise sections form a swept, cambered airfoil with a rounded leading edge.
 function foil(halfSpan,chord,rise,sweep,tip){
@@ -32,8 +33,8 @@ function foil(halfSpan,chord,rise,sweep,tip){
   return geo
 }
 
-function wheels(){
-  const assembly=new T.Group(),wheels=[],rubbers=[]
+function wheels(slicks){
+  const assembly=new T.Group(),wheels=[],rubbers=[],casings=[]
   const tread=paintedTexture(512,256,g=>{
     const shade=g.createLinearGradient(0,0,0,256)
     ;['#131417','#26282c','#1c1f24','#292b30','#23252a','#292b30','#15171d','#111318'].forEach((col,i)=>shade.addColorStop(i/7,col))
@@ -104,12 +105,22 @@ function wheels(){
     rubbers[corner]=material
     const tire=new T.Mesh(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),76),material)
     tire.name='tread'
+    if(slicks){
+      const casing=casings[corner]=slicks.rubber.clone()
+      const slick=new T.Mesh(slicks.geometry,casing)
+      slick.name='slick';slick.scale.x=w/.161
+      if(side<0)slick.rotation.y=Math.PI
+      slick.rotateX(-Math.PI/2)
+      wheel.add(slick)
+    }
     // Map the circumference along U. Shoulders occupy the outer rows.
     const uv=tire.geometry.attributes.uv
     for(let i=0;i<uv.count;i++)uv.setY(i,.5+points[i%points.length][1]/(2*w))
     for(const sign of [side,-side]){
-      const cheek=new T.Mesh(new T.RingGeometry(.229,.305,56),wall)
-      cheek.rotation.y=sign*Math.PI/2;cheek.position.x=sign*(w+.001)
+      // Keep the rim backing inside the imported shoulder so the embossed
+      // lettering and stripe aren't masked by the old flat sidewall.
+      const cheek=new T.Mesh(new T.RingGeometry(.226,.253,56),wall)
+      cheek.rotation.y=sign*Math.PI/2;cheek.position.x=sign*w*.867
       wheel.add(cheek)
     }
     tire.rotation.z=Math.PI/2;wheel.add(tire)
@@ -124,13 +135,20 @@ function wheels(){
     wheel.name='wheel'+corner;wheel.userData.corner=corner
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
-  function appearance({rotor,band,tyre},compound,heat){
+  function appearance({rotor,band,tyre,slick},compound,heat){
+    const print=slicks?.maps[compound.code]
+    if(slick){
+      slick.visible=!!print
+      if(print)slick.map=print
+    }
+    band.visible=tyre.visible=!print
     rotor.color.setRGB(.011+.97*heat,.01+.095*heat,.012+.006*heat)
     band.color.set(compound.color).lerp(chalk,.41).multiplyScalar(.68)
     const pattern=patterns[compound.code==='W'?2:compound.code==='I'?1:0]
     if(tyre.map!==pattern){tyre.map=pattern;tyre.bumpMap=heights[patterns.indexOf(pattern)];tyre.bumpScale=pattern===tread?.0024:.012}
   }
   const materials={rotor,band,tyre}
+  if(slicks)materials.slick=slicks.rubber
   function animate(c,frontOnly=false){
     appearance(materials,c.tyre,Math.min(1,c.brake*Math.abs(c.speed)/52))
     tyre.roughness=.84-.09*c.wet
@@ -142,6 +160,14 @@ function wheels(){
       // motion along the car. Render the fixed rig only while driving.
       wheel.visible=!c.service&&(!frontOnly||wheel.position.z<0)&&!(d.broken&bit)
       const wear=1-d.rubber[i],rubber=rubbers[i]
+      rubber.visible=tyre.visible
+      if(slicks){
+        const casing=casings[i]
+        casing.visible=materials.slick.visible;casing.map=materials.slick.map
+        casing.roughness=.89-.17*c.wet+.045*wear
+        casing.normalScale.setScalar((.83-.43*wear)/(1+.00065*c.speed*c.speed))
+        casing.color.setScalar(1.39+.32*wear)
+      }
       rubber.map=tyre.map;rubber.bumpMap=tyre.bumpMap
       rubber.bumpScale=tyre.bumpScale*(1-.46*wear)/(1+.00078*c.speed*c.speed)
       rubber.roughness=tyre.roughness-.13*wear
@@ -189,7 +215,7 @@ function distantCar(){
 }
 
 // The chassis points down local -Z. Bake the fixed suspension and aero parts once per material.
-export function makeCar(initial='apex'){
+export function makeCar(initial='apex',slicks=null){
   const maps=new Map(),bodyPanels=[]
   function decal(part){
     const map=teamMap(initial,part)
@@ -219,7 +245,7 @@ export function makeCar(initial='apex'){
   const visor=new T.MeshPhysicalMaterial({color:0x162c3a,metalness:.85,roughness:.105,clearcoat:1,iridescence:.56,envMapIntensity:1.45})
   const bright=new T.MeshStandardMaterial({color:0xa9adb6,roughness:.3,metalness:.82,envMapIntensity:1})
   const cameraCap=new T.MeshStandardMaterial({color:0xe1ec34,metalness:.19,roughness:.29})
-  const wheelGroup=wheels();root.add(car,wheelGroup.mesh)
+  const wheelGroup=wheels(slicks);root.add(car,wheelGroup.mesh)
   const glow=new T.MeshBasicMaterial({color:0xff1827,toneMapped:false})
   const add=(g,m,x,y,z,assembly)=>{
     g.translate(x,y,z)
@@ -444,6 +470,43 @@ export function makeCar(initial='apex'){
   ghostWheels.traverse(o=>{if(o.material===wheelGroup.face)o.material=neutralFace})
   ghostChassis.traverse(o=>{if(skins.has(o.material))o.geometry=o.geometry.clone()})
   const alloy=wheelGroup.face.map
+  const quad=wheelCover(alloy)
+  // Use the actual environment on the silver panels. The papaya paint,
+  // printed markings and carbon are less reflective than the chrome film.
+  const chrome={value:0}
+  for(const skin of [...skins,...wingPrint].filter(m=>m!==label.material&&m!==inner.material)){
+    skin.onBeforeCompile=shader=>{
+      shader.uniforms.papayaFinish=chrome
+      shader.fragmentShader='uniform float papayaFinish;\n'+shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
+        #include <metalnessmap_fragment>
+        float film=papayaFinish*smoothstep(.22,.63,min(diffuseColor.b,diffuseColor.g));
+        metalnessFactor=mix(metalnessFactor,.68,film);
+        roughnessFactor=mix(roughnessFactor,.133,film);`)
+    }
+  }
+  const accents=[]
+  const orange=new T.MeshPhysicalMaterial({color:0xff7800,metalness:.19,roughness:.24,clearcoat:.88})
+  function accent(parent,geometry,material){
+    const mesh=new T.Mesh(geometry,material);mesh.position.sub(parent.position)
+    mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);accents.push(mesh)
+  }
+  // Halo brow, wheel fairings and the flicked-up lips on the front wing
+  // are attached to the same assemblies as the panels they sit on.
+  const brow=new T.TubeGeometry(hoop,38,.0318,10,false)
+  brow.setDrawRange(13*60,12*60);accent(car,brow,orange)
+  for(const side of [-1,1]){
+    const arc=new T.TorusGeometry(.392,.006,6,28,1.16).rotateZ(1.24).rotateY(Math.PI/2).translate(side*.691,.365,-1.54)
+    accent(car,arc,orange)
+    const blade=new T.RingGeometry(.372,.399,32,1,1.24,1.16).rotateY(Math.PI/2).translate(.682*side,.365,-1.54)
+    const fairing=new T.MeshStandardMaterial({color:0x18191c,roughness:.39,side:T.DoubleSide})
+    accent(car,blade,fairing)
+    const mount=new T.CatmullRomCurve3([[.61,.428,-1.54],[.633,.562,-1.48],[.64,.674,-1.39],[.683,.728,-1.41]].map(([x,y,z])=>new T.Vector3(x*side,y,z)))
+    accent(car,new T.TubeGeometry(mount,12,.017,8),carbon)
+    const tip=new T.Shape([[-2.66,.147],[-2.59,.259],[-2.44,.298],[-2.13,.341],[-2.19,.26],[-2.53,.211]].map(p=>new T.Vector2(...p)))
+    accent(nose,new T.ExtrudeGeometry(tip,{depth:.009,bevelEnabled:false}).rotateY(-Math.PI/2).translate(.977*side+.005,0,0),orange)
+    const plate=new T.PlaneGeometry(.315,.122).rotateY(side*Math.PI/2).rotateZ(-side*.366).translate(.596*side,.779,2.074)
+    accent(tail,plate,orange)
+  }
   const disc=paintedTexture(512,512,g=>{
     g.drawImage(alloy.image,0,0)
     const gradient=g.createRadialGradient(256,256,72,256,256,219)
@@ -456,11 +519,13 @@ export function makeCar(initial='apex'){
     if(active===id||!Object.hasOwn(teams,id))return
     if(active)for(const [part,map] of maps)reskin(map,teamMap(id,part))
     active=id
-    const f=id==='ferrari',rb=id==='redbull'
+    const f=id==='ferrari',rb=id==='redbull',mc=id==='mclaren'
+    chrome.value=mc?1:0
+    for(const mesh of accents)mesh.visible=mc
     paint.color.setHex(teams[id].paint);gold.color.setHex(teams[id].trim)
-    cameraCap.color.setHex(f?0xdffa38:rb?0x0a0d14:brass)
-    wheelGroup.face.map=f?disc:alloy
-    wheelGroup.face.metalness=f?.4:.72
+    cameraCap.color.setHex(f?0xdffa38:mc||rb?0x0a0d14:brass)
+    wheelGroup.face.map=mc?quad:f?disc:alloy
+    wheelGroup.face.metalness=mc?.23:f?.4:.72
     // Reshape the inlet shoulders, sidepod undercut, engine cowling and nose
     // from the neutral surface each time, preserving mounting points and UVs.
     for(const {geo,x,skin,base} of bodyPanels){
@@ -472,10 +537,16 @@ export function makeCar(initial='apex'){
           const waist=clamp((z+.59)*2,0,1)*clamp((1.35-z)*1.6,0,1)
           width+=waist*(f?.085:rb?-.21*clamp((.56-y)*4,0,1):0)
           rise=waist*(f?.024:rb?-.038:0)
+          if(mc){
+            width+=waist*(.09-.35*clamp((.49-y)*5,0,1))
+            rise=waist*(.074-.054*clamp(z+.18,0,1))
+          }
         }else if(skin===cover){
-          width+=clamp((z-.33)*3,0,1)*(f?.19:rb?-.12:0)
+          width+=clamp((z-.33)*3,0,1)*(f?.19:rb?-.12:mc?.22:0)
+          if(mc)rise=-.045*clamp((z-.45)*1.8,0,1)*clamp((1.95-z)*2,0,1)
         }else if(z<-.75){
-          width+=clamp((-z-.75)*1.4,0,1)*(f?-.095:rb?.065:0)
+          width+=clamp((-z-.75)*1.4,0,1)*(f?-.095:rb?.065:mc?-.15:0)
+          if(mc)rise=-.034*clamp(-z-.75,0,1)*clamp((-2.58-z)*-2,0,1)
         }
         pos.setXYZ(i/3,x+u*width,y+rise,z)
       }
@@ -533,7 +604,9 @@ export function makeCar(initial='apex'){
       copies.set(mat,own[key])
     }
     for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){
+      if(o.name==='slick'&&!solid)o.visible=false
       if(!solid||o.material===paint||o.material===gold||skins.has(o.material))o.material=material
+      else if(o.name==='slick')o.material=own.slick
       else if(wingPrint.has(o.material)||o.material===cameraCap)o.material=trim
       else if(wheelGroup.rubbers.includes(o.material))o.material=own.tyre
       else if(copies.has(o.material))o.material=copies.get(o.material)
@@ -696,10 +769,12 @@ export function makeCar(initial='apex'){
   const pieces=[...wheelGroup.mesh.children].sort((a,b)=>a.userData.corner-b.userData.corner).concat(nose,tail)
   const {band,tyre,rotor}=wheelGroup.materials
   const spare={band:band.clone(),tyre:tyre.clone(),rotor:rotor.clone()}
+  if(slicks)spare.slick=slicks.rubber.clone()
   function spareWheel(source){
     const wheel=source.clone(true)
     wheel.traverse(o=>{
       if(o.name==='tread')o.material=spare.tyre
+      if(o.name==='slick')o.material=spare.slick
       if(o.material===band)o.material=spare.band
       if(o.material===rotor)o.material=spare.rotor
     })
