@@ -1,5 +1,8 @@
 # tripleAmeat
 
+- AI 레이싱과 멀티플레이에서 **황색기**를 켜면 지역 황색기·더블 황색기, 전 구간 VSC, 세이프티 카, 마샬의 수습이 작동한다. 멀티플레이는 방장이 결정한다. 황색기와 대열 주행 중에도 피트 진입이 가능하다.
+- 세이프티 카: [2019 Mercedes-Benz AMG GTR Safety Car](https://sketchfab.com/3d-models/2019-mercedes-benz-amg-gtr-safety-car-5bfaf6b31d084dde80dae723b52998bc) by [OUTPISTON](https://sketchfab.com/outpiston), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). 텍스처를 내장하고 유리와 실시간 표면, 조명 및 휠 동작을 조정했다. [변경한 모델에도 동일 조건 적용, 비상업용](public/safety-license.txt).
+
 TRIPLE A — 스파 프랑코르샹, 모나코, 야스 마리나, 스즈카, 실버스톤 다섯 코스의 포뮬러 타임 트라이얼. 일시 정지 또는 설정에서 맵을 바꾸며 마지막 코스와 코스별 최고 기록은 같은 브라우저에 남는다.
 
 Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test`로 주행과 피트, 계측 규칙을 검증하고 `npm run build`로 정적 사이트를 만든다. WebGL 2가 필요하다.
@@ -70,4 +73,4 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 - [모나코 좌표 · Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) — 투영·출발점 이동. [MIT](public/circuit-license.txt). 2025 FIA 모나코 서킷 지도 기준 3.337km, 마지막 코너 18m 뒤 DRS. 고도, 건물과 항구 등은 직접 근사했다.
 - [Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/be-1925.geojson) — 벨기에 좌표를 미터 단위로 투영하고 보간. [MIT](public/circuit-license.txt).
 - [Poly Haven](https://polyhaven.com/) CC0: aerial_asphalt_01, grass_ground, gravelly_sand, fir_tree_01의 가지 텍스처. 숲은 가지를 절차적으로 배열하여 제작했다. asphalt_track 표면 방향·거칠기, asphalt_pit_lane, concrete_wall_004를 노면과 건물용으로 가공했다. 다섯 코스의 하늘과 환경광은 사진 없이 그린다.
-- 비공식 독립 게임이다. 피트박스와 차량은 주행 장면과 이어진 자체 제작 3D 모델이고, 서킷의 광고는 게임용으로 디자인한 가상 광고다.
+- 비공식 독립 게임이다. 피트박스와 포뮬러 차체는 자체 제작했으며, 슬릭 타이어와 세이프티 카에는 위에 표기된 별도 라이선스를 적용한다. 서킷의 광고는 게임용으로 디자인한 가상 광고다.

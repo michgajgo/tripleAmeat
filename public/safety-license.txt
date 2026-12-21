@@ -1,0 +1,7 @@
+This work is based on "2019 Mercedes-Benz AMG GTR Safety Car" (https://sketchfab.com/3d-models/2019-mercedes-benz-amg-gtr-safety-car-5bfaf6b31d084dde80dae723b52998bc) by OUTPISTON (https://sketchfab.com/outpiston) licensed under CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)
+
+TRIPLE A adaptation: GLB packaging with embedded textures; simplified glass;
+real-time paint, lighting, shadow and wheel animation. The adapted model is
+distributed under the same Creative Commons Attribution-NonCommercial-
+ShareAlike 4.0 International licence. No commercial use.
+https://creativecommons.org/licenses/by-nc-sa/4.0/

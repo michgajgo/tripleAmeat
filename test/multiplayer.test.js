@@ -98,6 +98,21 @@ test('Host can pass the lobby to a guest with a new code',t=>{
   assert.equal(first.getState().players.length,2)
 })
 
+test('Only the host changes flags and broadcasts a shared VSC with individual following distances',async t=>{
+  const add=room(t),seen=[],host=add({flags:()=>true}),guest=add({onControl:(s,rule)=>seen.push([s,rule])})
+  host.host();guest.join(host.getState().code)
+  guest.setFlags(false);assert.equal(guest.getState().flags,true)
+  host.setFlags(false);assert.equal(guest.getState().flags,false)
+  host.setFlags(true);const {startAt}=host.startRace({solid:true,laps:3})
+  const original=Date.now;t.after(()=>{Date.now=original});Date.now=()=>startAt+6300
+  host.sendState({s:6800,x:1,v:42});guest.sendState({s:6780,x:-1,v:45,damage:16})
+  await new Promise(resolve=>setTimeout(resolve,125))
+  assert.equal(seen.at(-1)[0].phase,'vsc');assert.ok(seen.at(-1)[1].room<20)
+  guest.setFlags(false);assert.equal(host.getState().flags,true)
+  host.setFlags(false);assert.equal(guest.getState().env.flags,false)
+  const n=seen.length;await new Promise(resolve=>setTimeout(resolve,100));assert.equal(seen.length,n)
+})
+
 test('Each driver controls their own name across roster changes',t=>{
   const add=room(t),host=add(),guest=add(),third=add()
   host.host()

@@ -39,7 +39,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     for(const f of active)if(!f.board)scene.remove(f.obj)
     active.length=0
     for(const b of boards){
-      b.shards?.dispose();b.shards=null;b.down=false;b.part.visible=true
+      b.shards?.dispose();b.shards=null;b.down=false;b.part.visible=b.obj.visible=true
       at(b.s,b.x,.94,b.obj.position)
       b.obj.rotation.set(0,-heading(b.s)-Math.PI/2,0)
     }
@@ -64,7 +64,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
         const u=cell.x-contact,proximity=1/(1+Math.hypot(u,cell.y+.21)*1.65)
         const kick=Math.min(54,speed*(.24+.62*proximity)*(.65+.45*Math.random()))*(cell.leg?.42:1)
         const obj=new T.Group(),part=new T.Group()
-        active.push({obj,part,board:b.shards,cell,s:b.s,x:b.x+cell.x,height:.94+cell.y,
+        active.push({obj,part,board:b.shards,cell,origin:b.s,s:b.s,x:b.x+cell.x,height:.94+cell.y,
           v:dir*Math.cos(travel)*kick,vx:dir*Math.sin(travel)*kick+kick*(.37*u+.06*side+.24*(Math.random()-.5)),
           vy:Math.min(10,.35+kick*(.1+.27*Math.random())*(1+cell.y*.45)),
           spin:dir*(2+kick*(.22+Math.random()*.59))*(cell.y<-.36?-1:1),
@@ -110,7 +110,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     const offset=new T.Vector3(wheel?sign*(z>0?.84:.79):0,h-.36,-z)
     obj.rotation.set(pitch,-c.yaw,roll,'YXZ');offset.applyEuler(obj.rotation)
     const v=speed*(wheel?.92:.71),kick=Math.min(9,normal*.18),impact=wheel?.67:1
-    const f={obj:root,part:obj,wheel,source,s:wrap(c.s-offset.z),x:c.x+offset.x,
+    const f={obj:root,part:obj,wheel,source,origin:c.s,s:wrap(c.s-offset.z),x:c.x+offset.x,
       height:Math.max(wheel?.365:.145,.36+offset.y+(air?.height??c.height??0)),
       vx:v*Math.sin(travel)+(c.drift||0)-omega*offset.z*.58+sign*(2+kick*impact),
       vy:clamp((air?.vz||0)+1.85+kick*(wheel?.55:1.05),-4,11),v:v*Math.cos(travel)-omega*offset.x,
@@ -194,5 +194,17 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
   function drop(source){
     for(let i=active.length-1;i>=0;i--)if(active[i].source===source){scene.remove(active[i].obj);active.splice(i,1)}
   }
-  return {clear,update,release,drop,hit,hitWheel}
+  function sweep(s){
+    const near=pos=>Math.abs(wrap(pos-s+length/2)-length/2)<90
+    for(let i=active.length-1;i>=0;i--){
+      const f=active[i]
+      if(!near(f.origin)&&!(near(f.s)&&!f.board))continue
+      if(!f.board)scene.remove(f.obj)
+      active.splice(i,1)
+    }
+    for(const b of boards)if(b.shards&&near(b.s)){
+      b.shards.dispose();b.shards=null;b.obj.visible=false
+    }
+  }
+  return {clear,update,release,drop,hit,hitWheel,sweep}
 }

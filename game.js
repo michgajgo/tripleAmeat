@@ -4,6 +4,8 @@ import {spectators} from './spectators.js'
 import {gridGap} from './standings.js'
 import {updateRear} from './rear-signals.js'
 import {localRace} from './local-race.js'
+import {incident,parked} from './race-control.js'
+import {raceResponse,hoistHeight} from './race-response.js'
 import {MotionBuffer} from './ghost-motion.js'
 import {createContacts} from './contacts.js'
 import * as T from 'three'
@@ -18,8 +20,8 @@ import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSparks,makeSmoke,trackFragments} from './effects.js'
 import {makeSpray} from './spray.js'
-import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface,toggleBoost,boostAvailable,energyPercent} from './drive.js'
-import {packCondition,servicePlan,serviceClock,setDurability} from './damage.js'
+import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface,toggleBoost,boostAvailable,energyPercent,towToBox} from './drive.js'
+import {packCondition,servicePlan,serviceClock,setDurability,limping} from './damage.js'
 import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
@@ -101,6 +103,7 @@ export async function createGame(view,options,events){
   const drs=view.root.querySelector('#drs'), pitLimit=view.root.querySelector('#pitLimit')
   const minimap=view.root.querySelector('#minimap')
   const mapRivals=minimap.querySelector('#mapRivals')
+  const hazard=minimap.querySelector('#mapHazard'),pacer=minimap.querySelector('#mapPacer')
   const conditionsEl=view.root.querySelector('#conditions'),clockEl=view.root.querySelector('#clock'),weatherEl=view.root.querySelector('#weather')
   function pressDRS(){
     if(!running||c.service)return
@@ -310,9 +313,10 @@ export async function createGame(view,options,events){
   const fullPath=`M${mapCourse.map(fullPoint).join(' L')} Z`
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
-    const full=!!local||ghosts.size>0
+    const full=!!local||ghosts.size>0||sharedFlags
     if(fullMap!==full){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
+      hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')
       minimap.classList.toggle('fullCourse',full)
       minimap.setAttribute('aria-label',full?'전체 코스와 상대 차량 위치':'진행 방향과 다음 코너')
       if(full){view.route.setAttribute('d',fullPath);view.line.setAttribute('d','')}
@@ -325,6 +329,14 @@ export async function createGame(view,options,events){
         const p=g.bot?g.bot.pose:g.motion,visible=g.mapActive
         g.marker.toggleAttribute('hidden',!visible)
         if(visible)g.marker.setAttribute('transform',`translate(${fullPoint(at(p.s,p.x,0,samplePoint))})`)
+      }
+      const flags=local?.flags||remote
+      const job=flags?.job,sc=flags?.level===4&&flags.sc
+      hazard.toggleAttribute('hidden',!job);pacer.toggleAttribute('hidden',!sc)
+      if(job)hazard.setAttribute('transform',`translate(${fullPoint(at(job.s,0,0,samplePoint))})`)
+      if(sc){
+        pacer.setAttribute('transform',`translate(${fullPoint(at(sc.s,sc.x,0,samplePoint))})`)
+        pacer.setAttribute('fill',sc.signal==='green'?'#52ff90':'#ffe435')
       }
       view.dot.setAttribute('transform',`translate(${fullPoint(at(s,x,0,samplePoint))})`)
       return
@@ -346,6 +358,19 @@ export async function createGame(view,options,events){
   }
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
   let ghostRoster=[],solid=false,gridSlot=0,local=null
+  const respond=raceResponse(scene,view.root.querySelector('#flagNotice'),()=>{dirty=true},reduced)
+  let remote=null,sharedFlags=false,cleared=new Set(),receivedAt=0
+  function setFlags(enabled){
+    local?.setFlags(enabled);sharedFlags=sharedGrid&&enabled
+    remote=sharedFlags?{sc:parked(),level:0}:null
+    if(c)c.control=c.alert=null
+    cleared.clear();dirty=true
+  }
+  function control(state,rule){
+    if(!sharedFlags||!c||local)return
+    receivedAt=performance.now();remote=state
+    c.control=c.service||c.pit?null:rule
+  }
   function labelMap(text,color,texture){
     const c=texture?.image??document.createElement('canvas')
     if(!texture){c.width=256;c.height=64}
@@ -423,12 +448,15 @@ export async function createGame(view,options,events){
       const ds=Math.abs(s-c.s),gap=Math.hypot(Math.min(ds,length-ds),x-c.x)
       const {damage,lift,out,service}=motion
       const detached=damage&~(g.lastDamage??damage)&63
-      const elevation=motion.air?.height||motion.height||0
+      const elevation=motion.air?.height||motion.height||hoistHeight(motion.control?.hoist)
       if(solid&&gap<105&&!service){
         if(!elevation&&!motion.pit)fragments.gravel(g,delta,s,x,yaw,v,damage,env.wet,0,motion.travel??yaw,.52)
         if(Math.abs(x)>4&&Math.abs(v)>1){
           const rivalCar={s,x,yaw,speed:v,travel:motion.travel,height:elevation,pit:motion.pit}
-          if(debris.hit(rivalCar)&&gap<30)foamSound({...rivalCar.foam,speed:Math.abs(v)*(1-gap/30)})
+          if(debris.hit(rivalCar)){
+            if(g.bot)incident(g.bot,'foam',Math.abs(v))
+            if(gap<30)foamSound({...rivalCar.foam,speed:Math.abs(v)*(1-gap/30)})
+          }
         }
         for(let i=0;i<6;i++)if(detached&(1<<i)){
           const event=g.bot?.condition.fragments.find(e=>e.index===i)
@@ -567,6 +595,8 @@ export async function createGame(view,options,events){
     const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
+    const hoist=hoistHeight(c.control?.hoist)
+    car.position.y+=hoist
     if(c.air){
       const f=c.air
       pivot.copy(p).addScaledVector(bank,.36)
@@ -580,6 +610,11 @@ export async function createGame(view,options,events){
       // The driver's eye stays fixed. Only the external chassis rises on the jacks.
       if(!inside)car.position.y+=c.lift
     }
+    const flags=local?.flags||remote
+    for(const done of flags?.cleared??[])if(!cleared.has(done.id)){
+      cleared.add(done.id);debris.sweep(done.s);dirty=true
+    }
+    if(respond(flags,c,delta))dirty=true
     if(debris.update(c,delta))dirty=true
     if(fragments.update(c,delta))dirty=true
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
@@ -611,6 +646,7 @@ export async function createGame(view,options,events){
       camera.lookAt(focus.copy(p).addScaledVector(direction,6.7).addScaledVector(up,1.13))
       camera.rotateZ(roll);camera.rotateX(jolt+shake*.12)
     }
+    camera.position.y+=hoist*(viewMode==='chase'?.5:1)
     if(c.air){
       if(viewMode==='chase'){
         camera.position.y+=c.air.height*.52;camera.rotateX(c.air.height*.026)
@@ -736,7 +772,8 @@ export async function createGame(view,options,events){
     if(envClock>=1.5){envClock=0;events.sendEnv?.(conditions.snapshot())}
     netClock+=delta
     if(netClock>=.04){netClock%=.04;events.sendState?.({s:c.s,x:c.x,yaw:Math.atan2(Math.sin(headingOffset),Math.cos(headingOffset)),travel:c.yaw-c.slipAngle,v:c.speed,st:c.steer,b:c.braking,lit:c.rear.lit,flame:c.rear.flame,tyre:tyres.indexOf(c.tyre),drs:c.drs,
-      height:c.air?.height||0,airPitch:c.air?.pitch||0,airRoll:c.air?.roll||0,
+      alert:sharedFlags?c.alert:undefined,pit:c.pit,disabled:limping(c.condition),recovery:c.recovery,wet:env.wet,rain:env.rain,
+      height:c.air?.height||hoist,airPitch:c.air?.pitch||0,airRoll:c.air?.roll||0,
       damage:c.install>.55?0:packCondition(c.condition),service:c.service,divided:c.limiter,lift:c.lift||0,out:c.wheelOut||0})}
   }
   function beginRepair(){
@@ -758,7 +795,7 @@ export async function createGame(view,options,events){
     acc+=duration
     while(acc>=step){
       prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,events.lap,pulse)
-      if(debris.hit(c)){foamSound(c.foam);pulse(.12,24)}
+      if(debris.hit(c)){incident(c,'foam',c.foam.speed);foamSound(c.foam);pulse(.12,24)}
       const wheelHit=debris.hitWheel(c)
       if(wheelHit){rivalImpact(c,wheelHit);pulse(wheelHit.force,90)}
       acc-=step
@@ -772,6 +809,7 @@ export async function createGame(view,options,events){
     // Changing the drawing buffer after rendering would present an empty frame.
     if(adjustResolution){adjustResolution=false;resize()}
     updateSurface(c,conditions.env)
+    if(sharedFlags&&c.control&&t-receivedAt>950)c.control=null
     // Never apply an old tap, reverse hold or partial physics step from red.
     // A held pedal is sampled again on the frame after green was drawn.
     if(gridLocked){
@@ -804,6 +842,9 @@ export async function createGame(view,options,events){
     if(c.release&&c.rpm>3800&&input.gas<=.05){c.rpm=3800;dirty=true}
     local?.advance((t-Math.max(frameStart,Math.min(t,gridEpoch+RED_MS)))/1000)
     if(local?.finished)return
+    if(c.control?.recover&&!c.service&&!c.pit){
+      towToBox(c);prevS=c.s;prevX=c.x;prevYaw=0;seat=0;drivingView=null
+    }
     if(c.service){beginRepair();draw(delta);raf=requestAnimationFrame(tick);return}
     surfaceFeedback()
     motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05);draw(delta)
@@ -844,9 +885,10 @@ export async function createGame(view,options,events){
         c=newCar(options.durability)
         lastMapUpdate=-Infinity
         if(local&&!config)setGhosts([])
-        local=config?localRace(c,config,events.raceOrder,hit=>{
+        local=config?localRace(c,{...config,flags:options.flags},events.raceOrder,hit=>{
           rivalImpact(c,hit);pulse(hit.force,85);dirty=true
         }):null
+        setFlags(sharedGrid?!!conditionState.flags:!!config&&options.flags)
         if(local){
           setGhosts(local.bots,null,true)
           for(const bot of local.bots)ghosts.get(bot.id).bot=bot
@@ -915,6 +957,7 @@ export async function createGame(view,options,events){
       return ok
     },
     syncDurability,
+    setFlags,control,
     refreshOptions(){resize();dirty=true;if(running)draw(0)},
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},
