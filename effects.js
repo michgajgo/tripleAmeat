@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {waterField} from './water.js'
-import {at,heading,clamp,trackLimit,hill,wrap,runoff} from './track.js'
+import {at,heading,clamp,roadHalf,trackLimit,hill,wrap,runoff} from './track.js'
+import {reportDebris} from './race-control.js'
 
 // One shared batch for stones and broken expanded-foam flakes. Fragments
 // keep their velocity in world space after the car changes direction.
@@ -9,7 +10,8 @@ export function trackFragments(scene,small,dust){
   const pose=new T.Object3D(),color=new T.Color(),point=new T.Vector3()
   const pool=Array.from({length:size},()=>({t:0})),rnd=Math.random
   const stone=[0xaa8864,0x63594c,0xd1b28d,0x75685a,0x90816d,0xc4aa86]
-  let cursor=0
+  let cursor=0,clock=0
+  const clusters=new WeakMap()
   mesh.frustumCulled=false;mesh.visible=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh)
   function emit(kind,s,y,forward,cross,up,radius,tint){
     const f=pool[cursor++%size],angle=heading(s),cs=Math.cos(angle),sn=Math.sin(angle)
@@ -18,6 +20,8 @@ export function trackFragments(scene,small,dust){
     f.dx=cs*forward-sn*cross;f.dz=sn*forward+cs*cross;f.dy=up;f.grade=grade*forward
     f.radius=radius;f.t=(kind==='gravel'?.67:1.36)+.78*rnd();f.kind=kind
     f.color=tint;f.spin=(rnd()-.5)*58;f.angle=rnd()*6.28;f.aspect=1+rnd()*1.25
+    f.owner=null
+    return f
   }
   function scatter(kind,{s,x,side,speed,travel,direction,height,normal}){
     const foam=kind==='foam',carbon=kind==='carbon'
@@ -51,8 +55,10 @@ export function trackFragments(scene,small,dust){
         const back=-v*(.015+rnd()**2*.27)*light*(1+(i>=2?slip*.65:0))
         const out=side*(.5+rnd()*(1+speed*.056))+skew*.29+(rnd()-.5)*2.4
         const up=.42+light*speed*(.009+.071*rnd()**2)*(1+scrub*.53)
-        at(station-v*Math.min(dt,.045)*Math.cos(travel)*rnd(),wx+(rnd()-.5)*.32,0,point)
-        emit('gravel',station,.04,cs*back-sn*out,sn*back+cs*out,up,r,stone[cursor%stone.length])
+        const start=station-v*Math.min(dt,.045)*Math.cos(travel)*rnd()
+        at(start,wx+(rnd()-.5)*.32,0,point)
+        const f=emit('gravel',station,.04,cs*back-sn*out,sn*back+cs*out,up,r,stone[cursor%stone.length])
+        if(r>=.014){f.owner=owner;f.station=start}
         if(wet<.43&&cursor%7===0){
           const angle=heading(station)+yaw,k=out*.59
           dust?.spawn(point.x,point.y+.09,point.z,-Math.sin(angle)*k,up*.42,Math.cos(angle)*k,
@@ -62,7 +68,29 @@ export function trackFragments(scene,small,dust){
     }
     owner.stoneCarry=carry
   }
+  // Project the actual landing onto the local branch (also at Suzuka's
+  // crossover). Require several sizable stones in the same patch of road.
+  function landed(f){
+    const owner=f.owner
+    f.owner=null
+    let s=f.station
+    for(let i=0;i<2;i++){
+      at(s,0,0,point)
+      const a=heading(s)
+      s=wrap(s+(f.x-point.x)*Math.cos(a)+(f.z-point.z)*Math.sin(a))
+    }
+    at(s,0,0,point)
+    const a=heading(s),x=(f.z-point.z)*Math.cos(a)-(f.x-point.x)*Math.sin(a)
+    if(Math.abs(x)>=roadHalf-.1)return
+    let batch=clusters.get(owner)
+    if(batch&&clock<batch.until)return
+    if(!batch||clock-batch.start>.65||Math.abs(batch.s-s)>8||Math.abs(batch.x-x)>2.6){
+      batch={s,x,start:clock,count:0};clusters.set(owner,batch)
+    }
+    if(++batch.count===3){reportDebris(owner,'gravel',s,x);batch.until=clock+1.6}
+  }
   function update(c,dt){
+    clock+=dt
     if(!c.pit&&(!c.air||c.air.settling))gravel(c,dt,c.s,c.x,c.yaw+(c.condition.rotation||0),c.speed,
       c.condition.broken,c.wet,c.wheelSlip+c.skid,c.yaw-c.slipAngle)
     let n=0
@@ -76,6 +104,7 @@ export function trackFragments(scene,small,dust){
       f.dx*=drag;f.dz*=drag;f.grade*=drag
       if(foam)f.dy*=Math.exp(-dt*1.73)
       if(f.y<f.floor){
+        if(f.owner)landed(f)
         f.y=f.floor;f.dy=f.dy<-.75?-f.dy*(foam?.18:chip?.29:.43):0
         f.dx*=.67;f.dz*=.67;f.grade*=.67;f.spin*=.54
       }

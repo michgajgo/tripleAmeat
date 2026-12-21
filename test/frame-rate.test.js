@@ -28,18 +28,28 @@ test('keeps full automatic resolution on a healthy 60 Hz display',()=>{
   assert.equal(control.scale,1)
 })
 
-test('uses 120 FPS headroom and falls back to 60 if minimum detail cannot keep up',()=>{
+test('reacts within the first second and keeps the 120 Hz budget through sustained load',()=>{
   const control=createFrameRate()
   run(control,120,0,1000,false)
   assert.equal(control.target,120)
-  run(control,60,1000,5500)
+  run(control,60,1000,1750)
   assert.equal(control.target,120)
   assert.ok(control.scale<1)
-  run(control,60,5500,14000)
-  assert.equal(control.target,60)
+  run(control,60,1750,14000)
+  assert.equal(control.target,120)
   assert.equal(control.scale,.48)
   assert.equal(run(control,120,14000,18000).fps,120)
   assert.equal(control.target,120)
+  assert.ok(control.scale>.48)
+})
+
+test('identifies high refresh even when every fourth frame misses a vsync',()=>{
+  const control=createFrameRate()
+  for(let i=0;i<180;i++)if(i%5!==4){
+    const now=i*1000/120
+    if(control.allow(now))control.sample(now,true,true)
+  }
+  assert.equal(control.target,120);assert.ok(control.scale<1)
 })
 
 test('adapts below 60 FPS and never changes manual quality',()=>{

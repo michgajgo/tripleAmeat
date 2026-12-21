@@ -4,7 +4,7 @@ import {spectators} from './spectators.js'
 import {gridGap} from './standings.js'
 import {updateRear} from './rear-signals.js'
 import {localRace} from './local-race.js'
-import {incident,parked} from './race-control.js'
+import {parked} from './race-control.js'
 import {raceResponse,hoistHeight} from './race-response.js'
 import {MotionBuffer} from './ghost-motion.js'
 import {createContacts} from './contacts.js'
@@ -36,6 +36,12 @@ import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
 import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
+
+// Three normally descends into hidden nodes even when they aren't drawn.
+// These are visual branches only; physics and camera use their own poses.
+function visibleMatrices(force){
+  if(this.visible)T.Object3D.prototype.updateMatrixWorld.call(this,force)
+}
 
 export async function createGame(view,options,events){
   let contacts,chunks,crowd,atmosphere,raf=0
@@ -69,13 +75,14 @@ export async function createGame(view,options,events){
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=software||options.quality==='low'||(coarse&&options.quality!=='high')?T.PCFShadowMap:T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true
   sun.castShadow=true
-  const mapSize=software?512:options.quality==='high'?2048:coarse?1024:1536
+  const mapSize=software?512:options.quality==='high'?2048:coarse||limited?768:1024
   sun.shadow.mapSize.set(mapSize,mapSize)
   Object.assign(sun.shadow.camera,{near:1,far:150})
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
   let dirty=true
   let slicks
-  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
+  const filtering=options.quality==='high'?16:coarse||limited?2:4
+  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   atmosphere=makeAtmosphere(scene)
@@ -159,15 +166,19 @@ export async function createGame(view,options,events){
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
     if(!w||!h)return
     const dpr=devicePixelRatio||1
-    const autoPixels=software?420000:limited?(coarse?900000:1500000):coarse?1500000:2800000
+    const autoPixels=software?320000:limited?(coarse?680000:1050000):coarse?1050000:1800000
     const highPixels=limited?2500000:coarse?4200000:8294400
     const ratio=options.quality==='auto'?Math.min(dpr,1.8,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h))):options.quality==='medium'?Math.min(dpr,1.15):Math.min(.85,Math.sqrt(600000/(w*h)))
     dirty=true
     const scale=Math.max(.15,ratio)
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
-    camera.aspect=w/h;camera.far=options.quality==='low'||(options.quality==='auto'&&frameRate.scale<.72)?425:775;camera.updateProjectionMatrix()
+    const lean=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
+    camera.aspect=w/h;camera.far=lean?425:775;camera.updateProjectionMatrix()
     view.fps.hidden=!options.meter
-    renderer.shadowMap.enabled=options.quality==='high'||(!software&&options.quality!=='low')
+    // Keep the shader variant stable on resolution changes. At low detail
+    // turn down the existing shadow sampler and stop rendering its pass.
+    renderer.shadowMap.enabled=options.quality==='high'||(!software&&options.quality!=='low'&&!(coarse&&options.quality==='auto'))
+    sun.shadow.intensity=lean?0:1
     const radius=options.quality==='high'?38:25
     Object.assign(sun.shadow.camera,{left:-radius,right:radius,bottom:-radius,top:radius})
     sun.shadow.camera.updateProjectionMatrix()
@@ -280,6 +291,7 @@ export async function createGame(view,options,events){
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
   const cockpit=makeCockpit(options.team)
   car.add(cockpit.mesh)
+  for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
   let drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
   const gridSignal=view.root.querySelector('#gridSignal')
@@ -363,7 +375,7 @@ export async function createGame(view,options,events){
   function setFlags(enabled){
     local?.setFlags(enabled);sharedFlags=sharedGrid&&enabled
     remote=sharedFlags?{sc:parked(),level:0}:null
-    if(c)c.control=c.alert=null
+    if(c)c.control=c.hazards=null
     cleared.clear();dirty=true
   }
   function control(state,rule){
@@ -383,7 +395,7 @@ export async function createGame(view,options,events){
     g.fillStyle='#f5f8ff';g.font='700 26px Pretendard, Arial, sans-serif';g.textAlign='center';g.textBaseline='middle'
     g.fillText(text||'게스트',146,33,174)
     if(texture){texture.needsUpdate=true;return texture}
-    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex
+    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;return tex
   }
   function dropGhost(id){
     const g=ghosts.get(id);if(!g)return
@@ -412,6 +424,8 @@ export async function createGame(view,options,events){
       if(!g){
         if(!makeGhost)continue
         const rig=makeGhost(p.color||'#ffb923',solid)
+        rig.group.updateMatrixWorld=visibleMatrices
+        for(const child of rig.group.children)if(child.isGroup)child.updateMatrixWorld=visibleMatrices
         const label=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false}))
         label.position.set(0,2.15,0);label.scale.set(2.05,.52,1);label.renderOrder=9;rig.group.add(label)
         rig.group.visible=false;scene.add(rig.group)
@@ -431,7 +445,9 @@ export async function createGame(view,options,events){
   function updateGhosts(now,delta,economical){
     camera.getWorldDirection(cameraForward)
     let changed=false
-    const projectionScale=1440*Math.tan(camera.fov*Math.PI/360)/Math.max(1,renderer.domElement.height)*(economical?1.38:1)
+    const tangent=Math.tan(camera.fov*Math.PI/360),cone=1/Math.sqrt(1+tangent*tangent*(1+camera.aspect**2))
+    const pixels=Math.min(options.quality==='high'?Infinity:900,renderer.domElement.height)
+    const projectionScale=1440*tangent/Math.max(1,pixels)*(economical?1.75:options.quality==='auto'?1.25:1)
     let nearest=70,across=0,along=70,speed=0,wake=0
     for(const g of ghosts.values()){
       g.mapActive=g.bot?!g.bot.retired:running&&g.motion.sample(now,delta,solid)
@@ -450,21 +466,24 @@ export async function createGame(view,options,events){
       const detached=damage&~(g.lastDamage??damage)&63
       const elevation=motion.air?.height||motion.height||hoistHeight(motion.control?.hoist)
       if(solid&&gap<105&&!service){
-        if(!elevation&&!motion.pit)fragments.gravel(g,delta,s,x,yaw,v,damage,env.wet,0,motion.travel??yaw,.52)
+        if(!elevation&&!motion.pit)fragments.gravel(g.bot||g,delta,s,x,yaw,v,damage,env.wet,0,motion.travel??yaw,.52)
         if(Math.abs(x)>4&&Math.abs(v)>1){
           const rivalCar={s,x,yaw,speed:v,travel:motion.travel,height:elevation,pit:motion.pit}
-          if(debris.hit(rivalCar)){
-            if(g.bot)incident(g.bot,'foam',Math.abs(v))
+          if(debris.hit(rivalCar,g.bot??null)){
             if(gap<30)foamSound({...rivalCar.foam,speed:Math.abs(v)*(1-gap/30)})
           }
         }
-        for(let i=0;i<6;i++)if(detached&(1<<i)){
-          const event=g.bot?.condition.fragments.find(e=>e.index===i)
+        if(!g.bot&&detached)for(let i=0;i<6;i++)if(detached&(1<<i)){
           const force=clamp(18+Math.abs((g.lastSpeed??v)-v)*.84,18,65)
-          debris.release(motion,event??{index:i,side:i<4?i%2?1:-1:Math.sign(x-(g.lastX??x))||1,normal:force,speed:g.lastSpeed??v},g.rig.pieces)
+          debris.release(motion,{index:i,side:i<4?i%2?1:-1:Math.sign(x-(g.lastX??x))||1,normal:force,speed:g.lastSpeed??v},g.rig.pieces,null)
         }
       }
-      if(g.bot)g.bot.condition.fragments.length=0
+      // Local opponents can leave debris beyond the drawing distance.
+      // Remote drivers report their own landings to the room owner.
+      if(g.bot?.condition.fragments.length){
+        for(const event of g.bot.condition.fragments)debris.release(g.bot,event,g.rig.pieces)
+        g.bot.condition.fragments.length=0
+      }
       g.lastX=x
       if(g.lastDamage!==damage||service||g.servicing)dirty=true
       g.lastDamage=damage;g.lastSpeed=v;g.servicing=service
@@ -478,7 +497,9 @@ export async function createGame(view,options,events){
       at(s,x,.028,ghostAt)
       // Skip rig, label and material work behind the camera. Keep nearby
       // spray, contacts, sound and map samples even outside the view.
-      if(relative.subVectors(ghostAt,camera.position).dot(cameraForward)<-4&&!(gap<64&&env.wet>.012)){
+      relative.subVectors(ghostAt,camera.position)
+      const distance=relative.length()
+      if(relative.dot(cameraForward)<distance*cone-5-elevation&&!(gap<64&&env.wet>.012)){
         if(g.rig.group.visible)changed=true
         g.rig.group.visible=false;continue
       }
@@ -508,7 +529,7 @@ export async function createGame(view,options,events){
         g.rig.group.translateY(-.36);g.rig.group.position.y+=elevation
       }
       g.rig.group.visible=true
-      g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
+      g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
       if(!elevation&&gap<64&&env.wet>.012){
         const wet=env.wet*(.04+.96*rainExposure(s,x))
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
@@ -541,8 +562,8 @@ export async function createGame(view,options,events){
       if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
       if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
     }
-    const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.78)
-    crowd(s,economical)
+    const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
+    crowd(s,economical||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
     chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0)
     guide(c,!repair&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
@@ -713,9 +734,9 @@ export async function createGame(view,options,events){
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
     if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
-      const shadowMs=options.quality==='high'&&!software?0:economical?64:32
-      if(!running||dirty||now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
-      const reflection=options.quality==='high'?2:economical||limited||coarse?0:1
+      const shadowMs=options.quality==='high'&&!software?0:ghosts.size>5||coarse?66:43
+      if(!running||!economical&&now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
+      const reflection=options.quality==='high'?2:economical||limited||coarse||frameRate.scale<.95?0:1
       if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false)
       renderer.render(scene,camera);atmosphere.glass.render(renderer)
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
@@ -761,7 +782,8 @@ export async function createGame(view,options,events){
     }
     if(fitted.disabled!==!!repair)fitted.disabled=!!repair
     telemetry.update(c,repair,now)
-    pitHint.hidden=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+4)
+    const hidePit=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+4)
+    if(pitHint.hidden!==hidePit)pitHint.hidden=hidePit
     if(!pitHint.hidden)pitHint.textContent=s<c.box-3.6?`내 피트 박스까지 ${Math.ceil(c.box-s)} m · 오른쪽 노란 구역`:'노란 구역에서 수리하고 배터리를 교체해요'
     if(pitLimit.hidden===c.limiter)pitLimit.hidden=!c.limiter
     if(drs.disabled===c.eligible)drs.disabled=!c.eligible
@@ -771,8 +793,8 @@ export async function createGame(view,options,events){
     envClock+=delta
     if(envClock>=1.5){envClock=0;events.sendEnv?.(conditions.snapshot())}
     netClock+=delta
-    if(netClock>=.04){netClock%=.04;events.sendState?.({s:c.s,x:c.x,yaw:Math.atan2(Math.sin(headingOffset),Math.cos(headingOffset)),travel:c.yaw-c.slipAngle,v:c.speed,st:c.steer,b:c.braking,lit:c.rear.lit,flame:c.rear.flame,tyre:tyres.indexOf(c.tyre),drs:c.drs,
-      alert:sharedFlags?c.alert:undefined,pit:c.pit,disabled:limping(c.condition),recovery:c.recovery,wet:env.wet,rain:env.rain,
+    if(sharedGrid&&netClock>=.04){netClock%=.04;events.sendState?.({s:c.s,x:c.x,yaw:Math.atan2(Math.sin(headingOffset),Math.cos(headingOffset)),travel:c.yaw-c.slipAngle,v:c.speed,st:c.steer,b:c.braking,lit:c.rear.lit,flame:c.rear.flame,tyre:tyres.indexOf(c.tyre),drs:c.drs,
+      hazards:sharedFlags?c.hazards:undefined,pit:c.pit,disabled:limping(c.condition),recovery:c.recovery,wet:env.wet,rain:env.rain,
       height:c.air?.height||hoist,airPitch:c.air?.pitch||0,airRoll:c.air?.roll||0,
       damage:c.install>.55?0:packCondition(c.condition),service:c.service,divided:c.limiter,lift:c.lift||0,out:c.wheelOut||0})}
   }
@@ -795,7 +817,7 @@ export async function createGame(view,options,events){
     acc+=duration
     while(acc>=step){
       prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,events.lap,pulse)
-      if(debris.hit(c)){incident(c,'foam',c.foam.speed);foamSound(c.foam);pulse(.12,24)}
+      if(debris.hit(c)){foamSound(c.foam);pulse(.12,24)}
       const wheelHit=debris.hitWheel(c)
       if(wheelHit){rivalImpact(c,wheelHit);pulse(wheelHit.force,90)}
       acc-=step

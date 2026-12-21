@@ -84,13 +84,17 @@ export function spectators(scene,low){
     }
   }
   function update(s,economy){
-    const range=economy?95:188
+    const range=economy?86:158
     for(const group of groups){
       const delta=Math.abs(group.s-s),d=Math.min(delta,length-delta)
       group.mesh.visible=d<range
       if(group.mesh.visible){
         // Reuse the same transforms and colours at both detail levels.
-        group.mesh.geometry=(d<(economy?37:64)?templates:distant)[group.pose]
+        group.mesh.geometry=(!economy&&d<34?templates:distant)[group.pose]
+        // The grandstands occupy a few rows of pixels at speed. Keep a
+        // scattered sample (seats are interleaved across the whole stand).
+        const count=group.mesh.instanceMatrix.count
+        group.mesh.count=economy?Math.ceil(count*.34):d<34?Math.ceil(count*.55):count
       }
     }
   }

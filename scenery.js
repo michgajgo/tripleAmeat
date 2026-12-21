@@ -113,7 +113,7 @@ const frag=`
 #include <packing>
 #include <shadowmap_pars_fragment>
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
-uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp;
+uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp,lean;
 uniform vec3 sunDir,fogColor,skyTint;
 uniform float mirrorPass,mirrorOn;
 uniform mat4 reflectionMatrix;
@@ -191,7 +191,7 @@ void main(){
     // dimensions in metres stay continuous at every chunk boundary.
     float brakeMark=(1.-smoothstep(.09,.26,dx))*plan.y;
     col*=1.-brakeMark*(.12+.23*streak);
-    if(dist<95.){
+    if(lean<.5&&dist<95.){
       float close=1.-smoothstep(40.,95.,dist);
       vec2 tile=(p+vec2(.019*grit,.044*tex))/vec2(3.12,13.8);
       vec2 edge=abs(fract(tile)-.5);
@@ -204,7 +204,7 @@ void main(){
     }
     // XY normal and roughness share a single filtered sample. Fade the
     // aggregate at grazing distances rather than shimmering at high speed.
-    if(dist<48.){
+    if(lean<.5&&dist<48.){
       vec3 chip=texture2D(aggregate,p*.215).rgb;
       float detail=(1.-smoothstep(9.,48.,dist))*(1.-wet*.58);
       vec3 micro=texture2D(aggregate,p.yx*vec2(.39,.72)).rgb;
@@ -230,7 +230,7 @@ void main(){
     albedo=texture2D(grass,p/6.+.12*meadow).rgb;
     col*=1.07+.083*stripe+.19*meadow;
     col*=mix(vec3(.92,1.02,.96),vec3(1.12,.99,.81),meadow);
-    if(dist<44.){
+    if(lean<.5&&dist<44.){
       float fade=1.-smoothstep(8.,44.,dist);
       vec3 blade=texture2D(grass,vec2(p.x*.91+p.y*.24,p.y*.42)).rgb;
       albedo=mix(albedo,blade,.38*fade);
@@ -241,7 +241,7 @@ void main(){
     albedo=texture2D(sand,p/5.).rgb;
     float rake=sin(p.x*24.+noise2(p*.65)*2.);
     col*=.96+.075*noise2(world.xz*.38)+.065*rake*(1.-smoothstep(10.,35.,dist));
-    if(dist<36.){
+    if(lean<.5&&dist<36.){
       vec3 chips=texture2D(aggregate,world.xz*.157).rgb;
       float fade=1.-smoothstep(6.,36.,dist);
       float facets=dot(chips.rg-.5,sunDir.xz)*1.18+(chips.b-.71)*.65;
@@ -439,7 +439,7 @@ void main(){
         vec3 light=vec3(1.,.92,.78)*lampFootprint*(.16+.22*grazing);
         col=mix(col,mix(col*.92,sky,fresnel)+light,puddle);
       }
-      if(falling>.02&&dist<30.){
+      if(falling>.02&&dist<mix(30.,10.,lean)){
         float rip=puddle>.015?ripples(p,uTime)*puddle:0.;
         col+=vec3(.62,.73,.85)*(rip*.24+splashes(p,uTime)*.27)*falling*(1.-smoothstep(6.,30.,dist))*amount;
       }
@@ -1195,6 +1195,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
+  mat.uniforms.lean={value:0}
   const reflection=wetReflection(scene,mat.uniforms)
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
@@ -1329,7 +1330,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   // Keep only the local section and a look-ahead buffer resident on the GPU.
   function update(s,far,sideView=false,gridRed=0,gridGreen=0){
     const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),key=base*20+far*2+Number(sideView)
-    const distance=far===3?395:736
+    const distance=far===3?(software?305:395):736
+    mat.uniforms.lean.value=Number(far===3)
     mat.uniforms.haze.value=1.62/(distance*distance)
     mat.uniforms.gridLights.value=gridRed
     mat.uniforms.gridGreen.value=gridGreen

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {Group,Scene} from 'three'
 import {makeDebris} from '../debris.js'
 import {trackFragments} from '../effects.js'
-import {trackLimit} from '../track.js'
+import {roadHalf,trackLimit} from '../track.js'
 import {newCar,rivalImpact,advance,step,fitTyres} from '../drive.js'
 import {resolvePairs} from '../race-contact.js'
 import {launch,flightStep} from '../flight.js'
@@ -152,6 +152,30 @@ test('Only wheels touching the trap throw gravel, including the outside pair bef
   assert.ok(scene.children[0].count>0)
   fx.clear();c.air={height:1};assert.equal(fx.update(c,.05),false)
   c.air=null;c.s=800;c.x=11;assert.equal(fx.update(c,.05),false)
+})
+
+test('Broken markers and gravel are reported only when they reach the racing surface',t=>{
+  let seed=737
+  t.mock.method(Math,'random',()=> (seed=seed*16807%2147483647)/2147483647)
+  for(const travel of [0,-.55]){
+    seed=737
+    const c=Object.assign(newCar(false),{s:448,x:9,speed:52,travel})
+    const board=makeDebris(new Scene(),[],[{s:450,side:1,label:'100'}],()=>new Group())
+    assert.ok(board.hit(c));assert.ok(!c.hazards)
+    board.update(c,4)
+    if(!travel)assert.ok(!c.hazards)
+    else{
+      assert.equal(c.hazards.length,1);assert.equal(c.hazards[0].kind,'foam')
+      assert.ok(c.hazards[0].s>450&&Math.abs(c.hazards[0].x)<roadHalf)
+    }
+  }
+  for(const slipAngle of [-.3,.3]){
+    const c=Object.assign(newCar(false),{s:230,x:trackLimit-.28,speed:75,slipAngle,skid:.8})
+    const fx=trackFragments(new Scene(),false)
+    for(let i=0;i<42;i++)fx.update(c,.04)
+    if(slipAngle<0)assert.ok(!c.hazards)
+    else assert.equal(c.hazards[0].kind,'gravel')
+  }
 })
 
 test('Loaded tyres can be cut in deep gravel at high speed, a short straight crossing stays intact',()=>{
