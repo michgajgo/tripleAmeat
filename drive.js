@@ -7,6 +7,7 @@ import {speedPlan,lateralGrip} from './trajectory.js'
 import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './damage.js'
 import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
+import {launch,flightStep} from './flight.js'
 
 export const step=.002
 // Common short overtaking pack. No regeneration between stops.
@@ -27,7 +28,8 @@ export function motorAssist(c,v,grip,fraction,dt){
   if(c.energy<.001)c.energy=0
   return .92*c.ersPower/(mass*shaftSpeed)
 }
-const pitSpeed=100/3.6,reverseSpeed=11.2
+export const pitSpeed=100/3.6
+const reverseSpeed=11.2
 const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
 const plan=speedPlan(1)
@@ -37,6 +39,7 @@ export function rivalImpact(c,hit){
   const side=Math.sign(Number(hit.side)||0),along=clamp(Number(hit.along)||0,-1,1)
   applyDamage(c,clamp(Number(hit.normal)||0,0,100),side,along)
   const severe=startSlide(c.condition,hit,c.speed,c.wet)
+  if(hit.wheel&&along>-.3)launch(c,c.speed,hit.normal,side,along,'hook')
   c.condition.spinRate=clamp(c.condition.spinRate+(Number(hit.spin)||0)*(1-.92*severe),-2.3,2.3)
   if(severe>.12){c.drs=false;c.eligible=false}
   if(hit.dv>.1&&c.release)c.release=false
@@ -74,6 +77,7 @@ export function fitTyres(c,tyre,seconds){
   tyre=c.pendingTyre??tyre
   c.pendingTyre=null
   c.energy=capacity;c.ersPower=0;c.boost=false;c.drs=false;c.eligible=false
+  c.air=null;c.airLock=c.land=0
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null;c.wheelSlip=0
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
@@ -99,12 +103,13 @@ function steering(c,input,options,v,pulse){
   // same contact patch, so a locked front end will wash wide under braking.
   const combined=Math.sqrt(Math.max(.17,1-.57*c.brake*c.brake-.21*c.lockSmoke-.19*c.wheelSlip))
   const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*combined
-  slideStep(d,step,c.wet,c.steer)
+  const flying=c.air&&!c.air.settling
+  if(!flying)slideStep(d,step,c.wet,c.steer)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58*(1-.82*(d.slide||0))
   // Progressive saturation around the limit keeps countersteer responsive.
   const ceiling=lateral/Math.max(6,v),demand=Math.abs(requested)/ceiling
   const rate=demand<.78?requested:Math.sign(requested)*ceiling*(.78+.22*Math.tanh((demand-.78)/.22))
-  c.turnRate=approach(c.turnRate,rate,.034+.02*(1-c.grip))
+  c.turnRate=flying?0:approach(c.turnRate,rate,.034+.02*(1-c.grip))
   c.load=approach(c.load,c.turnRate*c.speed/Math.max(1,lateral),.07)
   c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-.87,0,1),.065)
   const kick=clamp(c.rebound/.132,-2.6,2.6)*step
@@ -126,6 +131,7 @@ function steering(c,input,options,v,pulse){
       pulse(impact,Math.round(48+impact*90))
       const normal=Math.abs(c.slip),tangent=c.speed*Math.max(0,Math.cos(c.yaw))
       c.wall=divided||monaco?0:runoff(c.s)?2:1
+      if(!divided)launch(c,c.speed,normal,side,1,c.wall===2?'tyre':'wall')
       applyDamage(c,normal*(c.wall===2?.71:1),side,travelSide*c.yaw>.07?(c.speed<0?-1:1):.28,true)
       c.push=-side*Math.min(.56,normal*.022)
       d.spinRate*=.25
@@ -193,7 +199,7 @@ function suspension(c,v){
   c.bodyRoll=clamp((springs[0]+springs[2]-springs[1]-springs[3])/3.36,-.029,.029)
 }
 
-function powertrain(c,input,i,v,off,pulse,autoBrake){
+export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const reverse=c.gear<0,direction=reverse?-1:1
   const throttle=reverse?input.brake:input.gas,brake=reverse?input.gas:input.brake
   // A fast rise in pedal pressure briefly locks the fronts. Assisted corner
@@ -266,7 +272,7 @@ function pitLane(c){
   c.limiter=c.pit&&pitWall(c.s)
   if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
   if(c.pit){c.boost=false;c.drs=false;c.eligible=false;c.ersPower=0;c.rear.flame=0}
-  if(!c.pit||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
+  if(!c.pit||c.air||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
   if(!c.boxServed){
     Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})
   }
@@ -275,19 +281,37 @@ function pitLane(c){
 export function advance(c,input,options,lapCompleted,pulse){
   if(c.service)return
   if(c.wallCooldown>0)c.wallCooldown-=step
-  selectDirection(c,input)
+  if(!c.air)selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
   const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<apronEnd)&&c.x>=roadHalf
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit&&!onDeck(i)
+  const entering=!c.gravel&&off&&runoff(i)
   c.gravel=off&&runoff(i)
-  updateCondition(c,v,step,off)
+  const d=c.condition
+  if(entering&&d.slide>.48&&(d.broken&15||Math.abs(d.omega)>5)){
+    const cross=v*Math.sin(c.yaw+(d.rotation||0))
+    launch(c,c.speed,Math.abs(cross)*.82,Math.sign(cross),-.5,'gravel')
+  }
+  flightStep(c,step,v,d)
+  if(c.land){
+    const shock=c.land;c.land=0
+    c.hit=shock;c.wall=0;c.spark=shock;c.impact=.42*shock
+    c.speed*=1-.16*shock;d.drift=(d.drift||0)*.42
+    for(let j=0;j<4;j++)c.rates[j]-=shock*2
+    if(shock>.4){applyDamage(c,shock*13,Math.sign(c.air.roll),-Math.sign(c.air.pitch));pulse(shock,95)}
+  }
+  if(!c.air||c.air.settling)updateCondition(c,v,step,off)
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
   const patch=surfaceGrip(c.tyre.code,c.s,c.x,v,c.wet)*(1-c.condition.gripLoss)*(1-.55*lift)
   c.gripScale=Math.sqrt(patch)
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
-  powertrain(c,input,i,v,off,pulse,options.autoBrake!==false)
+  if(c.air&&!c.air.settling){
+    c.accel=-.0011*c.speed*c.speed;c.speed=Math.max(0,c.speed+c.accel*step)
+    c.brake=c.gas=c.lockSmoke=0;c.braking=false
+    c.spin-=c.speed*step/.364;c.frontSpin-=c.speed*step/.364
+  }else powertrain(c,input,i,Math.abs(c.speed),off,pulse,options.autoBrake!==false)
   c.impact=Math.max(0,c.impact-step)
   c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&!onDeck(i)&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb

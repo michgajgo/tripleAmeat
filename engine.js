@@ -2,7 +2,7 @@ import {serviceCue} from './damage.js'
 import {shoulderAudio} from './surface-audio.js'
 import {powerUnit} from './power-unit.js'
 
-let spatial,remoteGain,remoteTone,wind,rain
+let spatial,remoteGain,remoteTone,wind,rain,foamNoise
 let effects,engine,updateEngine,crash,lastCrash=-1,tools
 let ctx,master,road,intake,scrub,shift,previousGear,overrun,tunnelSend
 let shoulder,wetTyres,kerb,kerbGain,previousGas=0,lift
@@ -40,6 +40,7 @@ function init(){
   remoteGain=ctx.createGain();remoteGain.gain.value=0
   remoteTone.connect(remoteGain);remoteGain.connect(spatial);spatial.connect(effects);remoteTone.start()
   const noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=noise.getChannelData(0)
+  foamNoise=noise
   for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
   function noiseBand(type,freq,q,volume=0){
     const src=ctx.createBufferSource(),gain=ctx.createGain(),band=ctx.createBiquadFilter()
@@ -142,6 +143,22 @@ export function rival(lateral,along,speed,relative){
   spatial.positionX.setTargetAtTime(lateral,t,.04)
   spatial.positionZ.setTargetAtTime(-along,t,.04)
 }
+// A hollow slap, several short fibre snaps, then a thin trailing air sound.
+export function foamSound({speed,side}){
+  if(!audible()||!foamNoise)return
+  const now=ctx.currentTime,level=Math.min(1,speed/48)
+  const pan=ctx.createStereoPanner();pan.connect(effects)
+  pan.pan.setValueAtTime(side*.18,now);pan.pan.linearRampToValueAtTime(side*.83,now+.2)
+  for(const [offset,hz,gain,duration] of [[0,355,1.44,.072],[.008,2240,.45,.021],[.027,3700,.29,.034],[.049,1590,.28,.025],[.06,880,.18,.24]]){
+    const t=now+offset,src=ctx.createBufferSource(),band=ctx.createBiquadFilter(),amp=ctx.createGain()
+    src.buffer=foamNoise;band.type='bandpass';band.Q.value=.82
+    band.frequency.setValueAtTime(hz,t);band.frequency.exponentialRampToValueAtTime(hz*.46,t+duration)
+    amp.gain.setValueAtTime(0,t);amp.gain.linearRampToValueAtTime(gain*level,t+.002)
+    amp.gain.exponentialRampToValueAtTime(.0001,t+duration)
+    src.connect(band).connect(amp).connect(pan);src.start(t,Math.random(),duration)
+    if(offset===.06)src.onended=()=>pan.disconnect()
+  }
+}
 export function motor(car,env,tunnel=0,mix={}){
   if(car.release||car.service||Math.abs(car.speed)<.05){quiet();return}
   if(!audible())return
@@ -199,15 +216,16 @@ export function motor(car,env,tunnel=0,mix={}){
   set(intake.level,(.025+.115*pedal*pedal)*(.46+.54*fast))
   set(overrun.pitch,180+car.rpm*.043)
   set(overrun.level,(1-pedal)*Math.min(v/32,1)*(.12+.13*car.brake))
-  const onKerb=shoulder.update(car,v,env?.wet||0,set)
+  const rolling=car.air&&!car.air.settling?0:1
+  const onKerb=shoulder.update(car,v*rolling,env?.wet||0,set)
   set(road.pitch,112+v*.3)
-  set(road.level,.016+fast*.071+car.impact*.6,.028)
+  set(road.level,(.016+fast*.071+car.impact*.6)*rolling,.028)
   set(kerb.frequency,Math.max(22,v*1.55),.01)
   set(kerbGain.gain,onKerb*.22*Math.min(1,v/22),.009)
   set(scrub.pitch,460+v*4.9)
-  set(scrub.level,Math.max(0,car.skid-.12)*.48+car.lockSmoke*.25)
+  set(scrub.level,rolling*(Math.max(0,car.skid-.12)*.48+car.lockSmoke*.25))
   set(wetTyres.pitch,1250+v*17)
-  set(wetTyres.level,(env?.wet||0)*fast*(.08+.09*(env?.rain||0))*(1-.95*tunnel),.055)
+  set(wetTyres.level,rolling*(env?.wet||0)*fast*(.08+.09*(env?.rain||0))*(1-.95*tunnel),.055)
 
 }
 

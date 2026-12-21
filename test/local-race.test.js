@@ -1,8 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {newCar} from '../drive.js'
+import {newCar,capacity,pitSpeed,speedLimit} from '../drive.js'
 import {localRace} from '../local-race.js'
-import {timingLine,wrap,length} from '../track.js'
+import {timingLine,wrap,length,pitEntry,inPitBox} from '../track.js'
+import {servicePlan} from '../damage.js'
+
+test('Rivals commit before the split, stop at their own box, serve their actual work and rejoin',()=>{
+  for(const reason of ['repair','wear','weather']){
+    const c=newCar(),race=localRace(c,{laps:20,level:2},()=>{},()=>{})
+    const [r,...others]=race.bots
+    for(const b of others)b.retired=true
+    Object.assign(r,{s:pitEntry-355,distance:wrap(pitEntry-355-timingLine),v:66,energy:0,launched:true})
+    if(reason==='repair'){r.condition.front=.35;r.condition.mounts[1]=.32;r.condition.flat=2}
+    if(reason==='wear')r.condition.rubber.fill(.16)
+    if(reason==='weather')Object.assign(c,{raining:true,rain:1,wet:.72})
+    let held=0,last=r.distance,expected
+    for(let n=0;n<7000;n++){
+      race.advance(.01)
+      assert.ok(r.distance>=last&&r.distance-last<1.2);last=r.distance
+      if(r.divided)assert.ok(r.v<=pitSpeed+.001&&!r.drs&&!r.ersPower)
+      if(r.service){
+        assert.ok(r.stop.reason===reason&&inPitBox(r.s,r.x,r.stop.box)&&!r.v)
+        held+=.01;expected=servicePlan(r.condition).duration
+      }
+      if(r.stops&&!r.pit)break
+    }
+    assert.equal(r.stops,1);assert.ok(!r.pit&&r.distance>length&&r.energy===capacity)
+    assert.ok(Math.abs(held-expected)<.02&&r.condition.front===1&&r.damage===0)
+    assert.equal(r.tyre,reason==='weather'?4:2)
+  }
+})
 
 // Stage a straight-line duel away from the grid, with real race stepping.
 function duel(level,index,lead,speed,x,side=0){
@@ -19,6 +46,33 @@ function duel(level,index,lead,speed,x,side=0){
     assert.equal(contacts,0)
   }}
 }
+
+test('Every skill reaches the player limits and uses the same energy on a straight',()=>{
+  for(const s of [1200,1700])for(const boost of [false,true]){
+    const charge=[]
+    for(const level of [0,1,2]){
+      const race=localRace(newCar(),{level,laps:1},()=>{},()=>{})
+      const [r,...rest]=race.bots
+      for(const b of rest)b.retired=true
+      Object.assign(r,{reaction:0,s,v:94,x:0,distance:wrap(s-timingLine),gear:8,gas:1,pass:boost?5:0,lane:0})
+      race.advance(1.2)
+      assert.equal(r.drs,s===1700);assert.equal(r.v,speedLimit(r.drs,boost))
+      assert.equal(r.energy<capacity,boost);charge.push(r.energy)
+    }
+    assert.equal(new Set(charge).size,1)
+  }
+})
+
+test('A failed pass between two rivals can hook a wheel, cause damage and end in a landing',()=>{
+  const race=localRace(newCar(),{laps:10,level:2},()=>{},()=>assert.fail('player far away'))
+  const [a,b,...rest]=race.bots
+  for(const r of rest)r.retired=true
+  for(const [r,s,x,v] of [[a,1300,0,86],[b,1305,1.55,43]])Object.assign(r,{s,x,v,travel:0,reaction:0,distance:wrap(s-timingLine)})
+  race.advance(.01)
+  assert.ok(a.air&&!b.air&&a.damage&&b.damage&&a.contacts===1&&b.contacts===1)
+  race.advance(4)
+  assert.ok(!a.air&&a.v<60/3.6&&!a.drs&&!a.ersPower&&a.s>1305)
+})
 
 test('Drivers vary their early defense by skill and keep a lane open once alongside',()=>{
   const covers=[0,1,2].map(level=>{
@@ -58,7 +112,7 @@ test('The field can pass a stationary driver and pro pace beats normal over a co
 })
 
 test('Lap targets count full circuits, with signed progress and no extra result after finishing',()=>{
-  for(const laps of [1,3,5,10]){
+  for(const laps of [1,3,5,10,20,25]){
     const c=newCar();let results=0,driver
     const race=localRace(c,{laps,level:1},(rows,lap,t,done)=>{
       driver=rows.find(r=>r.self);if(done){assert.equal(lap,laps);results++}

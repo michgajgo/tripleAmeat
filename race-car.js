@@ -644,7 +644,7 @@ export function makeCar(initial='apex',slicks=null){
       horizon.visible=level===3
       chassis.visible=wheels.visible=!(middle||far.visible||horizon.visible)
       if(solid){
-        contact.visible=level<2
+        contact.visible=level<2&&!signals.height
         flame(level<2&&!lift?signals.flame:0)
         const light=level<2?updateLamp(own.glow,signals.lit):0
         halo.visible=light>.04;halo.position.y=.31+lift;halo.material.opacity=light
@@ -730,7 +730,7 @@ export function makeCar(initial='apex',slicks=null){
     car.visible=!inside
     car.position.y=c.heave
     shadow.position.y=.025-(inside?0:c.lift||0)
-    shadow.visible=!inside
+    shadow.visible=!inside&&!c.air
     car.rotation.set(c.pitch,0,c.bodyRoll)
     const wet=env?.wet||0
     for(const panel of coated){
@@ -749,7 +749,7 @@ export function makeCar(initial='apex',slicks=null){
     fire(inside||c.service?0:c.rear.flame)
     const level=inside?0:updateLamp(glow,c.rear.lit)
     tailLamp.intensity=level*(1+.35*wet)
-    spill.visible=level>.02&&!c.lift
+    spill.visible=level>.02&&!c.lift&&!c.air
     if(spill.visible){
       spill.scale.set(.92+wet*.49,1.13+wet*2.6,1);spill.position.z=2.58+wet*.65
       spill.material.opacity=level*(.16+.44*wet)

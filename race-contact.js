@@ -27,7 +27,9 @@ export function resolvePairs(cars,length,now,contacts,send){
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
     const [id,a,ta]=cars[i],[other,b,tb]=cars[j]
     const ageA=(now-ta)*.001,ageB=(now-tb)*.001
-    if(a.service||b.service||ageA>.19||ageB>.19||a.divided!==b.divided)continue
+    const gap=Math.abs(a.s-b.s)
+    if(!ageA&&!ageB&&Math.min(gap,length-gap)>5.5+(Math.abs(a.v)+Math.abs(b.v))*window)continue
+    if(a.service||b.service||ageA>.19||ageB>.19||a.divided!==b.divided||Math.abs((a.air?.height||a.height||0)-(b.air?.height||b.height||0))>1.1)continue
     const alongA=a.v*Math.cos(a.travel??a.yaw),alongB=b.v*Math.cos(b.travel??b.yaw)
     let ds=b.s+alongB*ageB-a.s-alongA*ageA
     ds-=Math.round(ds/length)*length
@@ -49,7 +51,8 @@ export function resolvePairs(cars,length,now,contacts,send){
       const along=Math.max(-1,Math.min(1,station/2.5)),side=Math.abs(offset)<.24?0:Math.sign(offset)
       const fore=ns*cs+nx*sn,across=nx*cs-ns*sn
       // Exposed wheels hook on a side hit, converting relative speed to yaw.
-      const wheel=Math.abs(offset)>1.28&&Math.abs(station)<3.95&&Math.abs(across)>.54
+      const hook=station>3.7&&station<5.25&&Math.abs(offset)>1.2&&Math.abs(offset)<1.96&&vs*sign>13
+      const wheel=hook||Math.abs(offset)>1.28&&Math.abs(station)<3.95&&Math.abs(across)>.54
       const scrub=wheel?Math.min(11,Math.abs(vs*nx-vx*ns)*.23)*Math.min(1,normal/3):0
       const moment=(Math.max(-1,Math.min(1,offset))*fore-Math.max(-1.6,Math.min(1.6,station*.55))*across)*sign
       const spin=Math.max(-3,Math.min(3,moment*normal*.075))

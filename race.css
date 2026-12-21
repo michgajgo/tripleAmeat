@@ -266,6 +266,8 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .driverRow{display:flex;align-items:center;gap:.48em;padding:0 .68em 0 .38em;height:1.87em;border-top:1px solid #ffffff12}
 .driverRow b{width:1.5em;text-align:center}.driverRow i{width:.27em;height:1.05em;background:var(--livery)}.driverRow.isMe{background:#58edda;color:#06161b}.driverRow.isMe i{background:#072327}
 .finishOrder .driverRow{height:34px}.driverRow small{margin-left:auto;font-variant-numeric:tabular-nums}
+#raceTower .pitTag{color:#ffcf68;font-size:.78em;white-space:nowrap}#raceTower .isMe .pitTag{color:inherit}
+#raceTower .driverRow:has(.pitTag){gap:.3em;padding-right:.35em}
 @media(max-height:500px){#raceTower{top:21%;font-size:11px;min-width:6.4em}.driverRow{height:1.55em}.soloSetup{gap:10px}.soloTrack{padding:7px}.soloTrack svg{height:34px}.soloSetup label span{height:44px}.soloSetup legend{margin-bottom:4px}}
 @media(max-width:520px){#raceTower{top:18%;font-size:12px;min-width:6.6em}}
 @media(orientation:landscape) and (max-height:390px){
@@ -290,6 +292,10 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #raceDistance{float:right;color:#7ce4db;font-variant-numeric:tabular-nums;font-size:13px}
 .soloSetup label span{gap:5px;position:relative;height:58px;border:1px solid #3a4454;background:linear-gradient(#252e3b,#1a222e);color:#dce4ef;pointer-events:none;box-shadow:inset 0 1px #ffffff0e,0 2px 3px #0003}
 .soloSetup label span b{font:800 28px/1 'Barlow Condensed',sans-serif}
+.soloSetup .lapChoices{display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.soloSetup .lapChoices span{gap:3px;font-size:13px;white-space:nowrap}
+.soloSetup .lapChoices span b{font-size:24px}
+@media(max-width:460px){.soloSetup .lapChoices{grid-template-columns:repeat(3,minmax(0,1fr))}.soloSetup .lapChoices span{height:45px}}
 .soloSetup input{inset:0;margin:0;z-index:1;appearance:none}
 .soloSetup input:checked+span{background:#66f3da;color:#062a2b;border-color:#97ffec;box-shadow:inset 0 -3px #18bca6,0 0 16px #2be1c11f}
 .soloSetup input:checked+span:after{content:'';position:absolute;right:7px;top:6px;width:8px;height:4px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}

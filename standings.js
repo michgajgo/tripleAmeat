@@ -1,4 +1,5 @@
 export const gridGap=8
+export const raceLaps=[1,3,5,10,20,25]
 // Only the host advances checkpoints. Unwrap centreline samples across the
 // start seam, including reverse travel, and interpolate crossing timestamps.
 export class Standings {
@@ -7,7 +8,7 @@ export class Standings {
     this.line=line
     this.green=green
     this.solid=solid
-    this.laps=[1,3,5].includes(laps)?laps:1
+    this.laps=raceLaps.includes(laps)?laps:1
     this.entries=new Map()
   }
   initial(slot){return -10.8-(this.solid?slot*gridGap:0)}
