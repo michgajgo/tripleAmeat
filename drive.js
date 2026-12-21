@@ -1,5 +1,5 @@
 import {rearSignals,updateRear} from './rear-signals.js'
-import {waterLift,rainExposure,snowGrip,snowSlip} from './wet-grip.js'
+import {waterLift,surfaceGrip} from './wet-grip.js'
 import {monaco} from './circuit.js'
 import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
@@ -51,15 +51,14 @@ export function newCar(durability=true){
     durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
-    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,snow:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
+    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,wheelSlip:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   return c
 }
 // Lock at the weather change, before the first drops have faded in. Keep
 // the lock during the outgoing rain, but don't wait for the whole track to dry.
 export function updateSurface(c,env){
   c.wet=env.wet;c.rain=env.rain??0
-  c.snow=.74*(env.pack||0)+.26*(env.snow||0)
-  c.raining=env.weather==='flurry'||env.weather==='snow'||env.weather==='blizzard'||env.snow>.02||c.snow>.12||env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
+  c.raining=env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
   if(c.raining){c.drs=false;c.eligible=false}
 }
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
@@ -75,7 +74,7 @@ export function fitTyres(c,tyre,seconds){
   tyre=c.pendingTyre??tyre
   c.pendingTyre=null
   c.energy=capacity;c.ersPower=0;c.boost=false;c.drs=false;c.eligible=false
-  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null
+  c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null;c.wheelSlip=0
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
   c.wallCooldown=c.manualBrake=c.lockSmoke=c.heaveRate=0
@@ -98,8 +97,9 @@ function steering(c,input,options,v,pulse){
   c.wheelAngle=c.steer*range*(1-.24*(1-d.front))+.014*d.pull*Math.min(1,v/18)
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
-  const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*Math.sqrt(1-.57*c.brake*c.brake)
-  slideStep(d,step,Math.max(c.wet,c.snow),c.steer)
+  const combined=Math.sqrt(Math.max(.17,1-.57*c.brake*c.brake-.21*c.lockSmoke-.19*c.wheelSlip))
+  const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*combined
+  slideStep(d,step,c.wet,c.steer)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58*(1-.82*(d.slide||0))
   // Progressive saturation around the limit keeps countersteer responsive.
   const ceiling=lateral/Math.max(6,v),demand=Math.abs(requested)/ceiling
@@ -110,7 +110,7 @@ function steering(c,input,options,v,pulse){
   const kick=clamp(c.rebound/.132,-2.6,2.6)*step
   c.yaw+=(c.turnRate+d.spinRate)*step+kick;c.rebound-=kick
   d.spinRate=approach(d.spinRate,0,.19+.12*(1-d.rear))
-  const rearSlip=clamp(c.turnRate*(.055+.035*c.brake+.17*(1-d.rear)),-.21,.21)*c.skid
+  const rearSlip=clamp(c.turnRate*((.055+.035*c.brake+.17*(1-d.rear))*c.skid+.12*c.wheelSlip),-.21,.21)
   c.slipAngle=approach(c.slipAngle,rearSlip,.028+.045*c.wet)
   c.slip=c.speed*Math.sin(c.yaw-c.slipAngle)+(d.drift||0)
   const push=c.push*step/.055
@@ -159,17 +159,10 @@ function selectDirection(c,input){
 
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
-  const lead=Math.max(3,Math.round(v*(.25+.17*(1-c.gripScale)+.21*c.snow))),target=c.limit[wrap(i+lead)]*c.gripScale
+  const lead=Math.max(3,Math.round(v*(.25+.21*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
   if(v<target-8)return 0
   const decel=clamp((c.limit[i]*c.gripScale-target)*v/lead,0,24)
   return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)
-}
-
-// Water on the exposed sections builds up gradually and clears under cover.
-function contact(c,v){
-  const drain=c.tyre.code==='W'?.14:c.tyre.code==='I'?.1:0
-  const speed=clamp((v-30)/62,0,1)
-  return 1-c.wet*(.18+.82*rainExposure(c.s,c.x))*(.31+(.12-drain)*speed)
 }
 
 // Integrate the sprung mass at the fixed physics step. The wheels themselves
@@ -223,7 +216,8 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   // A wreck keeps enough drive to back off a barrier and reach its own stall.
   // Bleed off excess speed instead of snapping the car to the limp limit.
   const thrust=limp?(reverse?4.5:5.4)*c.gas:force*c.gas*(c.shift>.043?.32:1)*(.49+.51*d.body)
-  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
+  const lateralUse=Math.min(1,c.load*c.load)
+  const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*c.contactLoad*Math.sqrt(1-.36*lateralUse)*(1-.135*c.lockSmoke)
   const damageDrag=limp?Math.min(2.7,d.drag)*Math.min(1,v/24)+clamp((v-limpSpeed)*4,0,16):d.drag*Math.min(1,v/24)
   const slide=Math.max(d.slide||0,.47*(d.aqua||0))
   // The switch is latched. Only torque is interrupted by braking or a lockout.
@@ -238,8 +232,16 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   if(deploy&&brakeMargin>0&&v<=cap){
     assist=motorAssist(c,v,c.grip,c.gas*brakeMargin*clamp((cap-v)/1.5,.5,1),step)
   }
-  const overrun=!limp&&!reverse&&!c.limiter&&v>cap?Math.max(0,thrust-drag)+Math.min(5,(v-cap)*3):0
-  c.accel=approach(c.accel,direction*(thrust*(1-slide)+assist-overrun-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
+  // The rear axle cannot put full motor torque down while already carrying
+  // a lateral load. Pitch transfers weight back and kerb travel unloads it.
+  const torque=thrust*(1-slide)+assist
+  const axle=(14.8+.0038*v*v)*c.grip*c.contactLoad*(1+clamp(c.pitch*9,-.09,.065))
+  const available=axle*Math.sqrt(1-(.57+.18*c.wet)*lateralUse)
+  const driven=reverse||limp?torque:Math.min(torque,available)
+  const slip=clamp((torque-driven)/Math.max(1,torque),0,1)
+  c.wheelSlip=approach(c.wheelSlip,slip,slip>c.wheelSlip?.046:.105+.08*c.wet)
+  const overrun=!limp&&!reverse&&!c.limiter&&v>cap?Math.max(0,driven-drag)+Math.min(5,(v-cap)*3):0
+  c.accel=approach(c.accel,direction*(driven-overrun-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
   if(!limp&&Math.abs(c.speed)>=cap&&direction*c.accel>0)c.accel=0
   if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
@@ -253,7 +255,7 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   c.rpm=approach(c.rpm,target,.034)
   updateRear(c.rear,step,c.pit||limp||reverse?0:v,c.gas>.86&&c.rpm>9500,
     c.gas>.55&&(throttle<.25||brake>.4||auto>.12),c.ersPower/delivery,-c.accel,c.raining)
-  c.spin=(c.spin-c.speed*step/.364)%(Math.PI*2)
+  c.spin=(c.spin-c.speed*step/.364*(1+.55*c.wheelSlip))%(Math.PI*2)
   c.frontSpin=(c.frontSpin-c.speed*step/.364*(1-clamp(c.lockSmoke*1.65,0,1)))%(Math.PI*2)
 }
 
@@ -280,9 +282,8 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.gravel=off&&runoff(i)
   updateCondition(c,v,step,off)
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
-  const ice=snowSlip(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.snow,c.load,step)
-  const patch=Math.min(contact(c,v),snowGrip(c.snow,c.s,c.x))*(1-c.condition.gripLoss)*(1-Math.max(.55*lift,.38*ice))
-  c.gripScale=Math.sqrt(patch)*(1-.09*c.snow)
+  const patch=surfaceGrip(c.tyre.code,c.s,c.x,v,c.wet)*(1-c.condition.gripLoss)*(1-.55*lift)
+  c.gripScale=Math.sqrt(patch)
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}

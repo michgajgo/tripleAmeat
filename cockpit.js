@@ -363,7 +363,7 @@ function controls(wheel,m){
 function backPanel(id){
   if(id!=='apex')return surface(1024,512,g=>{
     const t=teams[id],f=id==='ferrari'
-    g.fillStyle=f?'#ce1426':'#192c4e';g.fillRect(0,0,1024,512)
+    g.fillStyle=f?'#ce1426':id==='mclaren'?'#f86e00':'#192c4e';g.fillRect(0,0,1024,512)
     g.fillStyle='#141922';g.fill(new Path2D('M250 0H774L702 116Q512 200 322 116Z'))
     for(const s of [-1,1]){
       g.save();g.translate(512,0);g.scale(s,1)
@@ -536,8 +536,8 @@ export function makeCockpit(initial='apex'){
       reskin(gloves.back.map,backPanel(id))
     }
     m.id=id
-    m.gold.color.setHex(apex?t.trim:t.paint)
-    m.podMat.color.setHex(apex?0xd5dbe3:id==='ferrari'?0xff4653:0x788aba)
+    m.gold.color.setHex(apex||id==='mclaren'?t.trim:t.paint)
+    m.podMat.color.setHex(apex||id==='mclaren'?0xd5dbe3:id==='ferrari'?0xff4653:0x788aba)
     gloves.leather.color.setHex(t.suit)
     gloves.thread.color.setHex(apex?0xe9ae5c:0xffffff)
     gloves.welt.color.setHex(apex?0xb18455:0xf2f4f9)

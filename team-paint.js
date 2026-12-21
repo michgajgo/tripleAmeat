@@ -1,4 +1,5 @@
 import {paintedTexture,type,sides,monocoqueMap,engineMap,sidepodMap,wingMap,rearFlapMap,sponsorMap,cockpitMap} from './apx-livery.js'
+import {papayaMap} from './papaya.js'
 
 // Draw into the actual loft UVs. The long axis runs from the tail to the nose.
 const white='#f7f9ff',carbon='#10121a',navy='#172947',red='#d60d2c',sun='#ffda16',scarlet='#fa233a'
@@ -40,6 +41,7 @@ function bull(g,s){
 function base(g,color){g.fillStyle=color;g.fillRect(0,0,g.canvas.width,g.canvas.height)}
 export function teamMap(team,part){
   if(team==='apex')return original[part]()
+  if(team==='mclaren')return papayaMap(part)
   const f=team==='ferrari',paint=f?red:navy
   if(part==='nose')return paintedTexture(1024,3072,g=>{
     base(g,paint)

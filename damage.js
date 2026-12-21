@@ -61,7 +61,7 @@ export function updateCondition(c,v,dt,off){
   for(let i=0;i<4;i++){
     const side=i%2?1:-1,front=i<2
     const load=clamp(1-side*c.load*.33+(front?1:-1)*clamp(-c.accel*.013,-.19,.37),.36,1.8)
-    const scrub=front?c.lockSmoke*12+c.brake*.72:c.gas*.26
+    const scrub=front?c.lockSmoke*12+c.brake*.72:c.gas*.26+(c.wheelSlip||0)*3.4
     const edge=c.kerb&&side*c.x>0?1.9:1
     const abrasion=wear*(load+scrub)*edge*(off&&c.gravel?1.18:1)
     d.rubber[i]=Math.max(0,d.rubber[i]-abrasion)

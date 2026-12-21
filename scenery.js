@@ -115,7 +115,7 @@ const frag=`
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
-uniform float snowPack,mirrorPass,mirrorOn;
+uniform float mirrorPass,mirrorOn;
 uniform mat4 reflectionMatrix;
 uniform sampler2D reflectedScene;
 varying vec3 world, tone;
@@ -325,17 +325,6 @@ void main(){
     float grain=fract((n.x+n.y)*n.z);
     col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
   }
-  if(snowPack>.003&&ground&&exposed>.01){
-    // Snow catches along the shoulders first. Twin contact paths stay darker.
-    float crust=noise2(world.xz*.67)*.54+texture2D(asphalt,p*.46).r*.82;
-    float depth=snowPack*exposed;
-    float fill=smoothstep(.17,1.03,depth+.51*(crust-.5));
-    if(id==1)fill*=mix(.54,.91,smoothstep(3.8,7.6,abs(p.x)))*(1.-tracks*.63);
-    else if(id==9||id==10)fill*=.37;
-    else fill=clamp(fill+depth*.3,0.,.98);
-    col=mix(col,vec3(.775,.841,.905)*(.86+.21*crust),fill);
-    albedo=mix(albedo,vec3(1.),fill);
-  }
   col*=skyTint*lightLevel;
   ${monaco?`if(id==1||id==10||id==9){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
@@ -399,7 +388,7 @@ void main(){
   float lampFootprint=0.;
   if(uLamp>.002&&(id==1||id==2||id==3||id==9||id==10)){
     float spacing=${lampSpacing.toFixed(1)};
-    float rainy=smoothstep(.04,.55,uRain+snowPack);
+    float rainy=smoothstep(.04,.55,uRain);
     float nearest=floor(p.y/spacing+.5);
     float pool=0.;
     float lat=(abs(p.x)-${(lampX-5.9).toFixed(2)})/mix(10.2,6.7,rainy);
@@ -408,7 +397,7 @@ void main(){
       pool+=exp(-ds*ds-lat*lat);
     }
     float exposure=mix(1.,.26,smoothstep(.26,.78,lightLevel));
-    lampFootprint=(pool/(1.+.38*pool))*uLamp*(1.-.42*snowPack)*exposure*mix(1.46,.91,rainy);
+    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.46,.91,rainy);
     col+=(col*.71+tone*vec3(.36,.31,.24))*lampFootprint;
     // Keep the road legible on a rainy night with diffuse light, not glare.
     if(id==1)col+=vec3(.084,.087,.092)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
@@ -1206,7 +1195,6 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
-  mat.uniforms.snowPack={value:0}
   const reflection=wetReflection(scene,mat.uniforms)
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
@@ -1392,10 +1380,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
     u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
-    u.snowPack.value=env.pack;u.uRain.value=env.rain;u.uTime.value+=dt
+    u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms
-    bu.uLamp.value=env.lamp*(1-.62*env.snow);bu.uRain.value=env.rain+env.snow
+    bu.uLamp.value=env.lamp;bu.uRain.value=env.rain
     beams.visible=env.lamp>.015
   }
   update.dispose=()=>{

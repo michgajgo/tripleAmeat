@@ -12,6 +12,7 @@ import {suzuka,monaco} from './circuit.js'
 import {landscape,markerPlan} from './scenery.js'
 import {at,trackside,clamp,heading,wrap,pitStart,teamBox,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
 import {makeCar} from './race-car.js'
+import {loadSlicks} from './slicks.js'
 import {makeCockpit} from './cockpit.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
@@ -71,7 +72,8 @@ export async function createGame(view,options,events){
   Object.assign(sun.shadow.camera,{near:1,far:150})
   sun.shadow.bias=-.00022;sun.shadow.normalBias=.015
   let dirty=true
-  ;[contacts,chunks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)))])
+  let slicks
+  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(16,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   atmosphere=makeAtmosphere(scene)
@@ -86,7 +88,7 @@ export async function createGame(view,options,events){
   crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null
   scene.fog=new T.FogExp2(0xffffff,0)
-  const {mesh:car,animate:animateCar,setTeam,makeGhost,pieces,spares}=makeCar(options.team);scene.add(car)
+  const {mesh:car,animate:animateCar,setTeam,makeGhost,pieces,spares}=makeCar(options.team,slicks);scene.add(car)
   const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares,options.team)
   let repair=null,inspection=null
   const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
@@ -516,7 +518,7 @@ export async function createGame(view,options,events){
     sun.target.position.copy(p).addScaledVector(front,9)
     sun.position.copy(sun.target.position).add(lightVector)
     const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
-    const rainSoftness=1-.25*clamp(env.rain/.55,0,1)-.43*env.snow
+    const rainSoftness=1-.25*clamp(env.rain/.55,0,1)
     const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?42:60)
     if(!lampGain)for(const lamp of lampLights)lamp.intensity=0
     else for(let k=0;k<2;k++){
@@ -634,14 +636,14 @@ export async function createGame(view,options,events){
     sparks(delta,p,side,front,c)
     const smokeWasActive=smoke.active
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
-    const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.snow*40)}/${Math.round(env.pack*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
+    const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
     atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
-    if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain+env.snow>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
+    if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
       const shadowMs=options.quality==='high'&&!software?0:economical?64:32
       if(!running||dirty||now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}

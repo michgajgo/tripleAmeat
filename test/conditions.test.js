@@ -4,6 +4,19 @@ import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER,FIXED_TIME}
 
 function seeded(seed=42){return()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 
+test('A passing shower dries more slowly at night; the last daylight is diffuse',()=>{
+  function afterRain(time){
+    const sky=createConditions({weather:'storm',time})
+    sky.advance(20);sky.cycleWeather()
+    const after=sky.advance(20)
+    assert.equal(after.weather,'clear');assert.equal(after.rain,0)
+    return after.wet
+  }
+  assert.ok(afterRain(.48)<afterRain(.96))
+  const sunset=createConditions({time:.76}).env
+  assert.ok(sunset.day>0&&sunset.sunIntensity===0&&sunset.lightsOn)
+})
+
 test('One day lasts 20 minutes and time wraps',()=>{
   const c=createConditions({random:seeded(),time:8/24})
   assert.equal(DAY_SECONDS,1200)

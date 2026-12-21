@@ -45,26 +45,13 @@ export function waterLift(body,s,x,v,rain,wet,code,load,dt){
   return body.aqua
 }
 
-// Fresh powder and compressed tracks both cost grip. Steering on a loaded
-// tyre or crossing an uneven patch at speed can tug one axle out of line.
-export function snowGrip(amount,s,x){
-  return 1-.53*amount*(.09+.91*rainExposure(s,x))
-}
-export function snowSlip(body,s,x,v,amount,load,dt){
-  if(!amount&&!body.ice)return 0
-  const layer=amount*rainExposure(s,x)
-  const lateral=clamp(load||0,-1,1)
-  const speed=clamp((v-44+24*layer)/34,0,1)
-  const patch=pool(s,x)
-  const target=layer*speed*(.43*Math.abs(lateral)+.34*patch)
-  const prev=body.ice||0
-  body.ice=target+(prev-target)*Math.exp(-dt/(target>prev?.14:.53))
-  if(body.ice<.0001)body.ice=0
-  if(target>.001){
-    const tug=clamp(.85*Math.sin(s*2*Math.PI*71/length+.8*x)-lateral,-1,1)*target
-    body.rotation??=0
-    body.drift=clamp((body.drift||0)+dt*9.7*tug,-9,9)
-    body.omega=clamp((body.omega||0)+dt*4.9*tug,-10,10)
-  }
-  return body.ice
+// A thin film still affects the rubber below the aquaplaning threshold.
+// Slicks have more dry contact area; grooves pay back as the film deepens.
+export function surfaceGrip(code,s,x,v,wet){
+  const film=wet*(.18+.82*rainExposure(s,x))
+  const rolling=clamp((v-14)/22,0,1),speed=clamp((v-30)/62,0,1)
+  const dry=code==='S'?.032:code==='H'?-.025:code==='W'?-.132:code==='I'?-.071:0
+  const grooves=code==='W'?.182*film*film:code==='I'?.133*film:0
+  const spray=film*speed*(code==='W'?.022:code==='I'?.051:.12)
+  return 1-.31*film-spray+rolling*(dry*(1-film)+grooves)
 }
