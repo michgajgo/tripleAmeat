@@ -3,7 +3,7 @@ import {waterLift,surfaceGrip} from './wet-grip.js'
 import {monaco} from './circuit.js'
 import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
-import {incident,regulatedDistance} from './race-control.js'
+import {regulatedDistance} from './race-control.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './damage.js'
@@ -38,7 +38,6 @@ const plan=speedPlan(1)
 export function rivalImpact(c,hit){
   if(!c||c.service||!Number.isFinite(hit?.dv)||!Number.isFinite(hit.dx)||!Number.isFinite(hit.force))return
   const force=clamp(hit.force,0,1)
-  incident(c,'impact',hit.normal)
   const side=Math.sign(Number(hit.side)||0),along=clamp(Number(hit.along)||0,-1,1)
   applyDamage(c,clamp(Number(hit.normal)||0,0,100),side,along)
   const severe=startSlide(c.condition,hit,c.speed,c.wet)
@@ -136,7 +135,6 @@ function steering(c,input,options,v,pulse){
       const impact=clamp(Math.abs(c.slip)/12+.12,.18,1)
       pulse(impact,Math.round(48+impact*90))
       const normal=Math.abs(c.slip),tangent=c.speed*Math.max(0,Math.cos(c.yaw))
-      incident(c,'wall',normal)
       c.wall=divided||monaco?0:runoff(c.s)?2:1
       if(!divided)launch(c,c.speed,normal,side,1,c.wall===2?'tyre':'wall')
       applyDamage(c,normal*(c.wall===2?.71:1),side,travelSide*c.yaw>.07?(c.speed<0?-1:1):.28,true)

@@ -41,15 +41,15 @@ function assembly(parent){
   function add(mat,geo,x=0,y=0,z=0){
     if(!pieces.has(mat))pieces.set(mat,[])
     geo.translate(x,y,z)
-    const part=geo.index?geo.toNonIndexed():geo
-    if(!mat.map&&!mat.bumpMap&&!mat.normalMap)part.deleteAttribute('uv')
-    pieces.get(mat).push(part)
+    if(!geo.index)geo.setIndex(Array.from({length:geo.attributes.position.count},(_,i)=>i))
+    if(!mat.map&&!mat.bumpMap&&!mat.normalMap)geo.deleteAttribute('uv')
+    pieces.get(mat).push(geo)
   }
   function block(mat,p,w,h,d,r=0,tilt=0){
-    const box=r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d)
+    const box=r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d)
     add(mat,box.rotateZ(tilt),...p)
   }
-  function dome(mat,p,w,h,d,tilt=0){add(mat,new T.SphereGeometry(1,18,12).scale(w,h,d).rotateZ(tilt),...p)}
+  function dome(mat,p,w,h,d,tilt=0){add(mat,new T.SphereGeometry(1,13,8).scale(w,h,d).rotateZ(tilt),...p)}
   function tube(mat,points,r,n=12,segments=9){
     const path=points.length===2?new T.LineCurve3(...points.map(p=>V(...p))):new T.CatmullRomCurve3(points.map(p=>V(...p)))
     add(mat,new T.TubeGeometry(path,points.length===2?1:n,r,segments))
@@ -224,7 +224,7 @@ function instrument(wheel,m){
   const color=new T.Color()
   const polarizer=g.createLinearGradient(0,0,90,210)
   polarizer.addColorStop(0,'#cce5ff29');polarizer.addColorStop(.37,'#bdd7fa0a');polarizer.addColorStop(.375,'#92c9ef02');polarizer.addColorStop(1,'#18315b15')
-  let previous='',lit=-1
+  let previous='',lit=-1,lastGear,nextRefresh=0
   function text(s,x,y,size,tone='#f4f7ff'){
     g.font=`800 ${size}px 'Barlow Condensed',sans-serif`;g.fillStyle=tone;g.fillText(s,x,y)
   }
@@ -235,12 +235,16 @@ function instrument(wheel,m){
       for(let i=0;i<15;i++)row.setColorAt(i,color.setHex(i>=n?0x343942:i<5?0x2dff84:i<11?0xff3734:0x79cfff))
       row.instanceColor.needsUpdate=true;lit=n
     }
+    // LEDs and gear shifts are immediate. The LCD upload is independent
+    // of steering and of the display's presentation frequency.
+    const now=performance.now()
+    if(gear===lastGear&&now<nextRefresh)return
     const charge=energyPercent(car)
     const clock=Math.floor((car.elapsed||0)*10)
     const tyres=car.condition.rubber,life=Math.round(100*Math.min(tyres[0],tyres[1],tyres[2],tyres[3]))
     const key=`${m.id}/${life}/${clock}/${speed}/${gear}/${rpm}/${car.drs}/${car.eligible}/${car.limiter}/${car.tyre.code}/${car.lap}/${Math.round(car.gas*16)}/${Math.round(car.brake*16)}/${charge}/${car.boost}`
     if(previous===key)return
-    previous=key
+    previous=key;lastGear=gear;nextRefresh=now+32
     g.fillStyle='#04060a';g.fillRect(0,0,384,184)
     const ferrari=m.id==='ferrari'
     const mode=car.limiter?'PIT':car.drs||car.eligible?'DRS':car.boost?'OVT':'ERS'

@@ -3,7 +3,7 @@ import {Standings} from './standings.js'
 import {length,timingLine,isCircuit} from './circuit.js'
 import {RED_MS} from './launch.js'
 import {openLinks} from './room-links.js'
-import {raceControl} from './race-control.js'
+import {raceControl,hazardLevel} from './race-control.js'
 
 export const MAX_PLAYERS=10,CODE_LENGTH=6
 const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -31,10 +31,9 @@ const player=(id,slot,name)=>({id,slot,color:PLAYER_COLORS[slot],name:driverName
 function carState(s){
   if(!s||!Number.isFinite(s.s)||!Number.isFinite(s.x))return null
   const n=(x,a,b)=>Number.isFinite(x)?Math.round(Math.min(b,Math.max(a,x))*1000)/1000:0
-  const a=s.alert
-  const alert=Number.isSafeInteger(a?.id)&&a.id>0&&[1,2,3,4].includes(a.level)&&Number.isFinite(a.s)&&Number.isFinite(a.x)?
-    {id:a.id,s:n(a.s,0,length-.001),x:n(a.x,-30,40),level:a.level,kind:['barrier','foam','edge'].includes(a.kind)?a.kind:'impact'}:undefined
-  return {alert,pit:!!s.pit,disabled:!!s.disabled,s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,lit:!!s.lit,flame:n(s.flame,0,1),tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs,
+  const hazards=Array.isArray(s.hazards)?s.hazards.slice(-6).filter(a=>Number.isSafeInteger(a?.id)&&a.id>0&&hazardLevel(a.kind,a.s,a.x))
+    .map(({id,kind,s,x})=>({id,kind,s,x})):undefined
+  return {hazards,pit:!!s.pit,disabled:!!s.disabled,s:n(s.s,0,length-.001),x:n(s.x,-30,40),yaw:n(s.yaw,-Math.PI,Math.PI),v:n(s.v,-30,140),st:n(s.st,-1,1),b:!!s.b,lit:!!s.lit,flame:n(s.flame,0,1),tyre:Math.round(n(s.tyre,0,4)),drs:!!s.drs,
     height:n(s.height,0,9),airPitch:n(s.airPitch,-16,16),airRoll:n(s.airRoll,-24,24),
     travel:n(s.travel??s.yaw,-Math.PI,Math.PI),damage:Math.round(n(s.damage,0,0x3ffffff)),service:!!s.service,divided:!!s.divided,recovery:Math.round(n(s.recovery,0,65535)),lift:n(s.lift,0,.18),out:n(s.out,0,.6)}
 }

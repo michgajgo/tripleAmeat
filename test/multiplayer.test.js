@@ -107,6 +107,9 @@ test('Only the host changes flags and broadcasts a shared VSC with individual fo
   const original=Date.now;t.after(()=>{Date.now=original});Date.now=()=>startAt+6300
   host.sendState({s:6800,x:1,v:42});guest.sendState({s:6780,x:-1,v:45,damage:16})
   await new Promise(resolve=>setTimeout(resolve,125))
+  assert.equal(seen.at(-1)[0].level,0)
+  guest.sendState({s:6780,x:-1,v:45,damage:16,hazards:[{id:1,s:6790,x:0,kind:'wing'}]})
+  await new Promise(resolve=>setTimeout(resolve,125))
   assert.equal(seen.at(-1)[0].phase,'vsc');assert.ok(seen.at(-1)[1].room<20)
   guest.setFlags(false);assert.equal(host.getState().flags,true)
   host.setFlags(false);assert.equal(guest.getState().env.flags,false)

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {fracture} from './foam.js'
+import {reportDebris} from './race-control.js'
 import {at,wrap,heading,barrierX,tracksideX,roadHalf,apronEnd,pitEntry,length,clamp,hill,angleDelta} from './track.js'
 
 function makeBoard(label){
@@ -23,7 +24,7 @@ function makeBoard(label){
 // trajectory in road coordinates, independent spin and damped bounces.
 export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
   const active=[],position=new T.Vector3()
-  const updating=new Set()
+  const updating=new Set(),wheels=new Set()
   const models=new Map()
   const boards=plan.map(({s,side,label})=>{
     if(side>0&&(s<apronEnd||s>=pitEntry))side=-1
@@ -37,7 +38,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
   })
   function clear(){
     for(const f of active)if(!f.board)scene.remove(f.obj)
-    active.length=0
+    active.length=0;wheels.clear()
     for(const b of boards){
       b.shards?.dispose();b.shards=null;b.down=false;b.part.visible=b.obj.visible=true
       at(b.s,b.x,.94,b.obj.position)
@@ -45,7 +46,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     }
   }
   clear()
-  function hit(c){
+  function hit(c,owner=c){
     if(c.pit||c.service||(c.air?.height??c.height)>1.4||Math.abs(c.x)<roadHalf-3||Math.abs(c.speed)<.1)return false
     for(const b of boards){
       if(b.down)continue
@@ -64,7 +65,7 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
         const u=cell.x-contact,proximity=1/(1+Math.hypot(u,cell.y+.21)*1.65)
         const kick=Math.min(54,speed*(.24+.62*proximity)*(.65+.45*Math.random()))*(cell.leg?.42:1)
         const obj=new T.Group(),part=new T.Group()
-        active.push({obj,part,board:b.shards,cell,origin:b.s,s:b.s,x:b.x+cell.x,height:.94+cell.y,
+        active.push({obj,part,owner,board:b.shards,cell,origin:b.s,s:b.s,x:b.x+cell.x,height:.94+cell.y,
           v:dir*Math.cos(travel)*kick,vx:dir*Math.sin(travel)*kick+kick*(.37*u+.06*side+.24*(Math.random()-.5)),
           vy:Math.min(10,.35+kick*(.1+.27*Math.random())*(1+cell.y*.45)),
           spin:dir*(2+kick*(.22+Math.random()*.59))*(cell.y<-.36?-1:1),
@@ -77,9 +78,9 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     return false
   }
   function hitWheel(c){
-    if(c.service||c.pit||c.air?.height>.7||Math.abs(c.speed)<3)return
-    for(const f of active){
-      if(!f.wheel||f.height>.88||f.age<.68||f.age<f.nextContact)continue
+    if(!wheels.size||c.service||c.pit||c.air?.height>.7||Math.abs(c.speed)<3)return
+    for(const f of wheels){
+      if(f.height>.88||f.age<.68||f.age<f.nextContact)continue
       const ds=wrap(f.s-c.s+length/2)-length/2,dx=f.x-c.x
       if(Math.abs(ds)>3.2||Math.abs(dx)>3.2)continue
       const yaw=c.yaw+(c.condition.rotation||0),cs=Math.cos(yaw),sn=Math.sin(yaw)
@@ -88,12 +89,12 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
       const relative=c.speed*Math.cos(c.yaw)-f.v,side=Math.sign(across)||1
       if(Math.abs(relative)<3)continue
       const force=Math.min(1,Math.abs(relative)/75),normal=force*(Math.abs(across)>.46?20:10)
-      f.asleep=false;f.age=0;f.nextContact=1.25;f.v+=relative*.61
+      f.asleep=false;f.reported=false;f.age=0;f.nextContact=1.25;f.v+=relative*.61
       f.vx=side*(1.8+force*6);f.vy=1.5+force*5;f.spin=side*(8+force*18);f.tilt=0
       return {side,along:Math.sign(along),wheel:true,normal,force,dv:-relative*.09,dx:-side*.21*force,spin:-side*force,sideSpeed:-side*force*3}
     }
   }
-  function release(car,event,source=parts){
+  function release(car,event,source=parts,owner=car){
     const {index,side,normal,speed}=event,c=event.s==null?car:event
     const wheel=index<4,sign=wheel?(index%2?1:-1):side||1
     const obj=source[index].clone(true)
@@ -110,12 +111,13 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     const offset=new T.Vector3(wheel?sign*(z>0?.84:.79):0,h-.36,-z)
     obj.rotation.set(pitch,-c.yaw,roll,'YXZ');offset.applyEuler(obj.rotation)
     const v=speed*(wheel?.92:.71),kick=Math.min(9,normal*.18),impact=wheel?.67:1
-    const f={obj:root,part:obj,wheel,source,origin:c.s,s:wrap(c.s-offset.z),x:c.x+offset.x,
+    const f={obj:root,part:obj,wheel,source,owner,origin:c.s,s:wrap(c.s-offset.z),x:c.x+offset.x,
       height:Math.max(wheel?.365:.145,.36+offset.y+(air?.height??c.height??0)),
       vx:v*Math.sin(travel)+(c.drift||0)-omega*offset.z*.58+sign*(2+kick*impact),
       vy:clamp((air?.vz||0)+1.85+kick*(wheel?.55:1.05),-4,11),v:v*Math.cos(travel)-omega*offset.x,
       spin:sign*Math.max(6,Math.min(34,Math.abs(speed)*.37+kick)),tilt:0,age:0}
     active.push(f)
+    if(wheel)wheels.add(f)
     scatter?.(wheel?'rubber':'carbon',{...f,speed:Math.abs(speed),side:sign,travel,direction:Math.sign(speed),normal})
   }
   function update(c,dt){
@@ -148,6 +150,14 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
           if(f.vy< -3.5&&!f.wheel&&!f.board)scatter?.('carbon',{...f,height:radius,speed:Math.abs(f.v),side:Math.sign(f.vx),travel:0,direction:Math.sign(f.v),normal:6})
           f.height=radius;f.vy=f.vy<-.8?-f.vy*(f.wheel?.49:f.board?.29:.21):0
           if(f.wheel&&!f.vy)f.tilt=clamp(tilt+h*clamp((24-Math.abs(f.v))*.09,.14,1.9),0,1)
+          // Ignore the initial contact, airborne passes and pieces sliding
+          // off the road. A leg or a speck of foam is not an obstruction.
+          if(f.owner&&!f.reported&&!f.vy&&f.age>.16&&Math.abs(f.vx)<1.4&&Math.abs(f.v)<(f.wheel?12:4)&&
+             Math.abs(f.x)<roadHalf&&(!f.board||!f.board.reported&&!f.cell.leg&&f.cell.radius>=.105)){
+            reportDebris(f.owner,f.board?'foam':f.wheel?'wheel':'wing',f.s,f.x)
+            f.reported=true
+            if(f.board)f.board.reported=true
+          }
         }
         const drag=Math.exp(-h*(ground?(f.wheel?.74+tilt*2.6:3.7):f.board?f.pressure||.25:f.wheel?.12:.38+.63*Math.abs(Math.sin(r.x))))
         f.v*=drag;f.vx*=drag;f.spin*=drag
@@ -192,17 +202,18 @@ export function makeDebris(scene,parts,plan=[],factory=makeBoard,scatter){
     return moving
   }
   function drop(source){
-    for(let i=active.length-1;i>=0;i--)if(active[i].source===source){scene.remove(active[i].obj);active.splice(i,1)}
+    for(let i=active.length-1;i>=0;i--)if(active[i].source===source){wheels.delete(active[i]);scene.remove(active[i].obj);active.splice(i,1)}
   }
   function sweep(s){
     const near=pos=>Math.abs(wrap(pos-s+length/2)-length/2)<90
+    for(const f of active)if(f.board&&near(f.s))f.board.swept=true
     for(let i=active.length-1;i>=0;i--){
       const f=active[i]
-      if(!near(f.origin)&&!(near(f.s)&&!f.board))continue
-      if(!f.board)scene.remove(f.obj)
+      if(f.board?!f.board.swept:!near(f.s))continue
+      if(!f.board){wheels.delete(f);scene.remove(f.obj)}
       active.splice(i,1)
     }
-    for(const b of boards)if(b.shards&&near(b.s)){
+    for(const b of boards)if(b.shards?.swept){
       b.shards.dispose();b.shards=null;b.obj.visible=false
     }
   }
