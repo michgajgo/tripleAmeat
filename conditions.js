@@ -9,10 +9,11 @@ export const FIXED_TIME=.5
 export const WEATHER={
   clear:{label:'맑음',cloud:.15,rain:0,wind:.18},
   cloudy:{label:'흐림',cloud:.62,rain:0,wind:.34},
-  rain:{label:'비',cloud:.88,rain:.55,wind:.55},
+  light:{label:'적은 비',cloud:.72,rain:.21,wind:.39},
+  rain:{label:'중간 비',cloud:.88,rain:.61,wind:.55},
   storm:{label:'강한 비',cloud:1,rain:1,wind:.92},
 }
-const ORDER=['clear','cloudy','rain','storm'],WEIGHTS=[.32,.30,.24,.14]
+const ORDER=Object.keys(WEATHER),WEIGHTS=[.32,.27,.17,.15,.09]
 const mix=(a,b,t)=>a+(b-a)*t
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 function smoothstep(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
@@ -59,7 +60,8 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
       hemiSky:mix3([.34,.44,.68],[.878,.925,1],day),
       hemiGround:mix3([.15,.17,.23],[.41,.37,.35],day),
       envIntensity:(.34+.56*day)*(1-.35*cloud),
-      fogColor,fogFactor:1+.35*cloud+1.5*rain,
+      // Rain extinction in inverse metres, independent of the graphics draw distance.
+      fogColor,rainFog:.0115*smoothstep(.25,1,rain),
       sunPower:day*(1-.7*cloud)*(1-.2*rain),
       lamp,lightsOn:lamp>.04,
       fixedTime:timeLocked,fixedWeather:weatherLocked,
@@ -80,8 +82,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
           current=pick(current);to={...WEATHER[current]}
           blend=0;elapsed=0;duration=rollDuration()
         }
-        const targetRain=to.rain>0.08?1:0
-        const targetWet=targetRain?1:to.cloud>.75?.45:0
+        const targetWet=clamp(to.rain*1.12,0,1)
         wet+=(targetWet-wet)*(1-Math.exp(-dt/(targetWet>wet?3:20)))
       }
     }
@@ -103,11 +104,15 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     env=measure()
     return env
   }
-  // Start a fresh random weather state at once, then hold it for a new 3-5 min turn.
-  function randomizeWeather(){
+  // The HUD steps through the choices in order. Natural changes stay random.
+  function cycleWeather(){
+    return changeWeather(ORDER[(ORDER.indexOf(current)+1)%ORDER.length])
+  }
+  function randomizeWeather(){return weatherLocked?env:changeWeather(pick(current))}
+  function changeWeather(choice){
     if(weatherLocked)return env
     from={cloud:env.cloud,rain:env.rain,wind:env.wind}
-    current=pick(current);to={...WEATHER[current]}
+    current=choice;to={...WEATHER[current]}
     blend=0;elapsed=0;duration=rollDuration()
     env=measure()
     return env
@@ -146,5 +151,5 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     env=measure()
     return env
   }
-  return {advance,randomizeTime,randomizeWeather,setFixed,snapshot,applySnapshot,get env(){return env},get fixedTime(){return timeLocked},get fixedWeather(){return weatherLocked}}
+  return {advance,randomizeTime,cycleWeather,randomizeWeather,setFixed,snapshot,applySnapshot,get env(){return env},get fixedTime(){return timeLocked},get fixedWeather(){return weatherLocked}}
 }

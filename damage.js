@@ -12,7 +12,7 @@ export function setDurability(c,enabled){
   if(c.durability===enabled)return
   const current=c.condition,next=enabled&&c.savedParts?c.savedParts:newCondition()
   current.fragments.length=0;current.shake=0
-  for(const key of ['spinRate','omega','rotation','slide','drift'])next[key]=current[key]??0
+  for(const key of ['spinRate','omega','rotation','slide','drift','aqua'])next[key]=current[key]??0
   c.durability=enabled;c.savedParts=enabled?null:current;c.condition=next
   if(limping(next)||next.rear<.48){c.drs=false;c.eligible=false}
 }
@@ -23,7 +23,7 @@ export function applyDamage(c,normal,side,along,glancing=false){
   const front=along>=0,axle=front?0:2,corner=axle+(side>0?1:0)
   const part=front?'front':'rear'
   const close=Math.abs(along)>.48
-  const loss=energy*(glancing?.76:1)
+  const loss=energy*.78*(glancing?.76:1)
   const breakPart=(bit,index)=>{
     if(d.broken&bit)return
     d.broken|=bit
@@ -55,7 +55,7 @@ export function updateCondition(c,v,dt,off){
   if(c.durability===false)return
   const d=c.condition
   const travel=v*dt
-  const wear=c.tyre.wear*travel*(1+c.skid*3+(d.slide||0)*9+(off?2.8:0)+Math.abs(c.load)*.45)
+  const wear=.88*c.tyre.wear*travel*(1+c.skid*3+(d.slide||0)*9+(off?2.8:0)+Math.abs(c.load)*.45)
   const downforce=Math.min(1,v*v/4900)
   let loss=0,resistance=0,bias=0
   for(let i=0;i<4;i++){
@@ -85,7 +85,49 @@ export function updateCondition(c,v,dt,off){
 
 export const limpSpeed=60/3.6
 export const limping=d=>!d.body||!!(d.broken&15)
-export const repairDuration=()=>1.5+Math.random()*1.5
+// Median stationary time of the 28 timed 2025 British GP stops (OpenF1 9947).
+// Damage costs are game estimates. Corner crews work in parallel, then
+// structural repairs and final checks extend the time on the jacks.
+const tyreSeconds=2.6
+export function servicePlan(d){
+  const jobs=[]
+  function add(label,seconds){
+    const duration=Math.round(seconds*100)/100
+    if(duration>0)jobs.push({label,duration})
+  }
+  const wheelLoss=1-Math.min(...d.mounts)
+  add('휠·서스펜션 수리',wheelLoss**1.5*7+(d.broken&15?8:d.flat?.6:0))
+  add('앞날개 수리',(1-d.front)**1.4*4.6+(d.broken&16?1.5:0))
+  add('뒷날개 수리',(1-d.rear)**1.4*8.4+(d.broken&32?3:0))
+  add('차체 수리',(1-d.body)**1.35*12+Math.max(...d.dents)*1.4)
+  const duration=Math.round(jobs.reduce((t,j)=>t+j.duration,tyreSeconds)*100)/100
+  return {duration,jobs,progress:0,elapsed:0,phase:0,task:''}
+}
+
+// Keep the approach, wheel exchange and release at normal speed. Pause
+// between removal and refit for real repair work, even across a game pause.
+export function serviceClock(plan,elapsed){
+  plan.elapsed=Math.min(elapsed,plan.duration)
+  plan.progress=plan.elapsed/plan.duration
+  const start=tyreSeconds*.42,extra=plan.duration-tyreSeconds
+  const work=clamp(plan.elapsed-start,0,extra)
+  plan.phase=(plan.elapsed-work)/tyreSeconds
+  plan.task=''
+  if(work>0&&work<extra){
+    let t=work
+    for(const job of plan.jobs){
+      if(t<job.duration){plan.task=job.label;break}
+      t-=job.duration
+    }
+    plan.phase+=.15*work/extra
+  }else if(extra>0&&work===extra){
+    plan.phase=.57+(plan.phase-.42)*.43/.58
+  }
+}
+export function serviceCue(duration,phase){
+  if(phase<=.42||duration===tyreSeconds)return phase*tyreSeconds
+  return duration-(1-phase)*tyreSeconds*.58/.43
+}
 
 export function packCondition(d){
   return d.broken|(d.flat<<6)|(Math.round((1-d.front)*15)<<10)|(Math.round((1-d.rear)*15)<<14)|

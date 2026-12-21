@@ -96,7 +96,7 @@ export function makeSpray(scene,small){
     const v=Math.abs(speed)
     if(!frame||wet<.012||v<1.8||scale<=0)return
     const fast=clamp((v-1.8)/68,0,1),intensity=Math.sqrt(wet)*(.68+.32*rain)*Math.min(1,(v-1.8)/18)
-    const rate=(low?3150:5700)*(.19+.81*fast)*Math.sqrt(wet)*(ghost?.13:1)
+    const rate=(low?3150:5700)*(.19+.81*fast)*Math.sqrt(wet)*(ghost?.09+.115*rain:1)
     const amount=frame*rate+(ghost?Math.random():carry),count=Math.floor(amount)
     if(!ghost)carry=amount-count
     if(!count)return
@@ -130,7 +130,7 @@ export function makeSpray(scene,small){
       a[index+8]=x+cos*lateral+sin*longitudinal
       a[index+9]=wrap(s+cos*longitudinal-sin*lateral)
       a[index+10]=wet
-      a[index+11]=gain*(crown?.42:rear?1:.84)*(mist?(ghost?.18:.148):.76)*(.54+.46*seed)
+      a[index+11]=gain*(crown?.42:rear?1:.84)*(mist?(ghost?.17+.095*rain:.148):.76)*(.54+.46*seed)
       a[index+12]=Number(mist);a[index+13]=seed
       a[index+14]=(mist?.105+seed*.13:.005+seed*.009)*(crown?.42:1)
       a[index+15]=Number(crown)

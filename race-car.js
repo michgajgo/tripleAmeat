@@ -623,5 +623,16 @@ export function makeCar(){
     if(!delta)wing.rotation.x=angle
   }
   const pieces=[...wheelGroup.mesh.children].sort((a,b)=>a.userData.corner-b.userData.corner).concat(nose,tail)
-  return {mesh:root,animate,makeGhost,pieces,spareTread:wheelGroup.materials.tyre}
+  const {band,tyre,rotor}=wheelGroup.materials
+  const spare={band:band.clone(),tyre:tyre.clone(),rotor:rotor.clone()}
+  function spareWheel(source){
+    const wheel=source.clone(true)
+    wheel.traverse(o=>{
+      if(o.name==='tread')o.material=spare.tyre
+      if(o.material===band)o.material=spare.band
+      if(o.material===rotor)o.material=spare.rotor
+    })
+    return wheel
+  }
+  return {mesh:root,animate,makeGhost,pieces,spares:{wheel:spareWheel,fit:t=>wheelGroup.appearance(spare,t,0)}}
 }

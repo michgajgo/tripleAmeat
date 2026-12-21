@@ -49,7 +49,7 @@ const curvature=Float32Array.from(path,(p,i)=>{
 })
 
 export const lateralGrip=(speed,grip)=>(36+speed*speed*.0062)*grip
-export function speedPlan(grip){
+export function speedPlan(grip,brakeScale=1){
   const target=new Float32Array(length)
   for(let i=0;i<length;i++){
     const k=Math.abs(curvature[i])
@@ -59,7 +59,7 @@ export function speedPlan(grip){
   }
   for(let j=length*2-1;j>=0;j--){
     const i=j%length,next=target[(i+1)%length]
-    const decel=(18.8+next*.042)*grip+9.81*hill[i]
+    const decel=(18.8+next*.042)*brakeScale*grip+9.81*hill[i]
     target[i]=Math.min(target[i],Math.sqrt(next*next+2*decel*metres[i]))
   }
   return smooth(target,6)

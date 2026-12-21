@@ -51,7 +51,7 @@ test('Boost stays selected through braking, coasting and reverse without recharg
   assert.equal(c.boost,true);toggleBoost(c);toggleBoost(c);assert.equal(c.boost,false)
 })
 
-test('Only completed pit service replaces an empty pack and preserves the switch',()=>{
+test('Only completed pit service replaces an empty pack and resets the boost switch',()=>{
   const {car:c,drive}=session()
   c.energy=50;toggleBoost(c);drive(gas,.5);drive(brake,.15)
   changeTyres(c,tyres[2]);fitTyres(c,c.tyre,2)
@@ -59,9 +59,10 @@ test('Only completed pit service replaces an empty pack and preserves the switch
   Object.assign(c,{s:c.box,x:17,pit:true,release:false})
   drive(gas,.1);assert.ok(c.service);assert.equal(c.energy,0)
   fitTyres(c,c.tyre,2);drive(gas,.25)
-  assert.deepEqual([c.energy,c.ersPower,c.boost],[capacity,0,true])
+  assert.deepEqual([c.energy,c.ersPower,c.boost],[capacity,0,false])
   Object.assign(c,{s:1300,x:0,speed:60,pit:false,limiter:false})
-  drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<capacity)
+  drive(gas,.25);assert.equal(c.energy,capacity)
+  toggleBoost(c);drive(gas,.25);assert.ok(c.ersPower>0&&c.energy<capacity)
 })
 
 test('Continuous boost empties the short pack before a Spa lap ends',()=>{

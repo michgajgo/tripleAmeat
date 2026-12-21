@@ -1,5 +1,7 @@
 import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve} from './track.js'
-import {line} from './trajectory.js'
+import {line,speedPlan} from './trajectory.js'
+import {waterLift,pool} from './wet-grip.js'
+import {tyres} from './tyres.js'
 import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
@@ -15,14 +17,17 @@ const order=(a,b)=>a.finish!=null||b.finish!=null?(a.finish??Infinity)-(b.finish
 // Positions are measured continuously across the circuit seam. The first
 // timing-line crossing starts lap one, and reversing really loses distance.
 export function localRace(car,{laps,level},report,impact){
+  // A tighter braking envelope rewards skilled drivers at the end of a
+  // straight. Work it out once, not once per opponent or simulation step.
+  const plan=level===0?car.limit:speedPlan(1,level===1?1.11:1.23)
   const field=[],bots=[],contacts=new Map(),goal=laps*length
   let time=0,displayAt=0,finished=false,carry=0
   for(let slot=0;slot<22;slot++){
     const self=slot===10,i=bots.length,distance=grid.s-timingLine-gridGap*slot
     const r={slot,self,trackLength:length,id:self?'me':'cpu'+slot,name:self?'나':names[i],color:self?'#ffffff':colors[i],
       distance,s:wrap(timingLine+distance),x:slot%2?-grid.x:grid.x,v:0,yaw:0,st:0,br:false,tyre:1,damage:0,lift:0,out:0,
-      startX:slot%2?-grid.x:grid.x,pace:[.835,.91,.979][level]-.003*slot+.033*Math.sin(slot*13.7),
-      reaction:.12+.035*(2-level)+.14*((slot*7)%13)/13,lateral:0,pass:0,
+      startX:slot%2?-grid.x:grid.x,pace:[.868,.943,.995][level]-.0018*slot+.019*Math.sin(slot*13.7),
+      reaction:.09+.044*(2-level)+.11*((slot*7)%13)/13,lateral:0,pass:0,
       energy:capacity,ersPower:0,coverUntil:0,nextCover:0,coverX:0}
     field.push(r)
     if(!self){
@@ -43,17 +48,36 @@ export function localRace(car,{laps,level},report,impact){
   function drive(r,dt){
     if(r.retired||time<r.reaction)return
     const i=Math.floor(r.s),v=r.v,wet=car.wet||0
-    slideStep(r,dt,wet)
-    const pace=r.pace*(1-wet*.235)*(1+.012*Math.sin(r.distance*.006+r.slot))
-    const look=wrap(i+Math.round(v*.16)),launch=clamp((r.distance+18)/135,0,1)
-    let target=r.startX*(1-launch)+line[look]*launch
-    const speedCap=car.limit[look]*pace
+    if(!r.launched){
+      r.tyre=car.rain>.8?4:car.rain>.36?3:1
+      r.launched=true
+    }
+    const load=clamp(steeringCurve[i]*v*v/44,-1,1)
+    const lift=waterLift(r,r.s,r.x,v,car.rain,wet,tyres[r.tyre].code,load,dt)
+    slideStep(r,dt,wet,clamp(-(r.omega||0)*(.34+.26*level),-1,1))
+    const pace=r.pace*(1-wet*(r.tyre>=3?.17:.226))*(1+.009*Math.sin(r.distance*.006+r.slot))
+    const look=wrap(i+Math.round(v*(.19-.042*level))),launch=clamp((r.distance+18)/135,0,1)
+    const apex=wrap(i+Math.round(Math.max(0,v)*.31))
+    let target=r.startX*(1-launch)+line[apex]*launch
+    let speedCap=plan[look]*pace
+    if(car.rain>.28&&wet>.25&&v>40){
+      // Avoid a deeper stream of water when a neighbouring line is clear.
+      const probe=wrap(i+Math.round(v*.64))
+      const water=pool(probe,target)
+      if(water>.4){
+        const shift=1.45*wet
+        const drier=pool(probe,target-shift)<pool(probe,target+shift)?-shift:shift
+        if(pool(probe,target+drier)<water-.075)target+=drier*(.45+.25*level)
+        speedCap*=1-(water-.4)*wet*(.22-.035*level)
+      }
+    }
+    speedCap*=1-.46*lift
     r.drs=!car.raining&&inZone(r.s)&&v>32&&speedCap>v
     const max=speedLimit(r.drs)*Math.min(1,Math.sqrt(pace))
     let desired=speedCap
     let ahead=null,gap=120,lo=-bound,hi=bound,behind=120
     let challenger=null,backGap=44,alongside=false
-    const horizon=.95+.35*wet,clearance=2.07+Math.min(1,v/15)*(.41+.18*wet)
+    const horizon=1.02+.12*level+.35*wet,clearance=2.07+Math.min(1,v/15)*(.41+.18*wet)
     // Reserve space for cars already alongside and for those closing from
     // behind. Estimate overlap at arrival, not just at the current station.
     for(const other of field){
@@ -77,11 +101,14 @@ export function localRace(car,{laps,level},report,impact){
     }
     const approach=wrap(i+Math.round(22+v*.85))
     const bend=steeringCurve[approach],inside=Math.sign(bend)
-    const brakingZone=car.limit[approach]*pace<v-3
+    const brakingZone=plan[approach]*pace<v-3
     if(ahead){
       const closing=Math.max(0,v-ahead.v),margin=clearance+(ahead.self?.85:.43)
-      const safe=7.3+v*(.115+.09*wet)+(ahead.self?2:0)
-      if(gap<safe+Math.max(13,closing*1.85)&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
+      const safe=7.3+v*(.115-.014*level+.11*wet)+(ahead.self?2:0)
+      // Predict braking while the leader is still decelerating, including
+      // player inputs. Start looking for a free lane before losing the tow.
+      const leaderBrake=ahead.br?Math.min(6,Math.max(0,ahead.v)*.16):0
+      if(gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
         // Hold the chosen corridor through the pass. Avoid a dive into a
         // narrowing turn or into a car approaching in the adjacent lane.
         let best=Infinity
@@ -111,7 +138,7 @@ export function localRace(car,{laps,level},report,impact){
       const escaping=r.pass>time&&r.lane>=lo&&r.lane<=hi&&Math.abs(r.lane-ahead.x)>clearance&&
         Math.abs(r.x-ahead.x)>1.5&&r.lateral*(r.x-ahead.x)>0
       const room=gap-(escaping?Math.max(7,safe*.63):safe)-.23*closing
-      const leader=Math.max(0,ahead.v)
+      const leader=Math.max(0,ahead.v-(escaping?0:leaderBrake))
       const follow=Math.min(leader+room*1.45,Math.sqrt(leader**2+2*(24-7*wet)*Math.max(0,room)))
       desired=Math.max(0,Math.min(desired,follow))
     }
@@ -161,19 +188,25 @@ export function localRace(car,{laps,level},report,impact){
       if(lane>=lo&&lane<=hi)target=side>0?Math.max(target,lane):Math.min(target,lane)
       if(obstacle>5&&Math.abs(r.x-me.x)<2.4)desired=Math.min(desired,Math.sqrt(64*(obstacle-5)))
     }
-    const accel=driveForce(v,1-wet*.38,r.drs)-.43-(r.drs?.00087:.00102)*v*v
+    // Tuck in on the straights. A tow diminishes with offset, distance and water.
+    const tow=ahead&&v>39&&!brakingZone?clamp(1-gap/65,0,1)*clamp(1-Math.abs(ahead.x-r.x)/2.4,0,1)*(1-.66*wet):0
+    const traction=(1-.38*wet)*(1-.55*lift)
+    const accel=driveForce(v,traction,r.drs)-.43-(r.drs?.00087:.00102)*v*v*(1-.19*tow)
     const emergency=ahead&&gap<9+Math.max(0,v-ahead.v)*.6
     if(r.slide)desired*=1-r.slide*.87
     r.ersPower=0
-    const spend=(attacking||defending)&&!brakingZone&&!r.slide&&v>14&&desired>v+1
-    const assist=spend?motorAssist(r,v,1-wet*.38,.64+.14*level,dt):0
+    const exit=level>0&&r.energy>capacity*(r.distance>goal-1100?0:.42)&&
+      v>35&&v<78&&gap>23&&plan[wrap(i+150)]>v+12&&Math.abs(load)<.52
+    const spend=(attacking||defending||exit)&&!brakingZone&&!r.slide&&lift<.06&&v>14&&desired>v+1
+    const assist=spend?motorAssist(r,v,traction,.64+.14*level,dt):0
     desired=Math.min(desired,max+(assist?speedLimit(r.drs,true)-speedLimit(r.drs):0))
     r.v=Math.max(0,v+clamp(desired-v,-(emergency?42:32)*dt,(Math.max(.4,accel)*pace+assist)*dt))
     const decel=(v-r.v)/dt
     r.br=decel>5
     updateRear(r.rear,dt,r.v,!r.br&&desired>=v-.1,r.br,r.ersPower/delivery,decel,car.raining)
-    const lateral=clamp((target-r.x)*3.3,-5.6,5.6)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
-    r.lateral+=clamp(lateral-r.lateral,-dt*17,dt*17)
+    const lateral=clamp((target-r.x)*(3.4+.25*level)-.48*(r.drift||0),-5.9,5.9)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
+    const response=dt*(17+1.55*level)*traction
+    r.lateral+=clamp(lateral-r.lateral,-response,response)
     let x=clamp(r.x+(r.lateral*(1-(r.slide||0))+(r.drift||0))*dt,-bound,bound)
     for(const other of field){
       if(other===r||other.retired||other.pit||Math.abs(separation(other.s,r.s))>6.1)continue
@@ -201,7 +234,7 @@ export function localRace(car,{laps,level},report,impact){
   function advance(dt){
     if(finished)return
     me.distance+=separation(car.s,me.s)
-    Object.assign(me,{s:car.s,x:car.x,v:car.speed,yaw:car.yaw+(car.condition.rotation||0),travel:car.yaw-car.slipAngle,lateral:car.slip,pit:car.pit,service:car.service})
+    Object.assign(me,{s:car.s,x:car.x,v:car.speed,br:car.braking,yaw:car.yaw+(car.condition.rotation||0),travel:car.yaw-car.slipAngle,lateral:car.slip,pit:car.pit,service:car.service})
     carry+=dt
     while(carry>=.01){
       time+=.01;carry-=.01

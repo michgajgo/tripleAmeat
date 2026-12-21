@@ -57,7 +57,7 @@ function overalls(){
 
 // Four wheel-gun operators and two jack operators, with a pair of tyre
 // carriers per corner. Articulation, tools and clothes share instance buffers.
-export function makeCrew(scene,parts,spareTread){
+export function makeCrew(scene,parts,spares){
   const group=new T.Group(),temp=new T.Object3D(),color=new T.Color()
   const material=new T.MeshStandardMaterial({roughness:.69,metalness:.06})
   const polished=new T.MeshStandardMaterial({roughness:.23,metalness:.58})
@@ -72,13 +72,9 @@ export function makeCrew(scene,parts,spareTread){
   const jackets=batch(new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),24,-Math.PI/2),14,overalls())
   const shadows=batch(new T.CircleGeometry(1,18),32,new T.MeshBasicMaterial({transparent:true,opacity:.44,depthWrite:false}))
   const sets=[spheres,boxes,bars,lenses,jackets,shadows]
-  // Each tyre follows a continuous path from pickup to departure. Both sets
-  // share the player's actual compound, sidewall lettering and wheel geometry.
+  // Separate the outgoing compound and the booked set in the carriers' hands.
   const tyres=Array.from({length:8},(_,i)=>{
-    const wheel=parts[i%4].clone(true);wheel.name=(i<4?'used':'new')+i%4
-    // Reuse only the compound on replacements. A used tread keeps its wear
-    // and puncture as the carrier takes it away, even after the hand-off.
-    if(i>=4)wheel.getObjectByName('tread').material=spareTread
+    const wheel=i<4?parts[i].clone(true):spares.wheel(parts[i%4]);wheel.name=(i<4?'used':'new')+i%4
     wheel.traverse(o=>{if(o.isMesh&&!o.material.transparent)o.receiveShadow=o.castShadow=true})
     group.add(wheel);return wheel
   })
@@ -153,6 +149,7 @@ export function makeCrew(scene,parts,spareTread){
     }
   }
   function draw(car,t,base,reduced){
+    spares.fit(car.pendingTyre??car.tyre)
     const lift=.123*ramp(t,.142,.237)*(1-ramp(t,.785,.86))
     const remove=ramp(t,.286,.406),insert=1-ramp(t,.594,.688)
     const arrival=reduced?1:ramp(t,0,.189)*(1-ramp(t,.842,1))

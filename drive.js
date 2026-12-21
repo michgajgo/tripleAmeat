@@ -1,4 +1,5 @@
 import {rearSignals,updateRear} from './rear-signals.js'
+import {waterLift,rainExposure} from './wet-grip.js'
 import {monaco} from './circuit.js'
 import {apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
@@ -47,28 +48,32 @@ export function rivalImpact(c,hit){
 }
 export function newCar(durability=true){
   const c={rear:rearSignals(),...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,fitted:1,release:true,launch:true,
+    durability,condition:newCondition(),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
-    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
+    springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
   return c
 }
 // Lock at the weather change, before the first drops have faded in. Keep
 // the lock during the outgoing rain, but don't wait for the whole track to dry.
 export function updateSurface(c,env){
-  c.wet=env.wet
-  c.raining=env.weather==='rain'||env.weather==='storm'||env.rain>.02
+  c.wet=env.wet;c.rain=env.rain??0
+  c.raining=env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
   if(c.raining){c.drs=false;c.eligible=false}
 }
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
 export function changeTyres(c,tyre){
   if(c.service||!tyres.includes(tyre))return false
-  c.tyre=tyre;c.fitted=c.lap
+  // Once timing starts, even reversing across the line cannot unlock a free swap.
+  if(c.timed)c.pendingTyre=tyre===c.tyre?null:tyre
+  else{c.tyre=tyre;c.fitted=c.lap}
   return true
 }
 export function fitTyres(c,tyre,seconds){
   if(!c.service||!c.pit||!inPitBox(c.s,c.x,c.box)||!tyres.includes(tyre))return
-  c.energy=capacity;c.ersPower=0
+  tyre=c.pendingTyre??tyre
+  c.pendingTyre=null
+  c.energy=capacity;c.ersPower=0;c.boost=false;c.drs=false;c.eligible=false
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
@@ -111,7 +116,7 @@ function steering(c,input,options,v,pulse){
   c.push-=push;c.x+=c.slip*step+push
   const divided=pitWall(c.s)
   const left=divided&&c.pit?9.65+WIDEN:tracksideX(c.s,-barrierX)+1.35
-  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?pitOuter(c.s)-1.14:tracksideX(c.s,barrierX)-1.35
+  const right=divided&&!c.pit?7.1+WIDEN:c.s>=pitEntry||c.s<apronEnd?tracksideX(c.s,pitOuter(c.s))-1.14:tracksideX(c.s,barrierX)-1.35
   if(c.x<left||c.x>right){
     const side=c.x<left?-1:1
     if(!(c.wallCooldown>0)){
@@ -159,9 +164,11 @@ function assistedBrake(c,i,v){
   return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)
 }
 
-// The same water film acts on each contact patch before wear and damage.
+// Water on the exposed sections builds up gradually and clears under cover.
 function contact(c,v){
-  return 1-c.wet*(.31+.12*clamp((v-30)/62,0,1))
+  const drain=c.tyre.code==='W'?.14:c.tyre.code==='I'?.1:0
+  const speed=clamp((v-30)/62,0,1)
+  return 1-c.wet*(.18+.82*rainExposure(c.s))*(.31+(.12-drain)*speed)
 }
 
 // Integrate the sprung mass at the fixed physics step. The wheels themselves
@@ -217,7 +224,7 @@ function powertrain(c,input,i,v,off,pulse,autoBrake){
   const thrust=limp?(reverse?4.5:5.4)*c.gas:force*c.gas*(c.shift>.043?.32:1)*(.49+.51*d.body)
   const braking=(brake?29+v*.192:32+v*.09)*c.brake*c.grip*Math.sqrt(1-.29*Math.min(1,c.load*c.load))
   const damageDrag=limp?Math.min(2.7,d.drag)*Math.min(1,v/24)+clamp((v-limpSpeed)*4,0,16):d.drag*Math.min(1,v/24)
-  const slide=d.slide||0
+  const slide=Math.max(d.slide||0,.47*(d.aqua||0))
   // The switch is latched. Only torque is interrupted by braking or a lockout.
   const deploy=c.boost&&boostAvailable(c)&&throttle>.05&&!brake&&!off&&!slide
   // Taper at the edge of the corner assist instead of repeatedly cutting torque.
@@ -255,7 +262,7 @@ function pitLane(c){
   c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
   if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
-  if(c.pit){c.drs=false;c.eligible=false;c.ersPower=0;c.rear.flame=0}
+  if(c.pit){c.boost=false;c.drs=false;c.eligible=false;c.ersPower=0;c.rear.flame=0}
   if(!c.pit||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
   if(!c.boxServed){
     Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})
@@ -271,7 +278,8 @@ export function advance(c,input,options,lapCompleted,pulse){
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit
   c.gravel=off&&runoff(i)
   updateCondition(c,v,step,off)
-  const patch=contact(c,v)*(1-c.condition.gripLoss)
+  const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
+  const patch=contact(c,v)*(1-c.condition.gripLoss)*(1-.55*lift)
   c.gripScale=Math.sqrt(patch)
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)

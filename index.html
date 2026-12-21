@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080b10">
   <title>TRIPLE A — APXGP 7번 포뮬러 레이싱</title>
-  <meta name="description" content="검정·금색 7번 머신을 타고 스파, 모나코, 야스 마리나, 스즈카에서 랩 기록에 도전하세요.">
+  <meta name="description" content="검정·금색 7번 머신을 타고 스파, 모나코, 야스 마리나, 스즈카, 실버스톤에서 랩 기록에 도전하세요.">
   <meta property="og:title" content="TRIPLE A — APXGP 7번 포뮬러 레이싱">
-  <meta property="og:description" content="검정·금색 7번 머신을 타고 스파, 모나코, 야스 마리나, 스즈카에서 랩 기록에 도전하세요.">
+  <meta property="og:description" content="검정·금색 7번 머신을 타고 스파, 모나코, 야스 마리나, 스즈카, 실버스톤에서 랩 기록에 도전하세요.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://tripleameat.baze.cloud/">
   <meta property="og:image" content="https://tripleameat.baze.cloud/og.jpg?v=apx7">
@@ -37,8 +37,8 @@
       <div id="compoundList"></div>
     </section>
   </section>
-  <main id="race" aria-label="스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼">
-    <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 · 스즈카 타임 트라이얼</h1>
+  <main id="race" aria-label="스파 · 모나코 · 야스 마리나 · 스즈카 · 실버스톤 타임 트라이얼">
+    <h1 class="sr">TRIPLE A 스파 · 모나코 · 야스 마리나 · 스즈카 · 실버스톤 타임 트라이얼</h1>
     <div id="gridSignal" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <canvas id="world" aria-label="스파 서킷 주행"></canvas>
     <aside id="raceTower" aria-label="레이싱 순위" hidden></aside>
@@ -46,6 +46,7 @@
       <button class="circle" id="pause" aria-label="일시 정지"><i data-lucide="pause" fill="currentColor"></i></button>
       <div class="tyreBox" id="tyreBox">
         <button type="button" id="fitted" aria-label="미디엄 타이어, 눌러서 바꾸기" title="미디엄 타이어 · 눌러서 바꾸기" aria-haspopup="listbox" aria-controls="tyreMenu" aria-expanded="false">M</button>
+        <output id="tyreReservation" aria-live="polite" hidden></output>
         <div class="tyreMenu" id="tyreMenu" role="listbox" aria-label="타이어 종류" hidden></div>
       </div>
       <div id="health">

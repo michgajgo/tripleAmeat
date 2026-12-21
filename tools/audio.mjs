@@ -39,6 +39,9 @@ try{
       const rpm=gear===1?3800+speed*537:8100+speed%15*268
       const camera=t<5?'cockpit':'chase'
       const car={rpm,gear,gas:+up,accel:up?13:-16,speed,brake:up?0:.5,shift:0,skid:0,impact:0,lockSmoke:0,release:t<.65}
+      // A right-side brush, then grass, gravel and a loaded kerb crossing.
+      Object.assign(car,{s:t>3.6&&t<4.2?2180:t>4.2&&t<4.9?240:1460,
+        x:t<2.1||t>4.9?0:t<2.5?5.88:t<4.2?10:6.6,yaw:0,condition:{broken:0}})
       const tunnel=Math.max(0,Math.min(1,(t-5.5)*4,(9.4-t)*4))
       if(t>=10.4)sound.quiet()
       else{

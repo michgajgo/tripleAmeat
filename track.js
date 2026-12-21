@@ -1,4 +1,5 @@
-import {route as points,length,timingLine,suzuka,monaco,yas} from './circuit.js'
+import {route as points,length,timingLine,suzuka,monaco,yas,silverstone} from './circuit.js'
+import silverstoneHeight from './silverstone-height.json' with {type:'json'}
 import suzukaHeight from './suzuka-height.json' with {type:'json'}
 import profile from './profile.json' with {type:'json'}
 import {CatmullRomCurve3,Vector3} from 'three'
@@ -11,7 +12,7 @@ export const WIDEN = .6
 export const roadHalf = monaco?4.95:6.17 + WIDEN
 export const trackLimit = monaco?5.52:7.23 + WIDEN
 export const barrierX = monaco?6.9:13.5 + WIDEN
-export const lampSpacing = monaco?32:yas?40:52
+export const lampSpacing = monaco?32:yas?40:silverstone?48:52
 export const lampX = monaco?7.66:14.7 + WIDEN
 export const lampHeight = 15.2
 export const wrap = s => (s%length+length)%length
@@ -28,10 +29,11 @@ curve.arcLengthDivisions=14008
 const path=curve.getSpacedPoints(length)
 // OpenF1 9935, lap 16: smoothed elevation projected onto this centreline every 10 m.
 for(let s=0;s<length;s++){
-  if(suzuka){
-    // OpenF1 10002, driver 1 lap 16, registered to this centreline (+193 m).
-    const u=s*suzukaHeight.length/length,i=Math.floor(u)
-    path[s].y=suzukaHeight[i]+(suzukaHeight[(i+1)%suzukaHeight.length]-suzukaHeight[i])*(u-i)
+  if(suzuka||silverstone){
+    // OpenF1 driver 1. Suzuka 10002 lap 16 and Silverstone 9943 lap 17.
+    const heights=suzuka?suzukaHeight:silverstoneHeight
+    const u=s*heights.length/length,i=Math.floor(u)
+    path[s].y=heights[i]+(heights[(i+1)%heights.length]-heights[i])*(u-i)
     continue
   }
   if(yas){
@@ -54,8 +56,18 @@ export function smooth(values,radius){
     return sum/(radius+1)**2
   })
 }
-const altitude=smooth(path.map(p=>p.y),9)
-const radius=yas?12:suzuka?10:5
+const altitude=smooth(path.map(p=>p.y),suzuka?16:9)
+if(suzuka){
+  // The telemetry dips over the lower road. Blend onto one shallow deck
+  // grade without moving the Degner exit or introducing a grade break.
+  const deck=4691,grade=(altitude[deck+52]-altitude[deck-52])/104
+  const mid=(altitude[deck+52]+altitude[deck-52])*.5
+  for(let d=-84;d<=84;d++){
+    const w=1-ease((Math.abs(d)-28)/56)
+    altitude[deck+d]+=w*(mid+grade*d-altitude[deck+d])
+  }
+}
+const radius=yas?12:suzuka?10:silverstone?9:5
 const east=smooth(path.map(p=>p.x),radius),south=smooth(path.map(p=>p.z),radius)
 for(let i=0;i<length;i++)path[i].set(east[i],altitude[i],south[i])
 const sample=s=>path[wrap(s)]
@@ -86,12 +98,12 @@ export {timingLine}
 export const grid={s:timingLine-10.8,x:2.85}
 export const pitStart=timingLine-22
 export const pitBox={start:pitStart-4,end:pitStart+4,left:14.65+WIDEN,right:19.6+WIDEN}
-export const pitEntry=suzuka?5490:monaco?3032:yas?4970:6668,pitWallStart=suzuka?5600:monaco?3096:yas?5040:6730,pitWallEnd=monaco?42:yas?48:108
-export const apronEnd=monaco?128:yas?146:370
+export const pitEntry=silverstone?5058:suzuka?5490:monaco?3032:yas?4970:6668,pitWallStart=silverstone?5350:suzuka?5600:monaco?3096:yas?5040:6730,pitWallEnd=silverstone?52:monaco?42:yas?48:108
+export const apronEnd=silverstone?210:monaco?128:yas?146:370
 export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
 export const teamBox=slot=>pitStart-9*slot
 export const inPitBox=(s,x,box=pitStart)=>Math.abs(s-box)<=3.6&&x>=pitBox.left+.6&&x<=pitBox.right-.6
-export const drsZones=suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
+export const drsZones=silverstone?[{start:984,end:1598},{start:3960,end:4620}]:suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
 // A lateral offset at the centre of curvature folds back through the road.
@@ -110,14 +122,32 @@ function insideMargin(side){
   }
   return margin
 }
-const leftMargin=suzuka&&insideMargin(-1),rightMargin=suzuka&&insideMargin(1)
+// Silverstone has broad outside escape roads. Expand the scenery coordinate
+// after the kerb so barriers, lights, stands and contact limits move together.
+const escapeLanes=silverstone&&[
+  [[10,188,12],[462,696,19],[796,922,10],[1750,2050,17],[2090,2330,11],
+   [2620,3090,35],[3340,3490,16],[3640,3890,23],[4560,4980,28],[5250,5500,12]],
+  [[216,412,17],[658,846,11],[1530,1790,18],[3180,3360,12],[3480,3650,19],
+   [3850,4020,12],[4940,5056,9]]
+].map(ranges=>Float32Array.from({length},(_,s)=>{
+  let width=0
+  for(const [from,to,w] of ranges)width=Math.max(width,w*ease(Math.min(s-from,to-s)/Math.min(95,(to-from)*.45)))
+  return width
+}))
+const tapered=suzuka||silverstone
+const leftMargin=tapered&&insideMargin(-1),rightMargin=tapered&&insideMargin(1)
 export function tracksideX(s,x){
-  if(suzuka&&Math.abs(x)>roadHalf){
+  if(tapered&&Math.abs(x)>roadHalf){
     const limits=x<0?leftMargin:rightMargin
     const i=Math.floor(s),a=limits[wrap(i)],b=limits[wrap(i+1)]
-    const margin=a+(b-a)*(s-i),w=Math.abs(x)-roadHalf
+    const margin=a+(b-a)*(s-i)
+    let w=Math.abs(x)-roadHalf
+    if(silverstone&&w>1.93){
+      const lanes=escapeLanes[x<0?0:1],k=lanes[wrap(i)],l=lanes[wrap(i+1)]
+      w+=(k+(l-k)*(s-i))*clamp((w-1.93)/5.4,0,1)
+    }
     const knee=.42*margin
-    return w<=knee?x:Math.sign(x)*(roadHalf+knee+(margin-knee)*Math.tanh((w-knee)/(margin-knee)))
+    return Math.sign(x)*(roadHalf+(w<=knee?w:knee+(margin-knee)*Math.tanh((w-knee)/(margin-knee))))
   }
   if(!yas||Math.abs(x)<=roadHalf)return x
   const distance=x<0?Math.abs(s-2446):Math.min(Math.abs(s-2508),Math.abs(s-4159))
@@ -128,6 +158,7 @@ export function tracksideX(s,x){
 export const trackside=(s,x=0,y=0,out)=>at(s,tracksideX(s,x),y,out)
 export function pitX(s){
   const u=s>=pitEntry?s-length:s
+  if(silverstone&&s<apronEnd)return 12.6-8.6*ease((s-52)/158)
   if((monaco||yas)&&s<apronEnd)return 12.6-9*ease((s-20)/108)
   return 12+WIDEN+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
@@ -140,4 +171,9 @@ export function nearRoad(p,r){
   }
   return false
 }
-export function runoff(s){if(suzuka)return s>380&&s<670||s>1950&&s<2300||s>3350&&s<3850||s>4750&&s<5050;if(monaco||yas)return false;return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)}
+export function runoff(s){
+  if(silverstone)return s>448&&s<648||s>1600&&s<1790||s>1910&&s<2070||s>2720&&s<2990||s>3450&&s<3790||s>4630&&s<4900||s>5110&&s<5270
+  if(suzuka)return s>380&&s<670||s>1950&&s<2300||s>3350&&s<3850||s>4750&&s<5050
+  if(monaco||yas)return false
+  return (s>146&&s<305)||(s>2060&&s<2460)||(s>2790&&s<3050)||(s>3540&&s<4030)||(s>4240&&s<4630)||(s>4840&&s<5120)||(s>6460&&s<6700)
+}

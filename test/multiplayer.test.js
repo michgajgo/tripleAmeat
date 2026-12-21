@@ -61,12 +61,12 @@ test('Full rooms reject the eleventh player and reuse a slot after a guest leave
   assert.equal(host.getState().players.length,10)
 })
 
-test('Guest loads the room circuit before taking a place on the grid',t=>{
-  const add=room(t),host=add({circuit:'yas'});host.host()
+for(const track of ['yas','silverstone'])test(`Guest loads ${track} before taking a place on the grid`,t=>{
+  const add=room(t),host=add({circuit:track});host.host()
   let next
   const guest=add({onCourse:(course,code)=>{next=[course,code]}})
   guest.join(host.getState().code)
-  assert.deepEqual(next,['yas',host.getState().code]);assert.equal(host.getState().players.length,1)
+  assert.deepEqual(next,[track,host.getState().code]);assert.equal(host.getState().players.length,1)
 })
 
 test('Every multiplayer failure has a player-facing Korean message',()=>{

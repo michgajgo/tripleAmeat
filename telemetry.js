@@ -26,11 +26,11 @@ export function makeTelemetry(root){
     if(service.hidden===!!repair){service.hidden=!repair;root.classList.toggle('repairing',!!repair)}
     if(repair){
       alert.hidden=true
-      const t=repair.progress
-      const task=t>=.41&&t<.69?'타이어·배터리 교체':serviceStage(t)
+      const t=repair.phase
+      const task=repair.task||(t>=.41&&t<.69?(c.pendingTyre??c.tyre).code+' 타이어·배터리 교체':serviceStage(t))
       if(stage.textContent!==task)stage.textContent=task
       clock.textContent=`${Math.max(0,repair.duration-repair.elapsed).toFixed(2)}초`
-      service.style.setProperty('--done',`${t*100}%`)
+      service.style.setProperty('--done',`${repair.progress*100}%`)
       return
     }
     if(!c.durability){

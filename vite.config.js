@@ -52,5 +52,9 @@ export default {
     }
   }],
   server: { allowedHosts: true, headers: { 'Cache-Control': 'no-store' } },
-  optimizeDeps: { include: ['three', 'three/addons/utils/BufferGeometryUtils.js','three/addons/loaders/HDRLoader.js'] }
+  optimizeDeps: { include: [
+    'three','three/addons/utils/BufferGeometryUtils.js','three/addons/loaders/HDRLoader.js',
+    'three/addons/geometries/RoundedBoxGeometry.js','three/addons/loaders/GLTFLoader.js',
+    '@dimforge/rapier3d-compat','mqtt','peerjs'
+  ] }
 }

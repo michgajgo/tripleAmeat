@@ -2,12 +2,13 @@
 // The street-level mesh is independent of the two-metre road strips.
 import spa from './spa.json' with {type:'json'}
 import monaco from './monaco.json' with {type:'json'}
+import silverstone from './silverstone.json' with {type:'json'}
 import suzuka from './suzuka.json' with {type:'json'}
 import yas from './yas.json' with {type:'json'}
 import {circuit} from '../circuit.js'
 import {ShapeUtils,Vector2,Vector3} from 'three'
 
-const sites={spa,monaco,suzuka,yas}[circuit]
+const sites={spa,monaco,suzuka,yas,silverstone}[circuit]
 const boxes=sites.map(([,,poly])=>{
   const xs=poly.map(p=>p[0]),zs=poly.map(p=>p[1])
   return [Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]

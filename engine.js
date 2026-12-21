@@ -1,9 +1,11 @@
+import {serviceCue} from './damage.js'
+import {shoulderAudio} from './surface-audio.js'
 import {powerUnit} from './power-unit.js'
 
 let spatial,remoteGain,remoteTone,wind,rain
 let effects,engine,updateEngine,crash,lastCrash=-1,tools
 let ctx,master,road,intake,scrub,shift,previousGear,overrun,tunnelSend
-let wetTyres,kerb,kerbGain,previousGas=0,lift
+let shoulder,wetTyres,kerb,kerbGain,previousGas=0,lift
 export const audible=()=>ctx?.state==='running'
 export async function unlock(){
   try{
@@ -49,6 +51,7 @@ function init(){
     const {gain,band}=noiseBand('bandpass',freq,q)
     gain.connect(bus);return {node:gain,level:gain.gain,pitch:band.frequency}
   }
+  shoulder=shoulderAudio(ctx,effects,hiss)
   wind=hiss(310,.53);rain=hiss(3850,.86)
   road=hiss(122,.75);scrub=hiss(840,3.1);wetTyres=hiss(2180,.78)
   intake=hiss(1420,1.1,engine);overrun=hiss(410,1.67,engine)
@@ -93,12 +96,14 @@ function makeTunnel(){
 let playing=false
 export function quiet(){
   if(ctx&&tools){
+    tools.pitch.cancelScheduledValues(ctx.currentTime)
     tools.level.cancelScheduledValues(ctx.currentTime)
     tools.level.setTargetAtTime(0,ctx.currentTime,.006)
   }
   if(!ctx||!playing)return
   playing=false
   const t=ctx.currentTime
+  shoulder.silence(t);kerbGain.gain.setTargetAtTime(0,t,.008)
   if(tunnelSend)tunnelSend.level.setTargetAtTime(0,t,.01)
   for(const bus of [wind,rain,road,scrub,wetTyres,intake,overrun]){
     bus.level.cancelScheduledValues(t);bus.level.setTargetAtTime(0,t,.009)
@@ -117,7 +122,7 @@ export function pitSounds(duration,progress,mix){
   const {level,pitch}=tools,t=ctx.currentTime,volume=(mix.volume??1)*(mix.sfx??1)
   for(const [phase,freq,count] of [[.14,230,2],[.205,1540,7],[.69,1240,7],[.845,170,2]]){
     for(let i=0;i<count;i++){
-      const when=t+duration*(phase-progress)+i*Math.min(.022,duration*.012)
+      const when=t+serviceCue(duration,phase)-duration*progress+i*Math.min(.022,duration*.012)
       if(when<t)continue
       pitch.setValueAtTime(freq*(1+i*.09),when)
       level.setValueAtTime(.001,when)
@@ -194,10 +199,11 @@ export function motor(car,env,tunnel=0,mix={}){
   set(intake.level,(.025+.115*pedal*pedal)*(.46+.54*fast))
   set(overrun.pitch,180+car.rpm*.043)
   set(overrun.level,(1-pedal)*Math.min(v/32,1)*(.12+.13*car.brake))
-  set(road.pitch,car.gravel?810+v*4:car.rough?225+v:112+v*.3)
-  set(road.level,.016+fast*.071+(car.rough?.32:0)+car.impact*.6,.028)
-  set(kerb.frequency,Math.max(24,v*1.5),.01)
-  set(kerbGain.gain,car.kerb?.12*Math.min(1,v/22):0,.009)
+  const onKerb=shoulder.update(car,v,env?.wet||0,set)
+  set(road.pitch,112+v*.3)
+  set(road.level,.016+fast*.071+car.impact*.6,.028)
+  set(kerb.frequency,Math.max(22,v*1.55),.01)
+  set(kerbGain.gain,onKerb*.22*Math.min(1,v/22),.009)
   set(scrub.pitch,460+v*4.9)
   set(scrub.level,Math.max(0,car.skid-.12)*.48+car.lockSmoke*.25)
   set(wetTyres.pitch,1250+v*17)

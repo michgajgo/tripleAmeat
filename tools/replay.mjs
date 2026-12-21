@@ -33,7 +33,7 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       c.service=progress!==null
       if(progress!==null){
         c.s=prevS=c.box;c.x=prevX=17.7;c.pit=true
-        repair={duration:2,progress,elapsed:2*progress}
+        repair={duration:2,progress,phase:progress,elapsed:2*progress}
       }else{repair=null;crew.hide();c.lift=c.install=c.wheelOut=0}
       dirty=true;draw(0)
       return pieces.map(p=>p.visible)
@@ -172,7 +172,7 @@ async function shot(page,name){
   save(name,await page.evaluate(()=>({race:inspectRace(),bounds:[...document.querySelectorAll('button,input,select,[role=button],.pad,#race *,dialog *')].filter(el=>el.getClientRects().length).map(el=>{const {x,y,width,height}=el.getBoundingClientRect();return [el.id||el.tagName,x,y,width,height]})})))
 }
 async function matrix(){
-  for(const course of ['spa','suzuka','yas','monaco']){
+  for(const course of ['spa','suzuka','silverstone','yas','monaco']){
     const page=await open(course,'medium',false,false,course==='monaco')
     for(const [night,rain] of [[false,false],[false,true],[true,false],[true,true]]){
       await page.evaluate(([n,r])=>fixture(n,r),[night,rain])
@@ -235,7 +235,7 @@ async function cycle(){
     assert.equal(rows.at(-1)[key],rows[1][key],key)
   }
   const courses=[]
-  for(const course of ['monaco','spa','suzuka','spa','yas','spa','monaco','spa','suzuka','spa']){
+  for(const course of ['monaco','spa','suzuka','silverstone','yas','spa','monaco','spa','suzuka','spa']){
     await page.keyboard.press('Escape')
     await page.click('#pickMap')
     await Promise.all([page.waitForEvent('domcontentloaded'),page.click('[data-map="'+course+'"]')])

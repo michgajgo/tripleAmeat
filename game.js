@@ -18,7 +18,7 @@ import {makeGuidance} from './guidance.js'
 import {makeSparks,makeSmoke} from './effects.js'
 import {makeSpray} from './spray.js'
 import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface,toggleBoost,boostAvailable,energyPercent} from './drive.js'
-import {packCondition,repairDuration,setDurability} from './damage.js'
+import {packCondition,servicePlan,serviceClock,setDurability} from './damage.js'
 import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
@@ -29,6 +29,7 @@ import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
 import {createConditions} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
+import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
 import {RED_MS,GREEN_MS,startSignal,seatLoad} from './launch.js'
 import {createFrameRate} from './frame-rate.js'
@@ -84,8 +85,9 @@ export async function createGame(view,options,events){
   const guide=makeGuidance(scene)
   crowd=spectators(scene,limited||options.quality==='low')
   const wheel=suzuka?landmarks(scene):null
-  const {mesh:car,animate:animateCar,makeGhost,pieces,spareTread}=makeCar();scene.add(car)
-  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spareTread)
+  scene.fog=new T.FogExp2(0xffffff,0)
+  const {mesh:car,animate:animateCar,makeGhost,pieces,spares}=makeCar();scene.add(car)
+  const debris=makeDebris(scene,pieces,markerPlan),stall=makeStall(scene),crew=makeCrew(scene,pieces,spares)
   let repair=null,inspection=null
   const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
@@ -124,8 +126,8 @@ export async function createGame(view,options,events){
     charge.textContent=percent+'%'
   }
   clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}
-  weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.randomizeWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
-  const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),brakeLabel=view.root.querySelector('#brakeLabel')
+  weatherEl.onclick=()=>{if(options.fixWeather||events.isGuest())return;conditions.cycleWeather();events.sendEnv(conditions.snapshot());if(running)draw(0)}
+  const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
   const frameRate=createFrameRate()
   let c,running=false,previous=0,acc=0,gamepad,buttons=[],lastCamera,awaitBrakeRelease=false
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
@@ -263,7 +265,9 @@ export async function createGame(view,options,events){
   view.canvas.addEventListener('webglcontextrestored',resize)
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
-  let cockpit,drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
+  const cockpit=makeCockpit()
+  car.add(cockpit.mesh)
+  let drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
   const gridSignal=view.root.querySelector('#gridSignal')
   // The DOM signal also runs between animation frames. A slow GPU or a
@@ -439,7 +443,7 @@ export async function createGame(view,options,events){
         g.label.scale.set(2.4*scale,.6*scale,1)
       }
       const fade=clamp((gap-1.9)/2.9,0,1)
-      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade
+      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade*Math.exp(-((gap*env.rainFog)**2))
       if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.000001)changed=true
       const hd=heading(s)+yaw
       ghostFront.set(Math.cos(hd),(at(s+2,0,0,samplePoint).y-at(s-2,0,0,samplePoint).y)*.25,Math.sin(hd)).normalize()
@@ -451,9 +455,9 @@ export async function createGame(view,options,events){
       g.rig.group.visible=true
       g.rig.animate(delta,v,steer,brake,Math.sqrt(camera.position.distanceToSquared(ghostAt))*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
       if(gap<64&&env.wet>.012){
-        const wet=env.wet*(1-tunnelDepth(s)*.96)
+        const wet=env.wet*(.04+.96*rainExposure(s))
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
-        spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*.76,economical,true)
+        spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*(.38+1.17*env.rain),economical,true)
       }
     }
     rival(across,along,speed,speed-c.speed)
@@ -536,7 +540,7 @@ export async function createGame(view,options,events){
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     if(repair){
-      crew.draw(c,repair.progress,car,reduced)
+      crew.draw(c,repair.phase,car,reduced)
       // The driver's eye stays fixed. Only the external chassis rises on the jacks.
       if(!inside)car.position.y+=c.lift
     }
@@ -546,8 +550,7 @@ export async function createGame(view,options,events){
     // The powertrain is paused on the grid and on jacks, rain lights aren't.
     if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
     animateCar(c,delta,inside,env)
-    if(inside&&!cockpit){cockpit=makeCockpit();car.add(cockpit.mesh)}
-    if(cockpit)cockpit.mesh.visible=inside
+    cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced)&&!v)dirty=true
       camera.position.copy(p).addScaledVector(front,-.11-seat*.055).addScaledVector(bank,.88+shake-seat*.005).addScaledVector(side,roll*.32)
@@ -577,8 +580,10 @@ export async function createGame(view,options,events){
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
     const glassWasActive=atmosphere.glass.active
+    scene.fog.color.setRGB(...env.fogColor,T.SRGBColorSpace)
+    scene.fog.density=env.rainFog*(1-.93*tunnel)
     chunks.setConditions(env,delta)
-    const wet=env.wet*(1-tunnel*.96)
+    const wet=env.wet*(.04+.96*rainExposure(s))
     spray.update(delta,env,front,c.speed)
     if(running){
       spray.emit(p,front,s,x,c.yaw,c.speed,c.wheelAngle,wet,env.rain,1+.2*c.skid,economical)
@@ -626,7 +631,7 @@ export async function createGame(view,options,events){
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
-    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,tunnel,reduced,c,wake)
+    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s),reduced,c,wake)
     if(wake>0&&inside)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
@@ -647,7 +652,7 @@ export async function createGame(view,options,events){
     if(brakeLabel.textContent!==pedal)brakeLabel.textContent=pedal
     if(now-lastHud>=30||!running||!v){
       lastHud=now
-      const timer=events.format(c.elapsed)
+      const timer=events.format(c.elapsed+(c.timed&&repair?repair.elapsed:0))
       if(view.timer.textContent!==timer)view.timer.textContent=timer
     }
     const lap=String(c.lap)
@@ -658,16 +663,28 @@ export async function createGame(view,options,events){
     if(conditionsEl.dataset.weather!==env.weather)conditionsEl.dataset.weather=env.weather
     if(conditionsEl.dataset.fixed!==`${env.fixedTime?1:0}${env.fixedWeather?1:0}`)conditionsEl.dataset.fixed=`${env.fixedTime?1:0}${env.fixedWeather?1:0}`
     const guest=events.isGuest()
-    clockEl.disabled=guest||!!env.fixedTime;clockEl.title=guest?'방장이 시간을 정해요':env.fixedTime?'시간 고정 중 · 설정에서 끄기':'눌러서 시간 바꾸기'
-    weatherEl.disabled=guest||!!env.fixedWeather;weatherEl.title=guest?'방장이 날씨를 정해요':env.fixedWeather?'날씨 고정 중 · 설정에서 끄기':'눌러서 날씨 바꾸기'
-    if(fitted.textContent!==c.tyre.code){
+    if(clockEl.disabled!==(guest||!!env.fixedTime))clockEl.disabled=guest||!!env.fixedTime
+    if(weatherEl.disabled!==(guest||!!env.fixedWeather))weatherEl.disabled=guest||!!env.fixedWeather
+    const clockTitle=guest?'방장이 시간을 정해요':env.fixedTime?'시간 고정 중 · 설정에서 끄기':'눌러서 시간 바꾸기'
+    const weatherTitle=guest?'방장이 날씨를 정해요':env.fixedWeather?'날씨 고정 중 · 설정에서 끄기':'눌러서 날씨 바꾸기'
+    if(clockEl.title!==clockTitle)clockEl.title=clockTitle
+    if(weatherEl.title!==weatherTitle)weatherEl.title=weatherTitle
+    const request=c.pendingTyre
+    if(fitted.textContent!==c.tyre.code||fitted.dataset.request!==(request?.code||'')||fitted.dataset.timed!==String(c.timed)){
       fitted.textContent=c.tyre.code;fitted.style.color=c.tyre.color
-      fitted.title=`${c.tyre.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${c.tyre.name} 타이어, 눌러서 바꾸기`)
+      fitted.dataset.request=request?.code||'';fitted.dataset.timed=String(c.timed)
+      const action=request?`피트에서 ${request.name} 교체 예약 · 현재 타이어를 선택하면 취소`:c.timed?'피트 교체 예약':'출발 타이어 변경'
+      fitted.title=`${c.tyre.name} 장착 · ${action}`;fitted.setAttribute('aria-label',fitted.title)
+      reservation.hidden=!request
+      reservation.textContent=request?`피트 예약 · ${request.code}`:''
+      if(request)reservation.style.setProperty('--compound',request.color)
     }
+    if(fitted.disabled!==!!repair)fitted.disabled=!!repair
     telemetry.update(c,repair,now)
     pitHint.hidden=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+4)
     if(!pitHint.hidden)pitHint.textContent=s<c.box-3.6?`내 피트 박스까지 ${Math.ceil(c.box-s)} m · 오른쪽 노란 구역`:'노란 구역에서 수리하고 배터리를 교체해요'
-    pitLimit.hidden=!c.limiter;drs.disabled=!c.eligible
+    if(pitLimit.hidden===c.limiter)pitLimit.hidden=!c.limiter
+    if(drs.disabled===c.eligible)drs.disabled=!c.eligible
     energyHud()
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
     if(options.mini)updateMap(s,x)
@@ -678,7 +695,7 @@ export async function createGame(view,options,events){
       damage:c.install>.55?0:packCondition(c.condition),service:c.service,divided:c.limiter,lift:c.lift||0,out:c.wheelOut||0})}
   }
   function beginRepair(){
-    repair={duration:repairDuration(),elapsed:0,progress:0}
+    repair=servicePlan(c.savedParts??c.condition)
     c.turnRate=0;c.heave=0;c.bodyRoll=0;c.pitch=0
     c.steer=0;c.wheelAngle=0;c.shift=0;c.impact=0;c.condition.shake=0
     changes.length=0;acc=0;dirty=true;netClock=.04;previous=performance.now()
@@ -719,8 +736,7 @@ export async function createGame(view,options,events){
     if(repair){
       previous=t;changes.length=0
       local?.advance(Math.min(elapsed,repair.duration-repair.elapsed))
-      repair.elapsed+=elapsed
-      repair.progress=Math.min(1,repair.elapsed/repair.duration)
+      serviceClock(repair,repair.elapsed+elapsed)
       if(repair.progress>=1)finishRepair()
       if(running){draw(delta);raf=requestAnimationFrame(tick)}
       return
@@ -752,7 +768,7 @@ export async function createGame(view,options,events){
   return {
     inspect(host){
       if(running||inspection)return
-      if(cockpit)cockpit.mesh.visible=false
+      cockpit.mesh.visible=false
       inspection=openCarView(host,renderer,car,animateCar,crew,c.tyre,limited)
     },
     closeInspection(){
@@ -800,6 +816,31 @@ export async function createGame(view,options,events){
       if(!warming){scheduleSignal();raf=requestAnimationFrame(tick)}
     },
     async firstFrame(){
+      // Prepare instanced crew colours, car materials and vertex buffers
+      // behind the loader. Use the real framebuffer format and only shade
+      // a tiny scissor rectangle. The track clock hasn't started yet.
+      const trial=newCar()
+      trial.x=17.7;trial.pendingTyre=tyres[4]
+      const rear=camera.clone()
+      rear.position.copy(car.position).addScaledVector(front,-9).addScaledVector(up,2.6)
+      rear.lookAt(car.position)
+      renderer.setScissor(0,0,2,2);renderer.setScissorTest(true)
+      try{
+        if(!cockpit.mesh.visible){
+          cockpit.mesh.visible=true
+          cockpit.animate(trial,'N',0,camera.aspect,reduced)
+          await renderer.compileAsync(cockpit.mesh,camera,scene)
+        }
+        cockpit.mesh.visible=false
+        animateCar(trial,0,false,env)
+        crew.draw(trial,.5,car,reduced)
+        renderer.shadowMap.needsUpdate=true
+        renderer.render(scene,rear)
+      }finally{
+        crew.hide()
+        renderer.setScissorTest(false)
+        dirty=true;draw(0)
+      }
       // Some mobile GPUs compile the first shader set after render() returns.
       // Don't spend the countdown behind the loading screen or block the CPU.
       const ready=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)

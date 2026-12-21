@@ -1,5 +1,5 @@
 import {makeDistrict,occupiedByBuilding} from './buildings/index.js'
-import {circuit,suzuka,monaco,yas} from './circuit.js'
+import {circuit,suzuka,monaco,yas,silverstone} from './circuit.js'
 import {waterField} from './water.js'
 import * as T from 'three'
 import {chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
@@ -12,10 +12,10 @@ function signs(){
   const board=ctx.createLinearGradient(0,0,0,256)
   board.addColorStop(0,'#272f3b');board.addColorStop(1,'#0c101a');ctx.fillStyle=board;ctx.fillRect(0,0,2048,1024)
   ctx.fillStyle='#fdfdfd';ctx.textAlign='center';ctx.font='italic 900 118px Arial, sans-serif'
-  ctx.fillText(suzuka?'SUZUKA CIRCUIT':yas?'YAS MARINA CIRCUIT':monaco?'CIRCUIT DE MONACO':'SPA-FRANCORCHAMPS',1024,171,1430)
+  ctx.fillText(silverstone?'SILVERSTONE':suzuka?'SUZUKA CIRCUIT':yas?'YAS MARINA CIRCUIT':monaco?'CIRCUIT DE MONACO':'SPA-FRANCORCHAMPS',1024,171,1430)
   ctx.save();ctx.transform(1,0,-.38,1,0,0)
   for(const x of [100,1835])for(let j=0;j<3;j++){
-    ctx.fillStyle=(suzuka?['#fff','#da163c','#fff']:yas?['#00cdd2','#fff','#00a1b4']:monaco?['#f31c36','#ffffff','#f31c36']:['#545967','#ffcd26','#f31c36'])[j];ctx.fillRect(x+62*j,40,53,176)
+    ctx.fillStyle=(silverstone?['#102350','#fff','#e01a35']:suzuka?['#fff','#da163c','#fff']:yas?['#00cdd2','#fff','#00a1b4']:monaco?['#f31c36','#ffffff','#f31c36']:['#545967','#ffcd26','#f31c36'])[j];ctx.fillRect(x+62*j,40,53,176)
   }
   ctx.restore()
   ctx.fillStyle='#e92031';ctx.fillRect(0,244,2048,12);ctx.fillRect(0,256,2048,256)
@@ -69,9 +69,9 @@ function boards(){
       type('TRIPLE A',798,187,172,ice,1152,true);type('RACING',1604,173,114,ice,532,true)
       for(const x of [195,1310])poly(ice,[x,201],[x+65,50],[x+89,50],[x+24,201])
     }else if(i===5){
-      type(suzuka?'JPN':yas?'YAS':monaco?'MC':'SPA',554,198,215,ice,532,true);type(suzuka?'SUZUKA':yas?'ABU DHABI':monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
+      type(silverstone?'GBR':suzuka?'JPN':yas?'YAS':monaco?'MC':'SPA',554,198,215,ice,532,true);type(silverstone?'SILVERSTONE':suzuka?'SUZUKA':yas?'ABU DHABI':monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
       for(let j=0;j<3;j++){
-        const x=61+j*65;poly((yas||suzuka?[ice,red,ice]:monaco?[red,ice,red]:['#07090b',sun,red])[j],[x,213],[x+81,42],[x+133,42],[x+52,213])
+        const x=61+j*65;poly((silverstone?[navy,ice,red]:yas||suzuka?[ice,red,ice]:monaco?[red,ice,red]:['#07090b',sun,red])[j],[x,213],[x+81,42],[x+133,42],[x+52,213])
       }
     }else if(i===6){
       type('PIT',187,195,171,ice,328);type('EXIT',1352,189,147,ice,371)
@@ -111,7 +111,7 @@ const frag=`
 #include <packing>
 #include <shadowmap_pars_fragment>
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
-uniform float haze,gridLights,gridGreen,coverage,wet,fogScale,lightLevel,sunPower,uTime,uRain,uLamp;
+uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp;
 uniform vec3 sunDir,fogColor,skyTint;
 varying vec3 world, tone;
 varying vec2 coord;
@@ -290,6 +290,10 @@ void main(){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
   }`:''}
+  ${suzuka?`if(id==1||id==2||id==3||id==9){
+    float shade=1.-smoothstep(14.,21.,abs(p.y-2321.+.70*p.x));
+    col*=1.-shade*(.46-.24*uLamp);
+  }`:''}
   if(id==18){
     float grain=texture2D(concrete,world.xy*.23+world.z*.19).r;
     float seam=step(.025,fract(p.x*.25));
@@ -359,10 +363,12 @@ void main(){
     float amount=smoothstep(.03,.73,wet);
     if(id!=1)col*=1.-.17*amount;
     if(id==1&&dist<56.){
-      float exposed=${monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+      float exposed=${suzuka?'smoothstep(14.,18.,abs(p.y-2321.))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
       float falling=uRain*exposed;
       float nearby=1.-smoothstep(18.,56.,dist);
-      float puddle=standingWater(puddleField(p),wet)*exposed*nearby;
+      float a=p.y*(6.2831853/${length}.0);
+      float pool=.24+.29*sin(41.*a+.23*p.x)+.24*sin(79.*a-.41*p.x)+.018*abs(p.x);
+      float puddle=max(standingWater(puddleField(p),wet),smoothstep(.43,.85,pool)*smoothstep(.35,.94,wet))*exposed*nearby;
       float grazing=pow(max(0.,1.-abs(dir.y)),3.);
       // Broken reflections stretch along the wet racing surface at grazing angles.
       float sheen=amount*nearby*exposed*grazing;
@@ -381,8 +387,8 @@ void main(){
       }
     }
   }
-  float fog=1.-exp(-dist*dist*haze*fogScale);
-  ${!yas&&!suzuka&&!monaco?`if(id==5){
+  float fog=1.-exp(-dist*dist*(haze+rainFog*rainFog));
+  ${circuit==='spa'?`if(id==5){
     float depth=smoothstep(15.,170.,dist);
     col*=mix(vec3(.87,.93,.92),vec3(.69,.85,.94),depth);
     fog+=.075*depth*(1.-fog);
@@ -408,9 +414,9 @@ void main(){
   gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }`
 
-const pitFace=suzuka?5580:monaco?3080:yas?5020:6712
-const spans=new Map(suzuka?[[5786,-1],[866,1],[1880,2],[3100,3],[4200,4],[5100,5]]:yas?[[72,3],[980,4],[1460,5],[2090,1],[2310,0],[2780,2],[3270,4],[3870,5],[4510,1],[5216,-1]]:monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
-const brakingBoards=suzuka?[[380,1],[2060,1],[2600,-1],[3450,-1],[5260,1]]:yas?[[180,1],[1220,1],[2448,1],[3450,1],[4160,-1],[4690,-1]]:monaco?[[170,-1],[1084,-1],[1218,1],[2060,1],[2342,1],[2870,-1]]:[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
+const pitFace=silverstone?5564:suzuka?5580:monaco?3080:yas?5020:6712
+const spans=new Map(silverstone?[[5782,-1],[428,3],[1060,5],[1496,1],[2060,2],[2420,4],[2670,5],[3160,0],[4000,1],[4460,2],[5000,5]]:suzuka?[[5786,-1],[866,1],[1880,2],[3100,3],[4200,4],[5100,5]]:yas?[[72,3],[980,4],[1460,5],[2090,1],[2310,0],[2780,2],[3270,4],[3870,5],[4510,1],[5216,-1]]:monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
+const brakingBoards=silverstone?[[572,-1],[1660,1],[2770,-1],[3290,1],[4700,-1],[5200,-1]]:suzuka?[[380,1],[2060,1],[2600,-1],[3450,-1],[5260,1]]:yas?[[180,1],[1220,1],[2448,1],[3450,1],[4160,-1],[4690,-1]]:monaco?[[170,-1],[1084,-1],[1218,1],[2060,1],[2342,1],[2870,-1]]:[[234,-1],[2268,-1],[2850,-1],[3146,1],[3650,1],[4312,-1],[4808,-1],[6586,-1]]
 
 // Reserve whole building footprints once, including streets in adjacent chunks.
 // The same deterministic plan is used by the worker and the fallback renderer.
@@ -438,6 +444,9 @@ const onDeck=s=>suzuka&&Math.abs(s-4691)<55
 const underpass=s=>suzuka&&Math.abs(s-2321)<65
 const suzukaStand=s=>s>=5560||s<250||s>=416&&s<574||s>=632&&s<908||s>=1100&&s<1236||s>=1400&&s<1550||s>=5170&&s<5320
 export function hasStand(s){
+  if(silverstone)return s>=5542&&s<5660||s>=5820||s<122||s>=264&&s<422||s>=556&&s<704||
+    s>=1890&&s<2072||s>=2110&&s<2270||s>=2346&&s<2460||s>=2640&&s<2910||
+    s>=3500&&s<3740||s>=3780&&s<3856||s>=4650&&s<4860||s>=5190&&s<5450
   if(suzuka)return suzukaStand(s)
   if(monaco)return s>=2190&&s<2300||s>=2490&&s<2590
   if(yas)return s>=5030||s<134||s>=920&&s<1150||s>=2150&&s<2350||s>=3010&&s<3310
@@ -479,11 +488,18 @@ export function chunk(start,end,backdrop=false){
     quad(at(s,x,top),at(s+.13,x,top),at(s+.13,lip,h),at(s,lip,h),0,0x9da3a7)
     quad(at(s,x-.07,top),at(s,x+.07,top),at(s,lip+.07,h),at(s,lip-.07,h),0,0x42494f)
   }
-    function stand(s,t){
+  function stand(s,t){
     for(let j=0;j<11;j++){
       const y=.94+j*.62,x=-15.4-W-j*.85
-      wall(s,t,x,y,y+.63,12,j%4===0?0x9b1725:0x334557,s,j,t,j+.99)
+      wall(s,t,x,y,y+.63,12,silverstone?(j%4===0?0xc9d6df:0x1e5497):j%4===0?0x9b1725:0x334557,s,j,t,j+.99)
       strip(s,t,x,x-.85,y+.62,y+.62,0,0x64686a)
+    }
+    if(silverstone){
+      wall(s,t,-24.75-W,.1,8.3,7,0x4e5867)
+      if(s>3300&&s<3860||s>4650&&s<4860||s>2070&&s<2300){
+        wall(s,t,-24.7-W,8.3,9,4,0x849099)
+        return
+      }
     }
     wall(s,t,-24.75-W,5,10.6,8,0x384251)
     strip(s,t,-12.6-W,-25-W,11.7,10.4,21,0x464d5a)
@@ -573,6 +589,134 @@ export function chunk(start,end,backdrop=false){
       }
     }
   }
+  // The Wing's folded aluminium roof runs continuously across the lap seam.
+  // Keep the leading edge over the pit balconies and fans outside the fast lane.
+  function wing(s,t){
+    function roof(m){
+      const z=m<pitWallEnd+1?m+length-pitFace:m-pitFace
+      const tooth=Math.abs(((z+21)%96)-48)/48
+      const tip=Math.max(0,1-Math.abs(z-342)/44)
+      return at(m,14.9+W-1.7*tooth,13.85+5.8*tooth+8*tip)
+    }
+    const a=roof(s),b=roof(t),base=(v,y)=>v.clone().setY(v.y-y)
+    const back=m=>at(m,39+W,13.4)
+    quad(a,b,back(t),back(s),21,0xbcc6d2,s,0,t,23)
+    quad(a,b,base(b,.45),base(a,.45),0,0xf4f6fa)
+    quad(base(a,.45),base(b,.45),base(b,.65),base(a,.65),0,0xc21f31)
+    quad(at(s,16.9+W,12.45),at(t,16.9+W,12.45),base(b,.65),base(a,.65),8,0x536273,s,0,t,1)
+    wall(s,t,39+W,-2,13.41,20,0x8e9299)
+    if(s%8===0){
+      const foot=at(s,18.1+W,12.4)
+      quad(a,base(a,.26),foot,at(s,18.5+W,12.4),0,0x566375)
+      quad(a,base(a,.12),base(back(s),.16),back(s),0,0x485268)
+    }
+    if(s===pitFace||t===pitWallEnd){
+      const m=s===pitFace?s:t
+      quad(at(m,16.8+W,12.39),at(m,39+W,12.39),back(m),roof(m),20,0xc9cfd9)
+    }
+    if(s%48===0&&s>pitFace){
+      // Union flags hanging along the hospitality gallery.
+      const x=16.55+W
+      wall(s,s+3.6,x,8.26,10.06,0,0x102958)
+      for(const k of [-1,1]){
+        for(const [w,offset,col] of [[.16,.01,0xffffff],[.063,.02,0xd21232]]){
+          const l=9.16+k*(.9-w),r=9.16-k*(.9-w)
+          quad(at(s,x-offset,l-w),at(s+3.6,x-offset,r-w),at(s+3.6,x-offset,r+w),at(s,x-offset,l+w),0,col)
+        }
+      }
+      for(const [w,offset,col] of [[.29,.036,0xffffff],[.16,.052,0xd21232]]){
+        wall(s,s+3.6,x-offset,9.16-w,9.16+w,0,col)
+        wall(s+1.8-w,s+1.8+w,x-offset,8.26,10.06,0,col)
+      }
+    }
+  }
+
+  function silverstoneEdge(s,t,a,turn,sand,pit){
+    const x=a*RAIL,outer=8.1+W,inside=steeringCurve[s]*a>0
+    const lawn=0xb1d57c
+    // Alternate black and white kerbs, red escape strip and a scalloped
+    // raised inner apex. The straight shoulders run straight into grass.
+    if(turn){
+      const y=s%4?.056:.036
+      strip(s,t,a*EDGE,a*(7.54+W),0,y,9,s%4?0xe9e9e2:0x262930)
+      strip(s,t,a*(7.54+W),a*outer,y,0,9,inside?0xb73331:0xd62436)
+      if(inside&&Math.abs(steeringCurve[s])>.01){
+        strip(s,t,a*(7.6+W),a*(7.81+W),y,.092,9,0xe83332)
+        strip(s,t,a*(7.81+W),a*(8+W),.092,0,9,0x942027)
+      }
+    }else strip(s,t,a*EDGE,a*outer,0,0,2,lawn)
+    const paved=turn&&!inside&&!sand
+    if(paved){
+      strip(s,t,a*outer,a*10.5,0,.01,10,0x949397)
+      strip(s,t,a*10.5,a*10.72,.012,.013,9,0xe9eae8)
+      strip(s,t,a*10.72,x,.01,.03,2,lawn)
+    }else strip(s,t,a*outer,x,0,.03,sand?3:2,sand?0xd7d2c6:lawn)
+    strip(s,t,x,a*25,.03,.24,2,0xb3d178)
+    // The old airfield is open, with low banks and tree lines well back.
+    if(!nearRoad(at(s,a*46),25)){
+      strip(s,t,a*25,a*50,.24,-.36,2,0xa1c771)
+      wall(s,t,a*50,-4,-.36,2,0x859f53)
+      if(s%14===0&&!hasStand(s)&&((s>1220&&s<1690)||(s>2840&&s<3520)||(s>4320&&s<4970))){
+        grove(s,a,43,1)
+      }
+    }else wall(s,t,a*25,-4,.24,2,0x91ac73)
+    const concrete=pit||sand||turn&&!inside
+    wall(s,t,x,0,1.04,concrete?9:7,concrete?(pit?0xc3c6ca:s%16<8?0x152b4d:0xe5e5e4):0xb9bec3)
+    strip(s,t,x,x+a*.45,1.04,1.04,0,0xb7bdc6)
+    fence(s,t,x+a*.16,1.03,pit?4.4:3.48,a)
+    if(pit||s%260<98){
+      const brand=pit?5:(Math.floor(s/260)+(a>0?1:0))%6
+      wall(s,t,x-a*.046,.08,1.01,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
+    }
+    if(a<0&&hasStand(s))stand(s,t)
+    if(s%lampSpacing===0)floodlight(s,a*lampX)
+    // National Pit Straight garages and the high glazed timing suites.
+    if(a>0&&s>=2360&&s<2660){
+      wall(s,t,18,0,4.1,20,s%8<2?0x20395b:0xadb5bb)
+      wall(s,t,17.5,4.1,7.4,8,0x50667e,s/3,0,t/3,1)
+      wall(s,t,16.9,7.4,8,0,0xdfe5eb)
+      strip(s,t,16.9,27,7.4,8.8,21,0x8898a6)
+      if(s%6===0)wall(s,s+.16,17.46,0,7.5,0,0xf2f1e8)
+    }
+  }
+
+  // Skew bridge over the Degner exit. All beams and foundations are in
+  // deck coordinates so the alignment survives the bend into 130R.
+  function deck(s,t,a){
+    const edge=a*(14.5+W)
+    strip(s,t,0,edge,-.72,-.72,10,0x797e83)
+    wall(s,t,edge,-.76,.18,10,0xb8b6ac)
+    strip(s,t,a*(14+W),edge,.03,.18,10,0xc7c7be)
+    wall(s,t,edge,-1.32,-.73,0,0x326056)
+    wall(s,t,edge,-1.38,-1.32,0,0xd9d7ca)
+    wall(s,t,edge,.19,.91,4,0x546760)
+    for(const y of [.19,.91])wall(s,t,edge,y,y+.07,0,0xcbcbcd)
+    for(const x of [1.8,5.4,9,12.6]){
+      wall(s,t,a*x,-1.48,-.72,0,0x294641)
+      strip(s,t,a*x-.21,a*x+.21,-1.48,-1.48,0,0x547970)
+    }
+    if(s%6===0){
+      across(s,0,edge,-1.24,-.72,0,0x304943)
+      across(s,edge-.07,edge+.07,.18,.93,0,0x66757a)
+    }
+    // Ends at 4638 and 4746. Keep piers outside the skewed lower road,
+    // even at the ends of their bearings.
+    if(s===4654||s===4728){
+      for(const dir of [0,1.4])across(s+dir,0,edge,-1.94,-1.48,10,0x93978f)
+      for(const x of [4.7,11.2]){
+        const l=a*x-.92,r=a*x+.92
+        for(const u of [s,s+1.4])across(u,l,r,-11,-1.93,10,0x9b9e97)
+        for(const d of [l,r])wall(s,s+1.4,d,-11,-1.93,10,0x666b69)
+        strip(s,s+1.4,l,r,-1.94,-1.94,10,0x777b74)
+      }
+    }
+    if(s===4638||t===4746){
+      const u=s===4638?s:t
+      across(u,0,edge,-11,-.72,10,0x999c92)
+      strip(u,u+.12,0,a*EDGE,.009,.009,0,0x303134)
+    }
+  }
+
   function pitFacade(s){
     across(s,19.68+W,31.8+W,0,12.4,10,0xb2b6bd)
     across(s-.045,19.68+W,31.8+W,4.5,12,8,0x526e88,0,0,12,2)
@@ -730,7 +874,7 @@ export function chunk(start,end,backdrop=false){
       minX=Math.min(minX,v.x);maxX=Math.max(maxX,v.x)
       minZ=Math.min(minZ,v.z);maxZ=Math.max(maxZ,v.z)
     }
-    const stride=32
+    const stride=silverstone?20:32
     let last
     for(let x=minX-416;x<maxX+448;x+=stride){
       const row=[]
@@ -738,7 +882,7 @@ export function chunk(start,end,backdrop=false){
         let floor=Infinity
         for(const v of road){
           const dx=v.x-x,dz=v.z-z
-          floor=Math.min(floor,v.y+.19*Math.sqrt(dx*dx+dz*dz)-9.4)
+          floor=Math.min(floor,v.y+(silverstone?.045:.19)*Math.sqrt(dx*dx+dz*dz)-(silverstone?2.35:9.4))
         }
         const j=row.length
         row.push(new T.Vector3(x,floor,z))
@@ -770,14 +914,16 @@ export function chunk(start,end,backdrop=false){
     offsets.push(index.length)
     if(lots?.has(s))for(const [a,offset] of lots.get(s))block(s,a,offset)
     if(backdrop)continue
-    const t=Math.min(s+2,length),turn=Math.abs(steeringCurve[s])>.00165, pit=s>=pitWallStart||s<(monaco||yas?pitWallEnd:152)
+    const t=Math.min(s+2,length),turn=Math.abs(steeringCurve[s])>.00165, pit=s>=pitWallStart||s<(monaco||yas||silverstone?pitWallEnd:152)
     const L=light(s,0),R=light(t,0)
     strip(s,t,-EDGE,EDGE,0,0,1,0xd4d4d7,L,R)
     if(s===timingLine){
       for(let i=0;i<2;i++)for(let j=0;j<(monaco?26:36);j++)strip(s+i*.375,s+(i+1)*.375,j*.375-(monaco?4.875:6.75),j*.375-(monaco?4.5:6.375),.016,.016,9,(i+j)%2?0xffffff:0x262629)
       for(const d of [-.12,.76])strip(s+d,s+d+.1,-EDGE,EDGE,.017,.017,9,0xffffff)
     }
-    if(s>pitFace&&s<timingLine&&s%8===0){const x=s%16===0?-2.85:2.85
+    const stripe=timingLine-8-s
+    if(silverstone?stripe>=0&&stripe<22*8&&stripe%8===0:s>pitFace&&s<timingLine&&s%8===0){
+      const x=silverstone?(stripe%16?-2.85:2.85):s%16===0?-2.85:2.85
       strip(s,s+.12,x-1.4,x+1.4,.018,.018,9,0xffffff)
       for(const p of [x-1.4,x+1.31])strip(s-1.17,s,p,p+.09,.015,.015,9,0xffffff)
       strip(s-1.56,s-1.49,x-1.4,x+1.4,.014,.014,9,0xffd944)
@@ -796,9 +942,9 @@ export function chunk(start,end,backdrop=false){
         // paddock. Close the outer edge of the lane and the end of the garages.
         if(s===pitFace||s===pitWallEnd)pitFacade(s)
         if(s>=pitEntry&&s<pitFace){
-          wall(s,t,19.7+W,0,1.14,9,s%12<6?0xe82435:suzuka?0xffffff:0xffce17)
+          wall(s,t,19.7+W,0,1.14,9,s%12<6?0xe82435:suzuka||silverstone?0xffffff:0xffce17)
           fence(s,t,19.84+W,1.14,4.52,1)
-          if(!monaco&&!yas){
+          if(!monaco&&!yas&&!silverstone){
           strip(s,t,19.7+W,28+W,0,.6,2,0xd2ef98)
           strip(s,t,28+W,51+W,.6,7.2,2,0x9ac278)
           if(s%4===0)grove(s,1,25+W)
@@ -810,10 +956,10 @@ export function chunk(start,end,backdrop=false){
           quad(at(s,outside),at(s,19+W,.19),at(t,19+W,.19),at(t,outsideNext),2,0xc5e989,outside,s,19+W,t)
           if(!nearRoad(at(s,32+W),21)){
             strip(s,t,19+W,46+W,.19,5.2,2,0x97bb74)
-            if(!monaco&&s%4===0)grove(s,1,22+W,2)
+            if(!monaco&&!silverstone&&s%4===0)grove(s,1,22+W,2)
           }
           }
-          if(s>=176)fence(s,t,10.86+W,.9,3.95,1)
+          if(s>=176&&!silverstone)fence(s,t,10.86+W,.9,3.95,1)
         }
         strip(s,t,EDGE+.02,EDGE+.22,.012,.012,0,0xf4f3e9)
         if(divider>8){
@@ -838,7 +984,7 @@ export function chunk(start,end,backdrop=false){
           quad(at(s,lane-1.55,.027),at(s,lane-1.38,.027),at(t,next-1.38,.027),at(t,next-1.55,.027),0,0xf5f5f3)
         }
         if(s>=pitEntry&&s<pitWallStart){
-          const guide=(d,offset=0)=>at(d,EDGE+.13+(d-pitEntry)*.095+offset,.024)
+          const guide=(d,offset=0)=>at(d,EDGE+.13+(d-pitEntry)*(silverstone?5.8/(pitWallStart-pitEntry):.095)+offset,.024)
           quad(guide(s),guide(s+1),guide(s+1,.18),guide(s,.18),0,0xffdb39)
         }else if(!pit)quad(at(s,outside,.01),at(t,outsideNext,.01),at(t,outsideNext,.89),at(s,outside,.89),7,0x98a4ae,s,.01,t,.89)
         if(s<pitWallEnd||s>=pitFace){
@@ -852,13 +998,14 @@ export function chunk(start,end,backdrop=false){
             strip(s,t,16.61+W,16.84+W,y+.51,y+.51,0,0xf3f5fa)
             if(s%6===0&&y<12)quad(at(s,17+W,y+.49),at(s,17.19+W,y+.49),at(s,18.67+W,y+3.9),at(s,18.48+W,y+3.9),0,0xaebcc9)
           }
-          wall(s,t,16.75+W,4.34,4.49,0,yas?0x00cbd2:0xe12429)
+          wall(s,t,16.75+W,4.34,4.49,0,silverstone?0x173366:yas?0x00cbd2:0xe12429)
           for(const y of [8.63,12.55]){
             wall(s,t,16.85+W,y,y+.069,0,0x404953)
             wall(s,t,16.85+W,y+.59,y+.644,0,0x525d68)
             if(s%4===0)wall(s,s+.07,16.85+W,y,y+.61,0,0x555c65)
           }
-          if(s%28===0){
+          if(silverstone)wing(s,t)
+          else if(s%28===0){
             across(s,17.27+W,17.34+W,12.5,16.3,0,0xa6b2c0)
             if(suzuka){
               wall(s,s+1.92,17.32+W,15.01,16.2,0,0xffffff)
@@ -883,15 +1030,13 @@ export function chunk(start,end,backdrop=false){
         }
         continue
       }
+      if(silverstone){silverstoneEdge(s,t,a,turn,sand,pit);continue}
       strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?(suzuka?0xffffff:0xffd12e):0xe32138):0x247f65,L,R)
       strip(s,t,a*(7.18+W),a*(8.1+W),turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
       if(turn)strip(s,t,a*(7.18+W),a*(7.24+W),.069,.061,9,0xe1e7da)
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       if(onDeck(s)){
-        strip(s,t,0,a*(14.5+W),-1.04,-1.04,10,0x656970)
-        wall(s,t,a*(14.5+W),-1.04,.04,10,0xaaa99e)
-        strip(s,t,a*(14+W),a*(14.5+W),.03,.04,10,0xb0b0ab)
-        wall(s,t,a*(13+W),-1.38,-1.02,0,0x365565)
+        deck(s,t,a)
       }else{
         strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
         wall(s,t,a*(25+W),-9,1.2,2,0x879963)
@@ -920,10 +1065,10 @@ export function chunk(start,end,backdrop=false){
       if(s%4===0)grove(s,a,(pit?31:21)+W)
     }
     if(spans.has(s))bridge(s,spans.get(s))
-    if(s===pitEntry-16||s===pitFace||s===82){
-      const x=s===82?14.7+W:9.5+W
+    if(s===pitEntry-16||s===pitFace||s===(silverstone?50:82)){
+      const x=s===(silverstone?50:82)?14.7+W:9.5+W
       across(s,x-.07,x+.07,0,3.9,0,0x576275)
-      if(s===82)across(s-.11,x-1.54,x+1.54,3.1,4,13,0xffffff,.54,.126,.999,.249)
+      if(s===(silverstone?50:82))across(s-.11,x-1.54,x+1.54,3.1,4,13,0xffffff,.54,.126,.999,.249)
       else across(s-.11,x-1.68,x+1.68,3.1,4,13,0xffffff,0,.126,.391,.249)
       if(s===pitFace)across(s-.12,x-.57,x+.57,1.84,2.98,13,0xffffff,.394,.126,.521,.249)
     }
@@ -960,7 +1105,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   for(const tex of [grass,sand,trees])tex.colorSpace=T.SRGBColorSpace
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(16,maxAniso)}
   for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(4,maxAniso)}
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},fogScale:{value:1},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},rainFog:{value:0},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
@@ -1138,7 +1283,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
-    u.wet.value=env.wet;u.fogScale.value=env.fogFactor;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
+    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms

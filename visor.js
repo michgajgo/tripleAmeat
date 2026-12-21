@@ -54,7 +54,7 @@ const fragment=`
     gl_FragColor=vec4(col,lens.x*(1.-smoothstep(edge,.96,r2)));
   }`
 
-const maxRain=204,maxBeads=maxRain+76,maxTrail=128,limit=maxBeads+maxTrail
+const maxRain=252,maxBeads=maxRain+148,maxTrail=144,limit=maxBeads+maxTrail
 const clamp=(x,lo=0,hi=1)=>Math.min(hi,Math.max(lo,x))
 
 // Gap is signed along the racing surface, not a straight line through a bend.
@@ -75,6 +75,31 @@ export function makeVisor(){
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:u,transparent:true,
     depthTest:false,depthWrite:false,toneMapped:false,fog:false})
   const screen=new T.Mesh(geo,material);screen.frustumCulled=false;layer.add(screen)
+  // Mist scatters light in a broad central patch. Reuse the bead refraction
+  // texture and let the spray fall away rapidly when pulling out of the wake.
+  const veilMaterial=new T.ShaderMaterial({
+    transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+    uniforms:{image:u.image,viewport:u.viewport,light:u.light,density:{value:0},time:{value:0}},
+    vertexShader:`varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`varying vec2 v;
+    uniform sampler2D image;
+    uniform vec2 viewport;
+    uniform float light,density,time;
+    void main(){
+      vec2 p=(v-vec2(.5,.51))*vec2(1.4,2.2);
+      float a=density*(1.-smoothstep(.14,.86,length(p)));
+      if(a<.004)discard;
+      float wave=sin(86.*v.x+14.*v.y-time*3.)*cos(68.*v.y-5.*time);
+      vec2 d=vec2(1.9+.74*wave,2.8-.48*wave)*min(viewport.x,viewport.y)/640./viewport;
+      vec3 soft=(texture2D(image,v+d).rgb+texture2D(image,v-d).rgb+
+        texture2D(image,v+vec2(d.x,-d.y)).rgb+texture2D(image,v+vec2(-d.x,d.y)).rgb)*.25;
+      gl_FragColor=vec4(mix(soft,vec3(.76,.815,.86)*light,.41+.045*wave),a);
+    }`
+  })
+  const veil=new T.Mesh(quad,veilMaterial)
+  veil.frustumCulled=false;veil.renderOrder=-1;layer.add(veil)
+  // Nearby beads alone can merge. Bins are wider than two maximum radii.
+  const bins=new Int16Array(25*25),links=new Int16Array(maxBeads)
   const drops=Array.from({length:limit},()=>({r:0}))
   let seed=8271,clock=0,cursor=0,active=false,aspect=1,film=0,mist=0
   const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
@@ -83,7 +108,7 @@ export function makeVisor(){
     d.x=random();d.y=random()
     if(spray)d.y=.16+d.y*.54
     const center=Math.abs(d.x-.5)<.17&&Math.abs(d.y-.49)<.105
-    d.r=(large?.0055+random()*.009:.0015+random()*.0034)*(center?.6:1)
+    d.r=(large?.0055+random()*.009:.0015+random()*.0034)*(center&&!spray?.74:1)
     d.phase=random()*6.283;d.stick=.003+random()*.008
     d.age=initial?.3+random():0;d.life=1.85+random()*4.4
     if(spray){d.life*=.32;d.stick*=.62}
@@ -108,7 +133,21 @@ export function makeVisor(){
     clock+=step
     film=Math.max(water,film-step*(.54+air*.81))
     if(film<.008){clear();return}
-    const count=Math.round((142+62*air)*rain),total=count+Math.round(76*mist)
+    const intensity=clamp((rain-.23)/.77)
+    const count=Math.round((166+86*air)*rain),total=count+Math.round(148*mist*(.24+.76*intensity))
+    const haze=veilMaterial.uniforms
+    haze.density.value=(.12*intensity**2+mist*(.08+.66*intensity))*(reduced?.62:1)
+    haze.time.value=reduced?0:clock
+    veil.visible=haze.density.value>.015
+    if(!reduced){
+      bins.fill(-1)
+      for(let j=0;j<total;j++){
+        const b=drops[j]
+        if(!b.r)continue
+        const cell=clamp(Math.floor(b.x*25),0,24)+25*clamp(Math.floor(b.y*25),0,24)
+        links[j]=bins[cell];bins[cell]=j
+      }
+    }
     const dx=Math.min(1,1/aspect),dy=Math.min(1,aspect)
     u.light.value=clamp(.17+.82*env.day)
     let n=0
@@ -127,7 +166,10 @@ export function makeVisor(){
         d.vx+=((stream*((d.x-.5)*1.12-lateral*.25)+Math.sin(clock*4+d.phase)*.023+env.wind*.014)*slip-d.vx)*relax
         d.vy+=((stream*(.75+d.y*.62)-.037-d.r*6.7)*slip-d.vy)*relax
         if(slip>.1){
-          for(let j=0;j<total;j++){
+          const cx=Math.floor(d.x*25),cy=Math.floor(d.y*25)
+          for(let row=Math.max(0,cy-1);row<=Math.min(24,cy+1);row++)
+          for(let col=Math.max(0,cx-1);col<=Math.min(24,cx+1);col++)
+          for(let j=bins[row*25+col];j>=0;j=links[j]){
             const b=drops[j]
             if(!b.r||b.r>=d.r)continue
             const x=(d.x-b.x)/dx,y=(d.y-b.y)/dy
@@ -162,6 +204,6 @@ export function makeVisor(){
     const auto=renderer.autoClear
     renderer.autoClear=false;renderer.render(layer,camera);renderer.autoClear=auto
   }
-  function dispose(){u.image.value?.dispose();geo.dispose();material.dispose()}
+  function dispose(){u.image.value?.dispose();geo.dispose();quad.dispose();material.dispose();veilMaterial.dispose()}
   return {update,render,clear,dispose,get active(){return active}}
 }

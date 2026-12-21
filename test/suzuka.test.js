@@ -80,3 +80,20 @@ test('Suzuka road edges, barriers and slopes keep their orientation through the 
     }
   }
 })
+
+test('The overpass has a continuous grade, dry shelter and clearance below its lowest girders',async()=>{
+  const {hill}=await import('../track.js')
+  const {rainExposure}=await import('../wet-grip.js')
+  assert.equal(rainExposure(2321),0)
+  assert.equal(rainExposure(4691),1)
+  for(let i=-27;i<=27;i++){
+    assert.ok(Math.abs(hill[4691+i]-hill[4691])<.001)
+    assert.ok(at(4691+i).y-1.48-at(2321+i).y>6.5)
+  }
+  for(let s=2290;s<2350;s++)for(const side of [-1,1]){
+    for(const pier of [4654,4728])for(const x of [-12.12,-3.78,3.78,12.12]){
+      const p=at(pier,x),edge=at(s,side*14.1)
+      assert.ok(Math.hypot(p.x-edge.x,p.z-edge.z)>4)
+    }
+  }
+})

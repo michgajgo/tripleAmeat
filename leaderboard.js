@@ -1,8 +1,9 @@
 // Public opt-in time trial records. Private room traffic uses separate topics.
 import {brokers} from './room-links.js'
 import {driverName} from './multiplayer.js'
+import {courses} from './circuit.js'
 
-const lengths={spa:7004,monaco:3337,yas:5281,suzuka:5807}
+const lengths=Object.fromEntries(courses.map(([id,,km])=>[id,Math.round(Number(km)*1000)]))
 export const rankLimit=15
 const validKey=id=>typeof id==='string'&&/^[0-9a-f]{24}$/.test(id)
 export const rankRemovalWorkflow='https://github.com/michgajgo/tripleAmeat/actions/workflows/remove-ranking.yml'

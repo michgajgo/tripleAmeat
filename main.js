@@ -1,5 +1,5 @@
 import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js'
-import {suzuka,suzukaRoute,cityRoute,spaRoute,yasRoute,route,yas,monaco,circuit,courseName} from './circuit.js'
+import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
@@ -35,6 +35,7 @@ const panel=$('#panel'),menu=$('#menu'),race=$('#race')
 race.setAttribute('aria-label',courseName+' 타임 트라이얼')
 race.querySelector('h1').textContent='TRIPLE A '+courseName
 if(monaco)$('.circuit').innerHTML='<span class="flag" style="background:linear-gradient(#e92342 50%,white 50%)" aria-label="모나코"></span>Monte Carlo'
+if(silverstone)document.querySelector('.circuit').textContent='Silverstone · GBR'
 if(suzuka)document.querySelector('.circuit').textContent='Suzuka'
 if(yas)document.querySelector('.circuit').textContent='Yas Marina'
 function switchCourse(id){
@@ -44,7 +45,6 @@ function outline(points){
   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys)
   return `<svg aria-hidden="true" viewBox="${x-45} ${y-45} ${Math.max(...xs)-x+90} ${Math.max(...ys)-y+90}"><polygon points="${points.join(' ')}" stroke="currentColor" stroke-linejoin="round" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>`
 }
-const courses=[['spa','스파 프랑코르샹','7.004',spaRoute],['monaco','모나코','3.337',cityRoute],['yas','야스 마리나','5.281',yasRoute],['suzuka','스즈카','5.807',suzukaRoute]]
 function bestOn(id){
   if(id===circuit)return best
   try{return Number(localStorage.getItem(id+'-best'))||0}catch{return 0}
@@ -64,11 +64,7 @@ if(tyreMenu){
   const optionsList=[...tyreMenu.querySelectorAll('.tyreOpt')]
   for(const btn of optionsList)btn.onclick=e=>{
     e.stopPropagation()
-    const i=Number(btn.dataset.tyre),t=tyres[i]
-    if(game?.setTyre?.(i)){
-      fitted.textContent=t.code;fitted.style.color=t.color
-      fitted.title=`${t.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${t.name} 타이어, 눌러서 바꾸기`)
-    }
+    game?.setTyre(Number(btn.dataset.tyre))
     closeTyreMenu()
   }
   fitted.onclick=e=>{e.stopPropagation();if(tyreMenu.hidden)openTyreMenu();else closeTyreMenu()}
@@ -79,17 +75,12 @@ function closeTyreMenu(){
   tyreMenu.hidden=true;fitted.setAttribute('aria-expanded','false')
 }
 function openTyreMenu(){
-  const code=(fitted.textContent||'').trim()
+  const code=fitted.dataset.request||fitted.textContent
   for(const btn of tyreMenu.querySelectorAll('.tyreOpt')){
     const t=tyres[Number(btn.dataset.tyre)]
     btn.setAttribute('aria-selected',String(t.code===code))
   }
   tyreMenu.hidden=false;fitted.setAttribute('aria-expanded','true')
-}
-function syncTyreUI(t){
-  if(!fitted||!t)return
-  fitted.textContent=t.code;fitted.style.color=t.color
-  fitted.title=`${t.name} 타이어 · 눌러서 바꾸기`;fitted.setAttribute('aria-label',`${t.name} 타이어, 눌러서 바꾸기`)
 }
 
 const pad=(n,k=2)=>String(n).padStart(k,'0')
@@ -366,7 +357,7 @@ function joinCourse(course,code){
   switchCourse(course)
 }
 function beginRaceFresh(env){
-  if(multi.role==='guest'&&['spa','monaco','yas','suzuka'].includes(env?.circuit)&&env.circuit!==circuit){
+  if(multi.role==='guest'&&isCircuit(env?.circuit)&&env.circuit!==circuit){
     joinCourse(env.circuit,multi.getState().code);return
   }
   board.hidden=true
@@ -377,7 +368,6 @@ function beginRaceFresh(env){
   race.prepend(view.canvas);view.canvas.setAttribute('aria-label',`${courseName} 서킷 주행`)
   menu.hidden=true;race.hidden=false
   game.start(true,env)
-  syncTyreUI(tyres[1])
 }
 
 /* Help & settings ------------------------------------------------------ */
@@ -390,19 +380,19 @@ function help(){
    <p>노면 화살표는 안내용이며 설정에서 끄거나 켤 수 있어요. 초록색은 가속, 노란색은 감속 준비, 빨간색은 제동 구간이에요.</p>
    <p>빨간불이 1초에 한 칸씩 켜지는 동안에는 전진과 후진이 모두 잠겨요. 가속을 누르고 있으면 5초 뒤 초록불이 켜지면서 출발해요. 초록불은 5초 동안 보여요.</p>
    <p>제동을 계속 누르면 멈춘 뒤 0.45초 후에 후진해요. 피트 박스를 지나쳤을 때도 후진할 수 있어요. 가속을 누르면 다시 전진해요.</p>
-   <p>설정에서 차량 내구성을 켜면 화면 위 차량 그림으로 부위별 내구도를 볼 수 있어요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 주행 중 종류를 바꿔도 마모와 파손은 남아요.</p>
+   <p>설정에서 차량 내구성을 켜면 화면 위 차량 그림으로 부위별 내구도를 볼 수 있어요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 첫 계측선을 통과하면 피트박스에서만 교체할 수 있어요.</p>
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
-   <p>하루는 20분이에요. 날씨는 3~5분마다 맑음, 흐림, 비, 강한 비 중에서 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
-   <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 정비팀이 1.5~3초 동안 수리하고 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
+   <p>하루는 20분이에요. 날씨는 3~5분마다 자동으로 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
+   <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 타이어와 배터리 교체에 기본 2.6초가 걸려요. 날개·차체·휠이 손상되면 수리 시간이 추가돼요. 예약이 없으면 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
    <p>일시 정지에서 ‘차량 보기’를 누르면 7번 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요.</p>
-   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
+   <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(silverstone?'5번과 14번':yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫히고 비가 그칠 때까지 열 수 없어요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
-   <p>주행 중 위쪽의 타이어 표시를 누르면 오른쪽에 타이어 표시만 나와요. 원하는 표시를 누르면 바로 바뀌어요.</p>
-   <p>젖은 노면에서 속도를 높이거나 웅덩이를 지나면 타이어의 물보라가 더 크게 일어요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
+   <p>출발선을 처음 지나기 전에는 위쪽 타이어 버튼으로 바로 교체해요. 이후에는 다음 피트 정비 때 쓸 타이어를 예약해요. 다른 종류로 예약을 바꾸거나 현재 장착한 종류를 눌러 취소할 수 있어요.</p>
+   <p>오른쪽 위 날씨를 누르면 맑음 → 흐림 → 적은 비 → 중간 비 → 강한 비 순으로 바뀌어요. 중간 비부터 안개가 끼고 고속에서 수막현상이 생길 수 있어요. 앞차의 물보라를 피해 달리고, 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
    ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
-   <p>왼쪽은 DRS(E 또는 RB), 오른쪽 번개는 배터리 부스트(B 또는 LB)예요. 켜 두면 버튼이 금색을 유지해요. 제동·후진·피트 주행·차량 대파·방전 중에는 출력만 멈춰요.</p>
-   <p>배터리는 코스마다 용량이 달라요. 부스트를 계속 켜고 달리면 한 바퀴에 대부분을 써요. 제동하거나 랩을 마쳐도 충전되지 않고, 내 노란 피트박스에서 정비를 마치면 교체돼요.</p>
+   <p>왼쪽은 DRS(E 또는 RB), 오른쪽 번개는 배터리 부스트(B 또는 LB)예요. 켜 두면 버튼이 금색을 유지해요. 제동·후진·대파·방전 중에는 출력이 멈춰요. 피트에 들어가면 DRS와 부스트가 모두 꺼져요.</p>
+   <p>배터리는 모든 코스에서 3MJ예요. 제동하거나 랩을 마쳐도 충전되지 않고, 내 노란 피트박스에서 정비를 마치면 교체돼요.</p>
    <p>게임패드는 왼쪽 스틱으로 조향하고 RT로 가속, LT로 제동해요. Y는 시점 변경, 메뉴 버튼은 일시 정지예요.</p>
    <p>설정의 멀티플레이에서 방을 만들고 6자리 코드를 공유해요. 다른 Wi-Fi나 모바일 데이터에서도 게스트로 참가할 수 있어요. 방장이 고스트 또는 실제 차량 모드를 고릅니다.</p>
    <p>계측선을 통과하면 측정을 시작해요. 한 바퀴를 마칠 때마다 이 브라우저에 최고 기록을 저장해요.</p>`)
@@ -715,7 +705,6 @@ function start(){
   let env
   if(multi.connected&&multi.role==='host')env=multi.startRace({...game.conditionsState(),circuit,solid,mode:raceMode,laps:Number(raceMode)||1})
   game.start(true,env,solo)
-  syncTyreUI(tyres[1])
 }
 document.addEventListener('keydown',e=>{
   if(e.repeat||loading||panel.open)return

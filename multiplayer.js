@@ -1,6 +1,6 @@
 import {resolvePairs} from './race-contact.js'
 import {Standings} from './standings.js'
-import {length,timingLine} from './circuit.js'
+import {length,timingLine,isCircuit} from './circuit.js'
 import {RED_MS} from './launch.js'
 import {openLinks} from './room-links.js'
 
@@ -109,7 +109,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     }
     if(msg.type==='closed'){finish('host-left');return}
     if(msg.type==='full'){finish('room-full');return}
-    if(msg.type==='course'&&['spa','monaco','yas','suzuka'].includes(msg.circuit)&&msg.circuit!==cb.circuit){
+    if(msg.type==='course'&&isCircuit(msg.circuit)&&msg.circuit!==cb.circuit){
       finish(null,false);cb.onCourse?.(msg.circuit,r.code);return
     }
     const now=Date.now()
