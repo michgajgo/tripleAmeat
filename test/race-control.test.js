@@ -6,6 +6,7 @@ import {makeDebris} from '../debris.js'
 import {length,wrap,roadHalf,timingLine,pitEntry} from '../track.js'
 import {newCar,towToBox,fitTyres,advance} from '../drive.js'
 import {planStop} from '../race-pits.js'
+import {servicePlan} from '../damage.js'
 import {localRace} from '../local-race.js'
 
 const driver=(slot,s,v=32)=>({slot,s:wrap(s),distance:s,x:0,v,id:`car${slot}`})
@@ -107,7 +108,7 @@ test('Debris uses its physical landing, not the origin, and only reports once',(
 test('Service is optional during SC, an immobilised wreck gets a tow but stopped grid cars do not',()=>{
   const d=raceControl(),r=driver(0,315,0),c=newCar()
   wait(d,[r],6);assert.equal(d.state.level,0)
-  r.damage=1;r.disabled=true;reportDebris(r,'wheel',316,1);wait(d,[r],8.5)
+  r.damage=1;r.disabled=true;reportDebris(r,'wheel',316,1);wait(d,[r],4.6)
   assert.ok(r.control.hoist>.8);assert.ok(r.control.recover)
   c.condition.broken=1;c.lap=3;c.timed=true;towToBox(c)
   assert.ok(c.service&&c.pit&&c.s===c.box);assert.equal(c.condition.broken,1);assert.equal(c.lap,3)
@@ -133,4 +134,18 @@ test('AI field catches up behind the AMG without racing through it, toggle cance
   }
   assert.equal(sim.flags.phase,'train');assert.ok(wrap(a.s-b.s)<25&&wrap(a.s-b.s)>6)
   sim.setFlags(false);assert.ok(!a.control&&!b.control&&!c.control&&!sim.flags)
+})
+
+test('A towed wreck is lifted, repaired and released within 12 seconds of stopping',()=>{
+  const d=raceControl(),r=driver(0,315,0),c=newCar()
+  r.damage=1;r.disabled=true;reportDebris(r,'wheel',316,1)
+  let t=0
+  while(!r.control?.recover&&t<12){d.step(.05,[r],{});t+=.05}
+  assert.ok(r.control?.recover&&t<6)
+  Object.assign(c.condition,{broken:3,flat:4,front:0,rear:0,body:0});c.condition.dents.fill(1);c.condition.mounts.fill(0)
+  assert.ok(servicePlan(c.condition).duration>25)
+  c.control=r.control;towToBox(c)
+  const plan=servicePlan(c.condition,c.repairBudget)
+  assert.ok(Math.abs(t+plan.duration-12)<.15,`${t}+${plan.duration}`)
+  assert.equal(servicePlan(newCar().condition,9).duration,2.6)
 })

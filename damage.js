@@ -99,7 +99,9 @@ export const limping=d=>!d.body||!!(d.broken&15)
 // Damage costs are game estimates. Corner crews work in parallel, then
 // structural repairs and final checks extend the time on the jacks.
 const tyreSeconds=2.6
-export function servicePlan(d){
+// From the car stopping on track to release from its box.
+export const towSeconds=12
+export function servicePlan(d,budget=0){
   const jobs=[]
   function add(label,seconds){
     const duration=Math.round(seconds*100)/100
@@ -113,7 +115,14 @@ export function servicePlan(d){
   add('앞날개 수리',(1-d.front)**1.4*4.6+(d.broken&16?1.5:0))
   add('뒷날개 수리',(1-d.rear)**1.4*8.4+(d.broken&32?3:0))
   add('차체 수리',(1-d.body)**1.35*12+Math.max(...d.dents)*1.4)
-  const duration=Math.round(jobs.reduce((t,j)=>t+j.duration,tyreSeconds)*100)/100
+  let extra=jobs.reduce((t,j)=>t+j.duration,0)
+  // A towed car's repair shares the fixed recovery budget with the crane.
+  if(budget&&extra>0&&tyreSeconds+extra>budget){
+    const k=Math.max(0,budget-tyreSeconds)/extra
+    for(const j of jobs)j.duration=Math.round(j.duration*k*100)/100
+    extra=jobs.reduce((t,j)=>t+j.duration,0)
+  }
+  const duration=Math.round((tyreSeconds+extra)*100)/100
   return {duration,jobs,progress:0,elapsed:0,phase:0,task:''}
 }
 

@@ -799,7 +799,7 @@ export async function createGame(view,options,events){
       damage:c.install>.55?0:packCondition(c.condition),service:c.service,divided:c.limiter,lift:c.lift||0,out:c.wheelOut||0})}
   }
   function beginRepair(){
-    repair=servicePlan(c.savedParts??c.condition)
+    repair=servicePlan(c.savedParts??c.condition,c.repairBudget||0);c.repairBudget=0
     c.turnRate=0;c.heave=0;c.bodyRoll=0;c.pitch=0
     c.steer=0;c.wheelAngle=0;c.shift=0;c.impact=0;c.condition.shake=0
     changes.length=0;acc=0;dirty=true;netClock=.04;previous=performance.now()
