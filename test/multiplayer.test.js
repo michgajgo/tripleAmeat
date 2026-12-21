@@ -50,6 +50,16 @@ test('No Wi-Fi gate: host sees guest motion, guest receives host motion and a sh
   host.leave();assert.equal(guest.getState().errorKey,'host-left')
 })
 
+test('Long race and airborne pose reach another driver through the room transport',async t=>{
+  const add=room(t),poses=[],host=add(),guest=add({onState:(_,s)=>poses.push(s)})
+  host.host();guest.join(host.getState().code)
+  host.startRace({circuit:'spa',mode:'25',laps:25,solid:true})
+  host.sendState({s:100,x:2,v:61,height:1.87,airPitch:-.19,airRoll:3.25})
+  await new Promise(resolve=>setTimeout(resolve,110))
+  assert.equal(guest.getState().env.laps,25)
+  assert.ok(poses.some(p=>p.height===1.87&&p.airPitch===-.19&&p.airRoll===3.25))
+})
+
 test('Full rooms reject the eleventh player and reuse a slot after a guest leaves',t=>{
   const add=room(t),host=add();host.host()
   const code=host.getState().code,guests=Array.from({length:10},()=>add())

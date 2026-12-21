@@ -40,7 +40,7 @@ test('Spectators stream across the start seam, simplify at distance and clean up
   update.dispose()
   assert.equal(scene.children.length,0)
 })
-for(const laps of [1,3,5])test('Host orders sectors and counts '+laps+' laps',()=>{
+for(const laps of [1,3,5,10,20,25])test('Host orders sectors and counts '+laps+' laps',()=>{
   const grid=new Standings(length,timingLine,0,laps)
   grid.sample('a',wrap(timingLine+length/2),1000)
   assert.equal(grid.entries.get('a').next,0)

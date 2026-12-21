@@ -57,6 +57,8 @@ test('Damage adds work to a fixed tyre stop. Audio, animation and displayed serv
   const severe=servicePlan(d)
   assert.ok(minor.duration>2.6&&minor.duration<wing.duration)
   assert.ok(wing.duration>8&&wing.duration<10&&severe.duration>wing.duration+15)
+  d.mounts[2]=0;d.broken|=4
+  assert.ok(servicePlan(d).duration>severe.duration)
   for(const plan of [tyresOnly,minor,wing,severe]){
     const tasks=new Set()
     for(let t=0;t<plan.duration;t+=.01){

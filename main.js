@@ -4,6 +4,7 @@ import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
+import {raceLaps} from './standings.js'
 import {createMultiplayer,driverName,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
 if(import.meta.env.PROD&&'serviceWorker' in navigator){
@@ -152,7 +153,7 @@ function setupRace(){
   const choices=(name,values,selected)=>values.map((v,i)=>`<label><input type="radio" name="${name}" value="${v}" ${v===selected?'checked':''}><span>${name==='laps'?`<b>${v}</b>랩`:`<i class="paceBars" aria-hidden="true">${[0,1,2].map(j=>`<u class="${j<=i?'lit':''}"></u>`).join('')}</i>${v}`}</span></label>`).join('')
   show('레이싱 모드',`<div class="soloSetup">
     <div class="soloTrack">${outline(route)}<div><strong>${courseName}</strong><small>총 22대 출전 · 11번째 출발</small></div></div>
-    <fieldset><legend>랩 수 <output id="raceDistance"></output></legend>${choices('laps',[1,3,5,10],solo?.laps??3)}</fieldset>
+    <fieldset class="lapChoices"><legend>랩 수 <output id="raceDistance"></output></legend>${choices('laps',raceLaps,solo?.laps??3)}</fieldset>
     <fieldset><legend>AI 난이도</legend>${choices('skill',levels,levels[solo?.level??1])}</fieldset>
     <div class="raceActions"><button id="raceBack" aria-label="이전 화면"><i data-lucide="arrow-left"></i></button><button id="goRace"><i class="chequers"></i>레이스 시작<i data-lucide="chevron-right"></i></button></div>
     ${solo?'<button class="soloExit">타임 트라이얼로 돌아가기</button>':''}
@@ -165,7 +166,7 @@ function setupRace(){
 }
 function raceOrder(rows,current,time,finished){
   const rank=rows.findIndex(r=>r.self),first=clamp(rank-2,0,rows.length-5)
-  const list=(from,to)=>rows.slice(from,to).map((r,i)=>`<div class="driverRow ${r.self?'isMe':''}" style="--livery:${r.color}"><b>${from+i+1}</b><i></i>${r.name}${finished?`<small>${r.finish!=null?format(r.finish):r.distance<0?'출발 전':`${Math.min(solo.laps,1+Math.floor(r.distance/r.trackLength))}랩`}</small>`:''}</div>`).join('')
+  const list=(from,to)=>rows.slice(from,to).map((r,i)=>`<div class="driverRow ${r.self?'isMe':''}" style="--livery:${r.color}"><b>${from+i+1}</b><i></i>${r.name}${finished?`<small>${r.finish!=null?format(r.finish):r.distance<0?'출발 전':`${Math.min(solo.laps,1+Math.floor(r.distance/r.trackLength))}랩`}</small>`:r.pit?`<small class="pitTag">${r.service?'정비':'피트'}</small>`:''}</div>`).join('')
   const html=`<div class="towerTop"><strong>P${rank+1}</strong> / 22</div><div class="towerLap">${current} / ${solo.laps} 랩</div>${list(first,first+5)}`
   if(tower.dataset.order!==html){tower.dataset.order=html;tower.innerHTML=html}
   tower.hidden=false
@@ -268,7 +269,7 @@ function multiMarkup(state){
       <div class="mpPlayersHead" aria-live="polite"><span><i data-lucide="users"></i> 참가자</span><b>${players.length} / ${state.max}명</b></div>
       <ul class="mpPlayers">${players.map(p=>`<li><span class="mpDot" style="--c:${p.color}"></span><b>${escapeHtml(p.name)}</b>${p.id===selfId?'<em>나</em>':''}${p.id==='host'?'<i data-lucide="crown"></i>':''}<span class="mpReady">연결됨</span></li>`).join('')}</ul>
       ${isHost
-        ?`<label>차량 <select id="carMode"><option value="ghost">고스트 · 충돌 없음</option><option value="solid">실제 차량 · 충돌 적용</option></select></label><label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option><option value="1">랩 모드 · 1랩</option><option value="3">랩 모드 · 3랩</option><option value="5">랩 모드 · 5랩</option></select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
+        ?`<label>차량 <select id="carMode"><option value="ghost">고스트 · 충돌 없음</option><option value="solid">실제 차량 · 충돌 적용</option></select></label><label>레이스 <select id="raceMode"><option value="attack">타임어택 · 1랩</option>${raceLaps.map(laps=>`<option value="${laps}">랩 모드 · ${laps}랩</option>`).join('')}</select></label><div class="mpActions"><button type="button" class="primaryBtn" id="mpStart"><i data-lucide="play"></i>게임 시작</button>${players.length>1?'<button type="button" class="ghostBtn" id="handoff">방장 이관 후 나가기</button>':''}<button type="button" class="ghostBtn" id="mpLeave">방 닫기</button></div>
           <p class="hint">${players.length>1?'친구가 접속했어요. 게임을 시작하면 모두 함께 출발해요.':'친구가 코드를 입력하면 여기에 표시돼요. 혼자서도 시작할 수 있어요.'} 실제 차량 모드에서는 접촉 시 감속하거나 옆으로 밀려요.</p>`
         :`<div class="mpWaiting"><i data-lucide="wifi"></i><span>방장이 게임을 시작하면 자동으로 함께 출발해요.</span></div>
           <div class="mpActions"><button type="button" class="ghostBtn" id="mpLeave"><i data-lucide="log-out"></i>방 나가기</button></div>
@@ -384,6 +385,8 @@ function help(){
    <p>제동을 계속 누르면 멈춘 뒤 0.45초 후에 후진해요. 피트 박스를 지나쳤을 때도 후진할 수 있어요. 가속을 누르면 다시 전진해요.</p>
    <p>설정에서 차량 내구성을 켜면 화면 위 차량 그림으로 부위별 내구도를 볼 수 있어요. 네 타이어는 거리와 하중, 급제동, 미끄러짐에 따라 따로 닳아요. 소프트는 빨리 닳고 하드는 오래가요. 첫 계측선을 통과하면 피트박스에서만 교체할 수 있어요.</p>
    <p>앞날개가 휘면 조향이 둔해지고 뒷날개가 크게 손상되면 DRS가 잠겨요. 타이어가 터지면 차가 한쪽으로 쏠려요. 바퀴가 빠지거나 차체가 대파되면 시속 60km 이하로 직접 피트까지 이동하세요.</p>
+   <p>자갈밭에 고속으로 진입해 옆으로 미끄러지면 새 타이어도 터질 수 있어요. 강한 충돌로 바퀴가 걸리거나 차체가 들리면 공중에서는 조향과 제동이 듣지 않아요.</p>
+   <p>레이싱 모드와 멀티플레이에서 최대 25랩까지 달릴 수 있어요. AI도 파손, 타이어 마모와 날씨를 보고 피트에 들어가요. 순위표에서 진입과 정비 상태를 볼 수 있어요.</p>
    <p>하루는 20분이에요. 날씨는 3~5분마다 자동으로 바뀌어요. 화면 위 시각이나 날씨를 누르면 바로 다른 시각이나 날씨로 바뀌고, 바뀐 뒤에도 시간은 계속 흘러요. 설정에서 시간과 날씨를 고정하면 낮 12시의 맑은 햇살이 되고, 고정을 끄면 그때부터 원래 흐름이 이어져요.</p>
    <p>오른쪽 피트레인의 내 노란 박스에 들어가면 바로 정차해요. 타이어와 배터리 교체에 기본 2.6초가 걸려요. 날개·차체·휠이 손상되면 수리 시간이 추가돼요. 예약이 없으면 같은 종류의 새 타이어를 장착해요. 정비 시간도 랩 기록에 포함돼요. 정비 후 가속하면 출발해요.</p>
    <p>일시 정지에서 ‘차량 선택 · 보기’를 누르면 에이펙스 GP, 레드불, 페라리, 맥라렌 중에 고르고 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요. 네 차의 주행 성능은 같아요. 후방 추적 시점에서 고회전으로 가속하면 배기구가 달아오르고, 고속에서 가속을 놓을 때 짧게 불꽃이 보여요.</p>
@@ -503,7 +506,13 @@ function settings(){
   if(solo){$('#openMulti').disabled=true;$('#multiSummary').textContent='타임 트라이얼에서 멀티플레이 가능'}
 }
 $('#help').onclick=help;$('#settings').onclick=settings
-function camera(){options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length];save()}
+let cameraSave=0
+function flushCamera(){if(cameraSave){clearTimeout(cameraSave);cameraSave=0;save()}}
+function camera(){
+  options.camera=CAMERAS[(CAMERAS.indexOf(options.camera)+1)%CAMERAS.length]
+  clearTimeout(cameraSave);cameraSave=setTimeout(flushCamera,240)
+}
+window.addEventListener('pagehide',flushCamera)
 let leaderboard
 function closeBoard(){leaderboard?.close();leaderboard=null}
 panel.addEventListener('close',()=>{if(!panel.open)closeBoard()})

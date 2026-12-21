@@ -4,6 +4,7 @@ import {Group,Scene} from 'three'
 import {makeDebris} from '../debris.js'
 import {newCar,rivalImpact,advance,step,fitTyres} from '../drive.js'
 import {resolvePairs} from '../race-contact.js'
+import {launch,flightStep} from '../flight.js'
 import {applyDamage,updateCondition,setDurability,packCondition,limping} from '../damage.js'
 
 test('Disabled durability keeps all parts fresh without suppressing impact motion',()=>{
@@ -55,6 +56,33 @@ test('A hard wheel hook spins the chassis across continuing forward momentum, a 
   assert.equal(run(.03),0);assert.ok(run(.27)>Math.PI)
 })
 
+test('A severe oblique wall strike lifts the chassis; glances and a square stop do not',()=>{
+  const c=newCar()
+  assert.ok(!launch(c,80,7,1,1,'wall')&&!launch(c,80,79,1,1,'wall'))
+  assert.ok(launch(c,80,51,1,1,'wall'))
+  let high=0,roll=0
+  for(let t=0;t<1600;t++){
+    flightStep(c,step,58,c.condition)
+    if(c.air){high=Math.max(high,c.air.height);roll=Math.max(roll,c.air.roll)}
+  }
+  assert.ok(high>.5&&high<3&&roll>.35&&c.land>0&&!c.air)
+})
+
+test('Offset wheel overlap launches only the closing car and airborne cars can clear a second impact',()=>{
+  const c=Object.assign(newCar(),{speed:85,s:1200,x:0,release:false})
+  const entries=[['a',{s:1200,x:0,v:85,yaw:0},0],['b',{s:1204.7,x:1.6,v:48,yaw:0},0]]
+  resolvePairs(entries,7004,0,new Map(),(id,hit)=>{if(id==='a')rivalImpact(c,hit);else assert.ok(!hit.wheel)})
+  assert.ok(c.air)
+  let height=0,roll=0
+  for(let t=0;t<2100;t++){
+    advance(c,{gas:1,brake:0,steer:0},{},()=>{},()=>{})
+    if(c.air){height=Math.max(height,c.air.height);roll=Math.max(roll,Math.abs(c.air.roll))}
+  }
+  assert.ok(height>1.1&&roll>Math.PI&&!c.air&&Number.isFinite(c.speed))
+  entries[0][1].height=height
+  resolvePairs(entries,7004,0,new Map(),()=>assert.fail('cars separated in height'))
+})
+
 test('A discarded wheel can be struck again after settling, not twice on one contact',()=>{
   const scene=new Scene(),c=newCar(),parts=Array.from({length:6},()=>new Group())
   const debris=makeDebris(scene,parts)
@@ -81,6 +109,15 @@ test('A board and detached parts settle, survive a lap and reset only on restart
   assert.equal(debris.update(c,90),false)
   assert.deepEqual(scene.children.map(m=>m.position),resting);assert.equal(resting.length,3)
   debris.clear();assert.equal(scene.children.length,1);assert.deepEqual(board.position,origin);assert.ok(debris.hit(c))
+})
+
+test('Loaded tyres can be cut in deep gravel at high speed, a short straight crossing stays intact',()=>{
+  const c=Object.assign(newCar(),{gravel:true,x:11,load:.8})
+  for(let i=0;i<50;i++)updateCondition(c,83,.002,true)
+  assert.equal(c.condition.flat,0)
+  c.skid=1
+  for(let i=0;i<300;i++)updateCondition(c,83,.002,true)
+  assert.ok(c.condition.flat&&c.condition.flat!==15)
 })
 
 test('Loose gravel wears faster, and a thin casing fails earlier under sustained scrub',()=>{

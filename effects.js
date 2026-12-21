@@ -1,5 +1,59 @@
 import * as T from 'three'
 import {waterField} from './water.js'
+import {at,heading,clamp,trackLimit} from './track.js'
+
+// One shared batch for stones and broken expanded-foam flakes. Fragments
+// keep their velocity in world space after the car changes direction.
+export function trackFragments(scene,small){
+  const size=small?168:348,mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshLambertMaterial(),size)
+  const pose=new T.Object3D(),color=new T.Color(),point=new T.Vector3()
+  const pool=Array.from({length:size},()=>({t:0})),rnd=Math.random
+  let cursor=0,carry=0
+  mesh.frustumCulled=false;mesh.visible=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(mesh)
+  function launch(origin,angle,speed,side,foam){
+    const f=pool[cursor++%size],cs=Math.cos(angle),sn=Math.sin(angle)
+    const forward=foam?speed*(.18+.42*rnd()):-speed*(.04+.23*rnd()),cross=side*(.6+rnd()*4)+(rnd()-.5)*3
+    f.x=origin.x;f.y=origin.y+(foam?rnd()*.64:.05);f.z=origin.z;f.floor=origin.y+.018
+    f.dx=cs*forward-sn*cross;f.dz=sn*forward+cs*cross;f.dy=foam?1+6*rnd():.7+speed*(.013+.062*rnd())
+    f.radius=(foam?.023:.012)*(1+1.8*rnd());f.t=foam?1.45:.45+.43*rnd();f.foam=foam
+    f.color=foam?0xf7f6ed:[0xaa8864,0x63594c,0xd1b28d,0x75685a][cursor%4]
+  }
+  function update(c,dt){
+    if(c.foam){
+      const {s,x,side,speed}=c.foam;c.foam=null
+      at(s,x,0,point)
+      for(let i=0;i<Math.min(44,5+speed*.5);i++)launch(point,heading(s),speed,side,true)
+    }
+    const speed=Math.abs(c.speed)
+    if(c.gravel&&!c.air&&speed>5){
+      carry+=dt*Math.min(720,speed*7)*(small?.55:1)
+      const angle=heading(c.s)+c.yaw
+      while(carry>=1){
+        carry--
+        const wheel=Math.floor(rnd()*4),side=wheel%2?1:-1
+        if(c.condition.broken&(1<<wheel)||Math.abs(c.x+side*.83)<trackLimit)continue
+        at(c.s+(wheel<2?1.55:-1.58),c.x+side*.85,0,point)
+        launch(point,angle,speed,side,false)
+      }
+    }
+    let n=0
+    if(!cursor)return false
+    for(const f of pool){
+      if(f.t<=0)continue
+      f.t-=dt;f.dy-=dt*9.81;f.x+=dt*f.dx;f.y+=dt*f.dy;f.z+=dt*f.dz
+      const drag=Math.exp(-dt*(f.foam?2.2:.56));f.dx*=drag;f.dz*=drag
+      if(f.y<f.floor){f.y=f.floor;f.dy*=-.32;f.dx*=.54;f.dz*=.54}
+      const r=f.radius*clamp(f.t*6,0,1)
+      pose.position.set(f.x,f.y,f.z);pose.rotation.set(19*f.t,13*f.t,8*f.t)
+      pose.scale.set(r*1.3,r*.73,f.foam?r*.31:r);pose.updateMatrix()
+      mesh.setColorAt(n,color.setHex(f.color));mesh.setMatrixAt(n++,pose.matrix)
+    }
+    mesh.visible=n>0;mesh.count=n
+    if(n){mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true}else cursor=0
+    return true
+  }
+  return {update,clear(){cursor=carry=0;mesh.visible=false;for(const f of pool)f.t=0}}
+}
 
 // Camera-facing quads keep the edges of a puff visible when its centre has
 // left the frame. One instanced draw for the whole wake, including close-ups.
