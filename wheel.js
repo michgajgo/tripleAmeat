@@ -44,7 +44,18 @@ export function bindWheel(element,onChange){
   }
   element.onkeyup=e=>{if(Object.hasOwn(arrows,e.key)&&pointer===null)release(true)}
   element.onblur=()=>{if(pointer===null)release(true)}
-  return {get value(){return turn/LOCK},clear(){
+  const display=['#rimGear','#rimSpeed','#rimCharge','#rimBar','#rimRev'].map(id=>element.querySelector(id))
+  let refresh=0
+  return {get value(){return turn/LOCK},update(now,c,gear,charge){
+    if(element.hidden||now<refresh)return
+    refresh=now+65
+    const [g,v,b,bar,rev]=display
+    const speed=String(Math.round(Math.abs(c.speed)*3.6))
+    if(g.textContent!==gear)g.textContent=gear
+    if(v.textContent!==speed)v.textContent=speed
+    if(b.textContent!==String(charge)){b.textContent=charge;bar.setAttribute('d',`M-40 12h${charge*.8}`)}
+    rev.setAttribute('d',`M-43 -49l${Math.max(0,Math.min(87,(c.rpm-6200)/72))} .01`)
+  },clear(){
     if(pointer!==null&&element.hasPointerCapture(pointer))element.releasePointerCapture(pointer)
     release(false)
   }}

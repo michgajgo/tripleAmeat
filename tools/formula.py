@@ -8,6 +8,8 @@ from mathutils.bvhtree import BVHTree
 from pathlib import Path
 from math import pi, sin, cos, copysign
 root = Path(__file__).resolve().parents[1]
+import os
+edition=os.getenv('APEX_EDITION')=='1'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 scene.unit_settings.system='METRIC'
@@ -73,6 +75,21 @@ for side in [-1,1]:
       (.09,.52,.399,.316,.214,.42),(.46,.476,.343,.284,.192,.15),(.89,.384,.277,.187,.126,.08),(1.4,.334,.214,.07,.052,0)]],white)
     loft([(side*.69,.719,-.76,.108,.028,0),(side*.69,.72,-.712,.127,.042,0),(side*.69,.72,-.671,.116,.032,0)],white,10)
 node('Aero')
+if edition:
+    # Driver cell, scalloped roll hoop and nested inboard turning vanes.
+    loft([(0,y,z,w,h,0) for y,z,w,h in [(.674,-.49,.157,.028),(.674,-.25,.237,.057),(.676,.1,.234,.047),(.7,.24,.164,.073)]],black,18)
+    for side in (-1,1):
+        for k in range(3):
+            plate(side*(.408+.149*k),[(.072,-.93),(.24,-.792),(.163,-.432),(.082,-.331)],carbon,.012)
+        for k in range(6):
+            z=.28+.081*k
+            bar((side*.41,.575-.023*k,z),(side*.61,.51-.022*k,z+.031),.009,black,5)
+        for z in (-1.54,1.58):
+            loft([(side*.61,.36,z+dz,w,h,0) for dz,w,h in [(-.173,.046,.074),(-.15,.061,.089),(.024,.075,.122)]],carbon,9,.66)
+            bar((side*.61,.36,z-.174),(side*.61,.36,z-.176),.042,black,9)
+        bar((side*.29,.89,-.19),(side*.25,.678,.17),.021,carbon)
+        bar((side*.52,.69,-.695),(side*.584,.715,-.718),.011,steel)
+        plate(side*.764,[(.13,-.821),(.17,-.634),(.204,.75),(.117,.987)],carbon,.009)
 loft([(0,.114,z,w,.041,0) for z,w in [(-1.12,.46),(-.84,.881),(.58,.89),(1.11,.76),(1.54,.58),(2.14,.55)]],carbon,10,.3)
 loft([(0,.51,z,.079,.079,0) for z in [1.61,2.14]],steel,12,1)
 bar((0,.51,2.14),(0,.51,2.154),.067,black,14)
@@ -164,5 +181,30 @@ for name,(pivot,vs,fs,cs) in nodes.items():
     print(name,len(vs),'vertices',obj.location[:])
 (root/'art').mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(root/'art/formula.blend'),compress=True)
-bpy.ops.export_scene.gltf(filepath=str(root/'art/formula.glb'),export_format='GLB',export_apply=True,export_yup=True,export_vertex_color='ACTIVE')
+if edition:
+    # Separate high source; the manually sectioned hull is the low cage. Bake
+    # a tangent-space detail map from the subdivided surface onto that cage.
+    low=scene.objects['Paint'];bpy.context.view_layer.objects.active=low
+    low.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT');bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=1.15,island_margin=.012)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    high=low.copy();high.data=low.data.copy();high.name='Paint sculpt';scene.collection.objects.link(high)
+    sub=high.modifiers.new('Continuous loft','SUBSURF');sub.levels=sub.render_levels=2
+    high.select_set(True)
+    scene.render.engine='CYCLES';scene.cycles.samples=4;scene.render.threads_mode='FIXED';scene.render.threads=2
+    img=bpy.data.images.new('Hull normal',width=512,height=512,alpha=False)
+    img.colorspace_settings.name='Non-Color'
+    tree=low.active_material.node_tree
+    tex=tree.nodes.new('ShaderNodeTexImage');tex.image=img;tree.nodes.active=tex
+    bpy.ops.object.bake(type='NORMAL',use_selected_to_active=True,cage_extrusion=.025,max_ray_distance=.064,margin=4)
+    img.pack();normal=tree.nodes.new('ShaderNodeNormalMap');normal.inputs['Strength'].default_value=.31
+    tree.links.new(tex.outputs['Color'],normal.inputs['Color']);tree.links.new(normal.outputs['Normal'],tree.nodes.get('Principled BSDF').inputs['Normal'])
+    high.select_set(False);high.hide_render=True;high.hide_set(True)
+    bpy.ops.object.select_all(action='SELECT')
+name='formula-apex' if edition else 'formula'
+bpy.ops.wm.save_as_mainfile(filepath=str(root/f'art/{name}.blend'),compress=True)
+bpy.ops.export_scene.gltf(filepath=str(root/f'art/{name}.glb'),export_format='GLB',export_apply=True,export_yup=True,export_vertex_color='ACTIVE',use_selection=edition)
+if edition:
+    bpy.data.objects.remove(high,do_unlink=True)
+    exec((root/'tools/inspect-formula.py').read_text())

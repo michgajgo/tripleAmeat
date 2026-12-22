@@ -552,6 +552,7 @@ export function makeCockpit(initial='apex'){
   const motion={right:'pit',drs:0,tyre:0,pit:0,es:0,up:0,down:0,leftReach:0,rightReach:0}
   let left=1,right=1,shift=1,up=false,previous,limiter,lastGear
   let nextRight=null,nextLeft=false
+  let lean=0,dive=0,flutter=0
   function press(key){
     // Never teleport an extended thumb to a second switch.
     if(key==='drs'){
@@ -563,7 +564,7 @@ export function makeCockpit(initial='apex'){
   const reach=t=>ease(t/.36)*(1-ease((t-.62)/.38))
   const push=t=>ease((t-.36)/.085)*(1-ease((t-.53)/.09))
   function animate(car,gear,dt,aspect,reduced){
-    if(previous!==car){previous=car;left=right=shift=1;nextRight=null;nextLeft=false}
+    if(previous!==car){previous=car;left=right=shift=1;nextRight=null;nextLeft=false;lean=dive=flutter=0}
     else{
       if(car.limiter!==limiter)press('pit')
       if(lastGear!==car.gear&&car.shift>0){shift=0;up=car.gear>lastGear}
@@ -576,7 +577,14 @@ export function makeCockpit(initial='apex'){
     motion.leftReach=reach(left);motion.rightReach=reach(right)
     motion.drs=push(left);motion.pit=motion.tyre=motion.es=0;motion[motion.right]=push(right)
     motion.up=up?reach(shift):0;motion.down=up?0:reach(shift)
-    wheel.position.y=.701+.014*clamp((aspect-1.42)/.67,0,1)
+    // Millimetres of compliance in the grip; never perturb camera or controls.
+    const response=-Math.expm1(-dt*16)
+    lean+=(clamp(car.load,-1,1)-lean)*response
+    dive+=(clamp(-car.accel/34,-1,1)-dive)*response
+    flutter+=(Math.min(1,Math.abs(car.speed)/48)*(car.kerb?1:.22)-flutter)*response
+    wheel.position.x=reduced?0:-lean*.0017
+    wheel.position.z=-.403-(reduced?0:.0024*dive)
+    wheel.position.y=.701+.014*clamp((aspect-1.42)/.67,0,1)+(reduced?0:flutter*.0015*Math.sin(car.s*.79)-dive*.0016)
     const lock=clamp((Math.abs(car.steer)-.94)/.06,0,1)
     const rumble=lock*.009*Math.sin(performance.now()*.082)+car.lockSmoke*.007*Math.sin(car.spin*2)
     wheel.rotation.z=-clamp(car.wheelAngle*4.4,-1.31,1.31)-(reduced?0:rumble)

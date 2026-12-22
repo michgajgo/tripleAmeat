@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {summary} from '../diagnostics.js'
+test('Apex Meshopt streams decode with baked hull and unshifted part origins',async()=>{
+  const read=async name=>{
+    const b=await readFile(`art/${name}.glb`),end=20+b.readUInt32LE(12)
+    return [JSON.parse(b.subarray(20,end)),b.subarray(end+8)]
+  }
+  const [original]=await read('formula'),[asset,data]=await read('formula-apex')
+  for(const n of original.nodes){
+    const next=asset.nodes.find(o=>o.name===n.name)
+    assert.deepEqual(next.translation,n.translation);assert.ok(!next.scale)
+  }
+  assert.ok(asset.materials.some(m=>m.normalTexture))
+  await MeshoptDecoder.ready
+  let count=0
+  for(const view of asset.bufferViews){
+    const q=view.extensions?.EXT_meshopt_compression
+    if(!q)continue
+    const start=q.byteOffset||0
+    MeshoptDecoder.decodeGltfBuffer(new Uint8Array(view.byteLength),q.count,q.byteStride,data.subarray(start,start+q.byteLength),q.mode,q.filter)
+    count++
+  }
+  assert.ok(count>9)
+})
+test('1% low uses mean slow tail, not reciprocal percentile',()=>{
+  const s=summary([...Array(198).fill(10),40,60]);assert.equal(s.low,20);assert.equal(s.over33,2);assert.equal(s.over50,1)
+})
