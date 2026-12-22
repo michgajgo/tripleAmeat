@@ -6,7 +6,8 @@ import * as T from 'three'
 export function wetReflection(scene,uniforms){
   const camera=new T.PerspectiveCamera(),projection=new T.Matrix4()
   const dir=new T.Vector3(),aim=new T.Vector3(),plane=new T.Plane()
-  camera.layers.set(1)
+  // Layer 1 holds the circuit and lamps, layer 4 the player's own car.
+  camera.layers.set(1);camera.layers.enable(4)
   const map={value:null},enabled={value:0},capture={value:0}
   Object.assign(uniforms,{reflectedScene:map,reflectionMatrix:{value:projection},mirrorOn:enabled,mirrorPass:capture})
   let target,last=-Infinity
@@ -15,9 +16,9 @@ export function wetReflection(scene,uniforms){
       enabled.value=0;last=-Infinity
       return
     }
-    if(!reset&&now-last<(quality===2?55:93))return
+    if(!reset&&now-last<(quality===2?15:45))return
     last=now
-    const width=quality===2?448:288
+    const width=quality===2?896:384
     if(!target)target=new T.WebGLRenderTarget(width,width/2)
     else if(target.width!==width)target.setSize(width,width/2)
     eye.updateMatrixWorld()

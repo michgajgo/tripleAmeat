@@ -219,3 +219,15 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #standings{position:absolute;z-index:4;top:21%;left:1%;background:#060b15ba;color:white;font:600 clamp(9px,1.45vh,14px)/1.35 system-ui;font-variant-numeric:tabular-nums;white-space:pre;padding:6px 9px;border-left:2px solid #33d6ce;pointer-events:none}
 #standings.podium{left:50%;top:46%;transform:translate(-50%,-50%);padding:1em 2em;font-size:clamp(11px,2.3vh,19px);border-radius:10px;border-color:#ffc84e;background:#080f1ceb}
 #stick[hidden]{display:none}
+
+#steeringWheel{width:var(--wheel-size);height:var(--wheel-size);pointer-events:auto;touch-action:none;cursor:grab;border-radius:50%;background:radial-gradient(#0a0f1840 40%,#0a0f1890 72%);border:1px solid #ffffff45}
+#steeringWheel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 4px 9px #0009);transition:transform .16s ease-out;will-change:transform}
+#steeringWheel.held{cursor:grabbing;border-color:#ffffffa0}#steeringWheel.held svg{transition:none}
+#steeringWheel .grip{fill:none;stroke:#1a1e26;stroke-width:21;stroke-linejoin:round}
+#steeringWheel .hub{fill:#262c37;stroke:#59616f;stroke-width:2}
+#steeringWheel .screen{fill:#07131c;stroke:#53d5e8;stroke-width:1.5}
+#steeringWheel .mark{fill:#ffc84e}#steeringWheel .keys circle{fill:#e23048}#steeringWheel .keys circle:nth-child(2n){fill:#f3c33d}#steeringWheel .keys circle:nth-child(n+5){fill:#3a4352;stroke:#a9b3c2;stroke-width:1.5}
+#steeringWheel[hidden]{display:none}
+#steeringWheel:focus-visible{outline:2px solid #53d5e8;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){#steeringWheel svg{transition:none}}
+#race:has(#steeringWheel:not([hidden])){--steer-h:var(--wheel-size)}

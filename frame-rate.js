@@ -4,15 +4,16 @@ const floor=.48
 
 export function createFrameRate(){
   let next,callback,fast=0,fastDisplay=false,start,count=0,misses=0,changed=-Infinity
-  let scale=1,target=120
+  let scale=1,target=120,raised=-Infinity,patience=8000
   function resetSample(){start=undefined;count=0;misses=0}
   return {
     get scale(){return scale},
     get target(){return target},
     reset(fresh=false){
       next=callback=undefined;fast=0;resetSample()
-      if(fresh){scale=1;target=120;fastDisplay=false;changed=-Infinity}
+      if(fresh){scale=1;target=120;fastDisplay=false;changed=raised=-Infinity;patience=8000}
     },
+    restore(value){if(Number.isFinite(value))scale=Math.max(floor,Math.min(1,value))},
     allow(now){
       const gap=now-callback
       callback=now
@@ -41,14 +42,17 @@ export function createFrameRate(){
         if(++misses>=2||fps<target*.7){
           if(scale>floor){
             const factor=Math.max(.68,Math.min(.92,Math.sqrt(fps/target)))
+            // A raise that immediately costs frames was one step too many.
+            // Wait longer each time instead of resizing back and forth.
+            if(now-raised<12000)patience=Math.min(120000,patience*2)
             scale=Math.max(floor,scale*factor);changed=now
           }
           misses=0
         }
       }else{
         misses=0
-        if(scale<1&&fps>=target*.99&&now-changed>8000){
-          scale=Math.min(1,scale+.06);changed=now
+        if(scale<1&&fps>=target*.99&&now-changed>patience){
+          scale=Math.min(1,scale+.06);changed=raised=now
         }
       }
       return fps

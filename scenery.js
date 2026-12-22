@@ -3,6 +3,8 @@ import {makeDistrict,occupiedByBuilding} from './buildings/index.js'
 import {circuit,suzuka,monaco,yas,silverstone} from './circuit.js'
 import {infieldStand,silverstoneScenery} from './silverstone-scenery.js'
 import {waterField} from './water.js'
+import {surfaces,surfaceUniforms} from './surfaces.js'
+import {makeSea} from './sea.js'
 import * as T from 'three'
 import {onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
@@ -121,15 +123,9 @@ uniform sampler2D reflectedScene;
 varying vec3 world, tone;
 varying vec2 coord;
 varying float kind;
+${surfaceUniforms}
 ${waterField}
-// The nearby glass picks up the sky gradient, with slightly misaligned panes.
-// Derivatives give the face normal without another vertex stream for the city.
-vec3 glazing(vec3 ray,float seed){
-  vec3 n=normalize(cross(dFdx(world),dFdy(world)));
-  vec3 d=reflect(ray,n);
-  float height=smoothstep(-.45,.72,d.y+.08*(seed-.5));
-  return mix(fogColor*.44,vec3(.12,.27,.49),height)*skyTint*lightLevel*(.65+.36*seed);
-}
+${surfaces}
 float ripples(vec2 p,float t){
   float total=0.;
   for(int i=0;i<2;i++){
@@ -170,6 +166,13 @@ void main(){
   vec3 albedo=vec3(1.);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
+  // Face normal and the direction in which U grows, both from derivatives.
+  vec3 dx=dFdx(world),dy=dFdy(world);
+  vec3 face=normalize(cross(dx,dy)+vec3(0.,1e-9,0.));
+  if(dot(face,dir)>0.)face=-face;
+  vec3 along=abs(face.y)>.98?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),face));
+  if(dot(dx,along)*dFdx(p.x)+dot(dy,along)*dFdy(p.x)<0.)along=-along;
+  float range=dist+lean*400.;
   bool ground=id==1||id==2||id==3||id==9||id==10;
   if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
   float exposed=1.,tracks=0.;
@@ -229,7 +232,9 @@ void main(){
     float stripe=sin(p.y*.63+.21*meadow);
     albedo=texture2D(grass,p/6.+.12*meadow).rgb;
     col*=1.07+.083*stripe+.19*meadow;
-    col*=mix(vec3(.92,1.02,.96),vec3(1.12,.99,.81),meadow);
+    col*=mix(vec3(.88,.93,.84),vec3(1.06,.91,.72),meadow);
+    // Broad worn areas and clumps break up the lawn at every distance.
+    col*=.84+.3*noise2(world.xz*.043+3.)+.09*(noise2(world.xz*.71)-.5);
     if(lean<.5&&dist<44.){
       float fade=1.-smoothstep(8.,44.,dist);
       vec3 blade=texture2D(grass,vec2(p.x*.91+p.y*.24,p.y*.42)).rgb;
@@ -263,22 +268,6 @@ void main(){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
     albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
   } else if(id==6){albedo=texture2D(labels,p).rgb;}
-  else if(id==7){float w=sin(p.y*24.);
-    col*=.73+.26*w+.27*pow(abs(w),6.)+.13*sun+.12*texture2D(asphalt,p*.31).r;}
-  else if(id==8){
-    vec2 panel=p*vec2(.5,1.);
-    vec2 tile=fract(panel);
-    float seed=noise2(floor(panel)+.376);
-    float aa=clamp(fwidth(panel.x),.004,.28);
-    float glass=smoothstep(.018-aa,.021+aa,min(tile.x,1.-tile.x))*smoothstep(.014,.04,tile.y);
-    vec3 inside=col*(.42+.34*tile.y)+vec3(.53,.39,.23)*uLamp*step(.56,seed);
-    inside+=vec3(.74,.81,.89)*step(.875,tile.y)*step(tile.y,.906)*(.12+.63*uLamp);
-    vec3 pane=mix(inside,glazing(dir,seed),.57+.24*tile.y);
-    pane*=1.-.3*smoothstep(.81,1.,tile.y);
-    col=mix(vec3(.075,.09,.12),pane,glass);
-    if(tile.y>.97)col=vec3(.49,.54,.61);
-    if(tile.x<.015)col+=.19*sunPower;
-  }
   else if(id==9){
     float grit=texture2D(asphalt,p*.38).r;
     col*=.86+.3*grit;
@@ -326,6 +315,12 @@ void main(){
     col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
   }
   col*=skyTint*lightLevel;
+  if(id==0||id==20||id==21)col*=mix(1.,relight(face),.85);
+  else if(id==7)col=railing(tone,p,face,dir,range);
+  else if(id==8)col=curtainWall(tone,p,face,along,dir,range);
+  else if(id==22)col=tyreWall(tone,p,face,along,range);
+  else if(id==23)col=masonry(tone,face,along,range);
+  else if(id==24)col=roofing(tone,p,face,range);
   ${monaco?`if(id==1||id==10||id==9){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
@@ -343,25 +338,14 @@ void main(){
     float seam=step(.025,fract(p.x*.25));
     col=tone*(.44+.24*grain+.12*seam)*vec3(1.,.91,.79);
   }
-  if(id==15){
-    vec2 cell=fract(p);
-    float seed=noise2(floor(p)+.658);
-    vec2 reveal=abs(cell-.5);
-    float frame=max(reveal.x,reveal.y);
-    vec3 pane=glazing(dir,seed)*(.58+.42*cell.y)+vec3(.03,.048,.059);
-    pane+=vec3(.9,.68,.38)*uLamp*step(.54,seed);
-    pane=mix(pane,col*(.55+.11*cos(cell.y*121.)),step(seed*.73+.53,cell.y));
-    float plaster=texture2D(concrete,p*.45).r;
-    col*=(.73+.36*plaster)*(1.-.26*smoothstep(.73,1.,cell.y));
-    if(frame<.368)col=cell.y<.164?col*1.18:col*.47;
-    if(frame<.33&&reveal.x>.015)col=pane;
-  }
+  if(id==15)col=streetFront(tone,p,face,along,dir,range);
   if(id==19){
     vec2 uv=p*vec2(1.,.82);
     vec2 diamond=abs(fract(vec2(uv.x+uv.y,uv.x-uv.y))-.5);
     float line=smoothstep(.42,.49,max(diamond.x,diamond.y));
+    vec3 shell=mirrorSky(reflect(dir,face),1.5);
     vec3 leds=mix(vec3(.29,.23,.97),vec3(.04,.86,.98),.5+.5*sin(uv.x*.17+uv.y*.53));
-    col=mix(vec3(.1,.21,.33)*lightLevel+leds*(.14+.54*uLamp+.13*(1.-smoothstep(36.,200.,dist))),vec3(.94,.98,1.),line);
+    col=mix(mix(vec3(.1,.21,.33)*lightLevel,shell,.45)+leds*(.14+.54*uLamp+.13*(1.-smoothstep(36.,200.,dist))),vec3(.94,.98,1.),line);
   }
   if(id==16)col=vec3(1.45,1.2,.83);
   if(id==17)col+=vec3(.53,.67,.83)*pow(noise2(world.xz*vec2(.8,4.)+uTime*.45),4.)*lightLevel;
@@ -426,13 +410,13 @@ void main(){
         uv+=vec2((grain-.5)*.016,wave*.018)*(.22+.78*falling);
         if(clip.w>.01&&all(greaterThan(uv,vec2(.0)))&&all(lessThan(uv,vec2(1.)))){
           vec4 sampleColor=texture2D(reflectedScene,uv);
-          reflectedSky=mix(reflectedSky,sRGBTransferOETF(sampleColor).rgb,sampleColor.a*.87);
+          reflectedSky=mix(reflectedSky,sRGBTransferOETF(sampleColor).rgb,min(1.,sampleColor.a)*.93);
         }
       }
-      col=mix(col,reflectedSky,.28*sheen);
+      col=mix(col,reflectedSky,min(.8,.13*amount*nearby*exposed+.62*sheen));
       col+=(fogColor*.036+vec3(1.,.88,.67)*lampFootprint*(.068+.31*grain*grain))*sheen;
       if(puddle>.001){
-        float fresnel=.235+.48*grazing+wave*.11*falling;
+        float fresnel=.36+.54*grazing+wave*.11*falling;
         vec3 sky=reflectedSky;
         float spec=pow(max(0.,dot(reflect(dir,vec3(0.,1.,0.)),sunDir)),106.);
         sky+=vec3(1.,.82,.54)*spec*sunPower*.87;
@@ -713,7 +697,7 @@ export function chunk(start,end,backdrop=false){
     const seats=hasStand(s,a)
     outfield(s,t,a,seats)
     const concrete=pit||sand||turn&&!inside
-    wall(s,t,x,0,1.04,concrete?9:7,concrete?(pit?0xc3c6ca:s%16<8?0x152b4d:0xe5e5e4):0xb9bec3)
+    wall(s,t,x,0,1.04,concrete?(pit?9:22):7,concrete?(pit?0xc3c6ca:s%16<8?0x152b4d:0xe5e5e4):0xb9bec3)
     strip(s,t,x,x+a*.45,1.04,1.04,0,0xb7bdc6)
     fence(s,t,x+a*.16,1.03,pit?4.4:3.48,a)
     if(pit||s%260<98){
@@ -822,7 +806,7 @@ export function chunk(start,end,backdrop=false){
     const key=Math.abs((s+47)*(offset*2+317)*a+28739)%103
     const h=12+3*(key%10),color=[0xe8c09f,0xe2dac4,0xdba38d,0xf5e8ce,0xa9bec6][Math.floor(key/3)%5]
     if(backdrop){
-      floor(0,d,-p.y,0,-w,w,0x93867d,10)
+      floor(0,d,-p.y,0,-w,w,0xb5a793,23)
       floor(0,d,0,h,-w,w,color,15)
       floor(2,7,h,h+1.6,-5,0,0x969397,20)
       floor(-.14,d+.14,h,h+.24,-w-.14,w+.14,0xf1e6d2)
@@ -874,16 +858,16 @@ export function chunk(start,end,backdrop=false){
     if(s%lampSpacing===0)floodlight(s,a*lampX)
     if(sea&&hasStand(s)){
       strip(s,t,-RAIL,-26,0,.02,10,0xa7a39b)
-      wall(s,t,-26,-6,.02,10,0x96938e)
+      wall(s,t,-26,-6,.02,23,0xaaa496)
       stand(s,t)
     }else if(sea){
       strip(s,t,x,a*9,0,0,10,0xcacac9)
-      wall(s,t,a*9,-3,0,10,0x77736d)
+      wall(s,t,a*9,-3,0,23,0x9f998b)
       if(s%24===0)block(s,a,15,true)
     }else{
       const curb=a*(s>1130&&s<1320?7.04:10.4)
       strip(s,t,x,curb,0,-.12,10,0xb0aba4)
-      wall(s,t,curb,-46,-.12,10,0x948d82)
+      wall(s,t,curb,-46,-.12,23,0xb3a792)
       if(s%28===0&&!(s>1110&&s<1420))grove(s,a,19,1)
     }
   }
@@ -919,7 +903,7 @@ export function chunk(start,end,backdrop=false){
     if(s%lampSpacing===0)floodlight(s,a*lampX)
     const ext=port?16:stands?27:18
     strip(s,t,x,a*ext,0,-.1,10,0xc7b697)
-    wall(s,t,a*ext,-10,-.1,10,0xaa9e87)
+    wall(s,t,a*ext,-10,-.1,23,0xc7b896)
     if(stands){
       stand(s,t)
       const h=14.5+2*Math.cos(s*Math.PI/18),H=14.5+2*Math.cos(t*Math.PI/18)
@@ -1124,7 +1108,7 @@ export function chunk(start,end,backdrop=false){
         wall(s,t,x-a*.04,.76,.96,0,0x31685f)
         if(s%8===0)across(s,x-a*.07,x+a*.13,.84,1.08,0,0xffbd31)
       }else if(barrier){
-        wall(s,t,x,0,1.12,9,pit?0xd1d1cb:(s%12<6?0xe12431:suzuka?0xffffff:0xfed12a))
+        wall(s,t,x,0,1.12,pit?9:22,pit?0xd1d1cb:(s%12<6?0xe12431:suzuka?0xffffff:0xfed12a))
         strip(s,t,x,x+a*.46,1.12,1.12,0,pit?0xffffff:0xc5b79d)
       }else wall(s,t,x,.05,.93,7,0xa8b1bf)
       fence(s,t,x+a*.13,.95,4.15,a)
@@ -1196,6 +1180,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   mat.uniforms.coverage={value:Number(coverage)}
   mat.uniforms.lean={value:0}
+  Object.assign(mat.uniforms,{skyCube:{value:null},cubeOn:{value:0}})
   const reflection=wetReflection(scene,mat.uniforms)
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
@@ -1249,7 +1234,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
            float a=shape*fade*mix(.19,.09,smoothstep(.04,.55,uRain))*uLamp;
            gl_FragColor=vec4(vec3(.96,.88,.73),a);
         }`})
-    const mesh=new T.Mesh(geo,material);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false;scene.add(mesh)
+    const mesh=new T.Mesh(geo,material);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false;mesh.layers.enable(1);scene.add(mesh)
     // One depth-tested billboard batch instead of blurring the whole frame.
     const halos=new T.InstancedBufferGeometry(),quad=new T.PlaneGeometry(2,2)
     halos.setIndex(quad.index);halos.setAttribute('position',quad.attributes.position)
@@ -1273,13 +1258,12 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
           float streak=.17*exp(-abs(local.y)*38.-local.x*local.x*3.7);
           gl_FragColor=vec4(1.,.88,.7,(glow+streak)*gain*uLamp);
         }`}))
-    bloom.frustumCulled=false;bloom.renderOrder=3;mesh.add(bloom)
+    bloom.frustumCulled=false;bloom.renderOrder=3;bloom.layers.enable(1);mesh.add(bloom)
     return mesh
   })()
   // A single level water surface cannot fold over a neighbouring street.
   if(yas||monaco){
-    const water=new T.Mesh(new T.PlaneGeometry(2800,2800),new T.MeshStandardMaterial({color:yas?0x128f9c:0x176482,metalness:.36,roughness:.27}))
-    water.rotation.x=-Math.PI/2;water.position.set(380,yas?.5:2.48,0);scene.add(water)
+    scene.add(makeSea(mat.uniforms,waterField,yas?0x0e7f8d:0x0d4f68,yas?.5:2.48))
   }
   const chunks=new Map(),pending=new Set()
   let wanted=new Set(),ready
@@ -1376,6 +1360,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     }
   }
   update.reflect=reflection.update
+  update.uniforms=mat.uniforms
   update.setConditions=(env,dt=0)=>{
     const u=mat.uniforms
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])

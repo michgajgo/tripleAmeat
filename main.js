@@ -29,7 +29,7 @@ try{
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
-  if(['fixed','floating'].includes(prefs.stick))options.stick=prefs.stick
+  if(['wheel','fixed','floating'].includes(prefs.stick))options.stick=prefs.stick
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
   if(prefs.version!==options.version)save()
   best=Number(localStorage.getItem(`${circuit}-best`))
@@ -452,11 +452,11 @@ function settings(){
         <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <label>데드존 <input type="range" id="deadzone" min="0" max=".25" step=".01"></label>
         <label>응답 <select id="curve"><option value="0.7">부드러움</option><option value="0.4">표준</option><option value="0.1">민감</option></select></label>
-        <label>조향 <select id="stickMode"><option value="buttons">버튼</option><option value="fixed">고정형</option><option value="floating">플로팅</option></select></label>
+        <label>조향 <select id="stickMode"><option value="buttons">버튼</option><option value="wheel">핸들</option><option value="fixed">고정형</option><option value="floating">플로팅</option></select></label>
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
         <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
       </div>
-      <p class="hint" id="sensHint">버튼과 게임패드 조향에 함께 적용돼요.</p>
+      <p class="hint" id="sensHint">핸들과 게임패드 조향에 함께 적용돼요. 핸들은 잡고 돌리는 만큼 방향이 바뀌고, 놓으면 가운데로 돌아와요.</p>
       ${flip('precision','미세 조향',options.precision)}
       ${flip('line','바닥 안내 화살표',options.line)}
       ${flip('haptic','햅틱 진동',options.haptic)}
