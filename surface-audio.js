@@ -78,10 +78,13 @@ export function shoulderAudio(ctx,bus,hiss){
   muffle.type='lowpass';muffle.Q.value=-3
   source.connect(muffle).connect(stones).connect(pan);source.start()
   const mix={}
-  function update(car,speed,wet,set){
+  const crunch=hiss(950,.77,pan)
+  function update(car,speed,wet,set,inside){
     surfaceMix(car,mix)
     const roll=Math.min(1,speed/14),fast=Math.min(1,speed/72)
     const volume=roll*(.48+.52*fast)
+    set(crunch.level,volume*((car.powder||0)*.23+(car.slush||0)*.13)*(inside?.64:1),.04)
+    set(crunch.pitch,530+fast*710+340*(car.slush||0),.06)
     set(pan.pan,mix.pan,.023)
     set(edge.level,.19*volume*mix.edge,.009)
     set(edge.pitch,245+speed*5.4)
@@ -98,7 +101,7 @@ export function shoulderAudio(ctx,bus,hiss){
     return mix.kerb
   }
   function silence(t){
-    for(const param of [edge.level,grass.level,blades.level,grit.level,rumble.level,stones.gain]){
+    for(const param of [crunch.level,edge.level,grass.level,blades.level,grit.level,rumble.level,stones.gain]){
       param.cancelScheduledValues(t);param.setTargetAtTime(0,t,.008)
     }
   }

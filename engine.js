@@ -211,14 +211,14 @@ export function motor(car,env,tunnel=0,mix={},revving=false){
   previousGas=pedal
   const inside=mix.camera==='cockpit'
   set(wind.pitch,(inside?238:395)+v*3.1,.081)
-  set(wind.level,fast*fast*(inside?.112:.157)*(1-.67*tunnel),.075)
+  set(wind.level,(fast*fast+.47*(env?.snowRate||0)*(env?.wind||0))*(inside?.112:.157)*(1-.67*tunnel),.075)
   set(rain.level,(env?.rain||0)*(1-.97*tunnel)*(.032+.041*fast),.092)
   set(intake.pitch,650+car.rpm*.115)
   set(intake.level,(.025+.115*pedal*pedal)*(.46+.54*fast))
   set(overrun.pitch,180+car.rpm*.043)
   set(overrun.level,(1-pedal)*Math.min(v/32,1)*(.12+.13*car.brake))
   const rolling=car.air&&!car.air.settling?0:1
-  const onKerb=shoulder.update(car,v*rolling,env?.wet||0,set)
+  const onKerb=shoulder.update(car,v*rolling,env?.wet||0,set,inside)
   set(road.pitch,112+v*.3)
   set(road.level,(.016+fast*.071+car.impact*.6)*rolling,.028)
   set(kerb.frequency,Math.max(22,v*1.55),.01)

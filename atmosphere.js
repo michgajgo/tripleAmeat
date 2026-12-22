@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {makeVisor} from './visor.js'
+import {snowfall} from './snow-effects.js'
 
 const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
@@ -218,6 +219,7 @@ export function makeAtmosphere(scene){
     makeRainLayer(scene,840,{box:12.5,width:.026,len:.91,near:true,alpha:.66},4243)
   ]
   const glass=makeVisor()
+  const snow=snowfall(scene)
   const tint=new T.Vector3()
   let elapsed=0,drift=0,fall=0
   function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car,wake=0){
@@ -245,7 +247,8 @@ export function makeAtmosphere(scene){
       r.uSpeed.value=reduced?0:Math.abs(car?.speed||0);r.uTime.value=elapsed;r.uRain.value=rainfall;r.uWind.value=env.wind;r.uEye.value.copy(cameraPosition);r.uTint.value.copy(tint)
       layer.mesh.visible=show
     }
-    glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake)
+    snow(env,cameraPosition,visible?cover:1,elapsed,drift,Math.abs(car?.speed||0),detail)
+    glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake,car?.accel||0)
   }
   return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}
 }

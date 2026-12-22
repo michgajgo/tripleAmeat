@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {normalizeCode,makeRoomCode,createMultiplayer,CODE_LENGTH,MULTIPLAYER_ERRORS} from '../multiplayer.js'
+import {createConditions} from '../conditions.js'
 
 test('Room codes accept messy input and always produce six safe characters',()=>{
   assert.equal(normalizeCode(' ab-c12 '),'ABC12')
@@ -30,6 +31,20 @@ function room(t){
   return add
 }
 
+test('Winter weather remains host-authoritative across transitions and late joins',t=>{
+  const add=room(t),sky=createConditions({weather:'snowHeavy'}),copy=createConditions()
+  const host=add(),guest=add({onEnv:copy.applySnapshot,onStart:copy.applySnapshot})
+  host.host();guest.join(host.getState().code);sky.advance(50)
+  host.startRace({...sky.snapshot(),circuit:'spa',laps:3})
+  assert.equal(copy.env.iceRisk,sky.env.iceRisk)
+  guest.broadcastEnv({current:'clear',snowCover:0})
+  assert.equal(host.getState().env.current,'snowHeavy')
+  sky.changeWeather('snowLight');sky.advance(3);host.broadcastEnv(sky.snapshot())
+  const late=createConditions();add({onStart:late.applySnapshot}).join(host.getState().code)
+  for(const key of ['snowRate','slush','snowCover','seed','roadTemp']){
+    assert.equal(copy.env[key],sky.env[key]);assert.equal(late.env[key],sky.env[key])
+  }
+})
 test('No Wi-Fi gate: host sees guest motion, guest receives host motion and a shared start',async t=>{
   const add=room(t),seen=[],starts=[],host=add({onState:(id,s)=>seen.push(s.s)})
   host.host()

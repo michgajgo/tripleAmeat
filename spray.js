@@ -90,9 +90,10 @@ export function makeSpray(scene,small){
     uniforms.wind.value=env.wind*2.3
     uniforms.observer.value.copy(front).multiplyScalar(speed)
     const light=.39+.54*env.day+.15*env.lamp
-    uniforms.tint.value.set(light*.87,light*.94,light)
+    const snow=env.snowCover||0
+    uniforms.tint.value.set(light*(.87+.105*snow),light*(.94+.05*snow),light)
   }
-  function emit(p,front,s,x,yaw,speed,steer,wet,rain,scale,low,ghost=false){
+  function emit(p,front,s,x,yaw,speed,steer,wet,rain,scale,low,ghost=false,snow=0){
     const v=Math.abs(speed)
     if(!frame||wet<.012||v<1.8||scale<=0)return
     const fast=clamp((v-1.8)/68,0,1),intensity=Math.sqrt(wet)*(.68+.32*rain)*Math.min(1,(v-1.8)/18)
@@ -110,7 +111,7 @@ export function makeSpray(scene,small){
       // A second, finer stream peels off the rotating front tread, visible
       // from the driver's seat. The rear diffuser lifts some mist inboard.
       const crown=!rear&&Math.random()<.38*fast
-      const mist=Math.random()<(ghost?.84:.39),seed=Math.random()
+      const mist=Math.random()<(ghost?.84:.39)+snow*.23,seed=Math.random()
       const wake=rear&&mist&&Math.random()<.36
       const lateral=side*((rear?.79:.84)+(Math.random()-.36)*(rear?.41:.32))
       const longitudinal=(rear?-1.58:1.54)-dir*(crown?.03+seed*.16:.09+seed*.11)-speed*elapsed
@@ -124,7 +125,7 @@ export function makeSpray(scene,small){
       const along=speed*(crown?1.11+Math.random()*.55:.22+Math.random()*.64)
       const lift=(.33+.67*Math.random())*(.5+fast*(crown?4.6:wake?17:mist?12.8:9.2))
       a[index+4]=front.x*along-front.z*out
-      a[index+5]=lift+front.y*along
+      a[index+5]=lift*(1-.36*snow)+front.y*along
       a[index+6]=front.z*along+front.x*out
       a[index+7]=crown?.1+seed*.04:mist?.48+seed*.45:.12+seed*.31
       a[index+8]=x+cos*lateral+sin*longitudinal
@@ -132,7 +133,7 @@ export function makeSpray(scene,small){
       a[index+10]=wet
       a[index+11]=gain*(crown?.42:rear?1:.84)*(mist?(ghost?.17+.095*rain:.148):.76)*(.54+.46*seed)
       a[index+12]=Number(mist);a[index+13]=seed
-      a[index+14]=(mist?.105+seed*.13:.005+seed*.009)*(crown?.42:1)
+      a[index+14]=(mist?.105+seed*.13:.005+seed*.009)*(crown?.42:1)*(1+.54*snow)
       a[index+15]=Number(crown)
       cursor=(cursor+1)%capacity
       geo.instanceCount=Math.min(geo.instanceCount+1,capacity)

@@ -6,6 +6,7 @@ import {waterField} from './water.js'
 import {surfaces,surfaceUniforms} from './surfaces.js'
 import {makeSea} from './sea.js'
 import * as T from 'three'
+import {snowField,stations,lanes} from './snow-field.js'
 import {onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
@@ -116,6 +117,8 @@ const frag=`
 #include <shadowmap_pars_fragment>
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp,lean;
+uniform vec3 winter;
+uniform sampler2D ruts;
 uniform vec3 sunDir,fogColor,skyTint;
 uniform float mirrorPass,mirrorOn;
 uniform mat4 reflectionMatrix;
@@ -177,7 +180,7 @@ void main(){
   if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
   float exposed=1.,tracks=0.;
   if(ground){
-    exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-smoothstep(1478.,1486.,p.y)*(1.-smoothstep(1894.,1902.,p.y))':'1.'};
+    exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-clamp(min(p.y-1472.,1908.-p.y)/14.,0.,1.)':'1.'};
   }
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
@@ -204,6 +207,8 @@ void main(){
       float resurfaced=(1.-smoothstep(.88-aa,.88+aa,seam))*step(.8,idPatch);
       col*=1.-close*resurfaced*(.056+smoothstep(.83,.88,seam)*.065);
       col*=1.+.095*close*(noise2(p*vec2(.3,.061))-.5);
+      float split=abs(fract((p.x+.065*noise2(p*.88)+.012*grit)*.39)-.5);
+      col*=1.-.23*close*(1.-smoothstep(.001,.005+fwidth(split),split))*smoothstep(.48,.7,tex);
     }
     // XY normal and roughness share a single filtered sample. Fade the
     // aggregate at grazing distances rather than shimmering at high speed.
@@ -358,6 +363,25 @@ void main(){
     vec3 lit=mix(vec3(.94,.73,.45),vec3(1.,.975,.9),core);
     lit=mix(lit,vec3(.045,.055,.07),bezel*.92);
     col=mix(off,lit*mix(1.28,1.14,smoothstep(.04,.55,uRain)),smoothstep(.015,.32,uLamp));
+  }
+  if(dot(winter,vec3(1.))>.001&&(ground||id==24||id==0||id==7||id==5)){
+    float slope=id==5?.56:smoothstep(.34,.93,face.y);
+    float drift=noise2(world.xz*.21+world.y*.071);
+    vec3 crystal=texture2D(aggregate,world.xz*.38).rgb;
+    float edge=id==1?smoothstep(3.3,6.,abs(p.x)):1.;
+    float press=ground&&abs(p.x)<8.?texture2D(ruts,vec2(p.x/16.+.5,p.y/${length.toFixed(1)})).r:0.;
+    float dust=exposed*winter.x*mix(.87,1.95,edge)*(1.-.32*tracks-.58*press);
+    float coat=slope*smoothstep(.0,.72,dust*(.53+drift+.23*crystal.b));
+    float melt=ground?exposed*winter.y:0.;
+    vec3 powder=vec3(.87,.92,.99)*(.86+.15*drift+.18*dot(crystal.rg-.5,sunDir.xz))*lightLevel;
+    col=mix(col*(1.-.28*melt),powder*(1.-.27*melt),coat);
+    albedo=mix(albedo,vec3(1.),coat);
+    if(ground){
+      vec3 iceNormal=normalize(face+vec3(crystal.r-.5,0.,crystal.g-.5)*.08);
+      float sheen=pow(1.-abs(dot(dir,iceNormal)),4.);
+      float frost=exposed*(winter.z*(.4+.6*drift)+.35*press*winter.x);
+      col+=frost*(.19*sheen*fogColor+.51*pow(max(0.,dot(reflect(dir,iceNormal),sunDir)),44.)*sunPower);
+    }
   }
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if(id!=4&&id!=5&&id!=11&&dist<58.){
@@ -1178,6 +1202,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
+  const field=snowField(),ruts=new T.DataTexture(field.pixels,lanes,stations)
+  ruts.minFilter=ruts.magFilter=T.LinearFilter;ruts.wrapT=T.RepeatWrapping;ruts.needsUpdate=true
+  mat.uniforms.ruts={value:ruts};mat.uniforms.winter={value:new T.Vector3()}
+  let printClock=0
   mat.uniforms.coverage={value:Number(coverage)}
   mat.uniforms.lean={value:0}
   Object.assign(mat.uniforms,{skyCube:{value:null},cubeOn:{value:0}})
@@ -1372,9 +1400,18 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     }
   }
   update.reflect=reflection.update
+  update.field=field
   update.uniforms=mat.uniforms
   update.setConditions=(env,dt=0)=>{
     const u=mat.uniforms
+    u.winter.value.set(env.snowCover,env.slush,env.iceRisk)
+    printClock+=dt
+    if(printClock>=.1&&field.dirty.size){
+      printClock=0
+      if(field.dirty.size<180)for(const i of field.dirty)ruts.addUpdateRange(i*lanes*4,lanes*4)
+      else ruts.clearUpdateRanges()
+      field.dirty.clear();ruts.needsUpdate=true
+    }
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
@@ -1389,7 +1426,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     stopWorkers()
     wanted.clear();pending.clear();uploads.clear()
     for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
-    reflection.dispose();depth.dispose()
+    ruts.dispose();reflection.dispose();depth.dispose()
   }
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)

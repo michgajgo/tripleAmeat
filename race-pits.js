@@ -16,7 +16,8 @@ export function planStop(r,weather,remaining){
   const entry=pitEntry-r.s
   if(r.stop||entry<0||entry>340||remaining<length*.65||r.air)return
   const d=r.condition,wet=weather.wet,rain=weather.rain
-  const compound=rain>.78||wet>.79&&rain>.5?4:rain>.34||wet>.46?3:0
+  const snow=Math.max(weather.snowRate||0,weather.snowCover||0)
+  const compound=rain>.78||wet>.79&&rain>.5||snow>.72?4:rain>.34||wet>.46||snow>.32?3:0
   const mismatch=compound===4?r.tyre!==4:compound===3?r.tyre<3||r.tyre===4&&wet<.62:r.tyre>=3&&wet<.34
   const left=Math.min(...d.rubber),nextLap=tyres[r.tyre].wear*length*1.2
   const repair=d.flat||d.broken||d.body<.74||d.front<.59||d.rear<.56||Math.min(...d.mounts)<.56

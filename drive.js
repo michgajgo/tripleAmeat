@@ -1,5 +1,6 @@
 import {rearSignals,updateRear} from './rear-signals.js'
 import {waterLift,surfaceGrip} from './wet-grip.js'
+import {snowGrip} from './snow-field.js'
 import {monaco} from './circuit.js'
 import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
@@ -64,7 +65,8 @@ export function newCar(durability=true){
 export function updateSurface(c,env){
   c.wet=env.wet;c.rain=env.rain??0
   c.sun=(env.day??1)*(1-(env.cloud??.2))
-  c.raining=env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02
+  c.weather=env;c.snowRate=env.snowRate||0;c.snowCover=env.snowCover||0
+  c.raining=env.weather==='light'||env.weather==='rain'||env.weather==='storm'||env.rain>.02||env.weather?.startsWith('snow')||c.snowRate>.01||c.snowCover>.08||env.iceRisk>.045||env.slush>.16
   if(c.raining){c.drs=false;c.eligible=false}
 }
 export function toggleDRS(c){if(!c.raining&&c.eligible)c.drs=!c.drs}
@@ -108,7 +110,7 @@ function steering(c,input,options,v,pulse){
   const combined=Math.sqrt(Math.max(.17,1-.57*c.brake*c.brake-.21*c.lockSmoke-.19*c.wheelSlip))
   const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*combined
   const flying=c.air&&!c.air.settling
-  if(!flying)slideStep(d,step,c.wet,c.steer)
+  if(!flying)slideStep(d,step,Math.max(c.wet,c.powder||0,c.ice||0),c.steer)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58*(1-.82*(d.slide||0))
   // Progressive saturation around the limit keeps countersteer responsive.
   const ceiling=lateral/Math.max(6,v),demand=Math.abs(requested)/ceiling
@@ -316,10 +318,11 @@ export function advance(c,input,options,lapCompleted,pulse){
     for(let j=0;j<4;j++)c.rates[j]-=shock*2
     if(shock>.4){applyDamage(c,shock*13,c.air.side,c.air.along);pulse(shock,95)}
   }
+  const winter=snowGrip(c,c.weather,c.tyre.code)
   const thermal=updateHeat(c,c.tyre,v,step)
   if(!c.air||c.air.settling)updateCondition(c,v,step,off)
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
-  const patch=surfaceGrip(c.tyre.code,c.s,c.x,v,c.wet)*thermal*(1-c.condition.gripLoss)*(1-.55*lift)
+  const patch=surfaceGrip(c.tyre.code,c.s,c.x,v,c.wet)*winter*thermal*(1-c.condition.gripLoss)*(1-.55*lift)
   c.gripScale=Math.sqrt(patch)
   c.grip=patch*(off?(runoff(i)?.48:.64):1)
   steering(c,input,options,v,pulse)

@@ -1,6 +1,7 @@
 import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve,pitEntry,ease,heading,angleDelta} from './track.js'
 import {line} from './trajectory.js'
 import {waterLift,pool,surfaceGrip} from './wet-grip.js'
+import {snowGrip} from './snow-field.js'
 import {tyres} from './tyres.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
 import {gridGap} from './standings.js'
@@ -87,7 +88,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const rule=r.control
     if(rule)r.pass=r.coverUntil=r.backUntil=0
     if(!r.launched){
-      r.tyre=car.rain>.8?4:car.rain>.36?3:1
+      r.tyre=car.rain>.8||car.snowRate>.72?4:car.rain>.36||car.snowRate>.32?3:1
       r.heat=freshHeat(tyres[r.tyre])
       r.launched=true
     }
@@ -110,14 +111,15 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const load=clamp(steeringCurve[i]*v*v/44,-1,1)
     r.load=load;r.condition.slide=r.slide||0
     r.wet=wet;r.sun=car.sun
+    const winter=snowGrip(r,car.weather,tyres[r.tyre].code),risk=1-winter
     const thermal=updateHeat(r,tyres[r.tyre],v,dt)
     updateCondition(r,Math.max(0,v),dt,false,tyres[r.tyre]);r.damage=packCondition(r.condition)
     const code=tyres[r.tyre].code
     const lift=waterLift(r,r.s,r.x,v,car.rain,wet,code,load,dt)
-    const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*(1-r.condition.gripLoss)
-    slideStep(r,dt,wet,clamp(-(r.omega||0)*(.34+.26*level),-1,1))
+    const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*winter*(1-r.condition.gripLoss)
+    slideStep(r,dt,Math.max(wet,r.powder,r.ice),clamp(-(r.omega||0)*(.34+.26*level),-1,1))
     // Skill changes the decision point, not acceleration or the speed limit.
-    const margin=(2-level)*.195+.09*(1-r.risk)
+    const margin=(2-level)*.195+.09*(1-r.risk)+risk*.48
     const look=wrap(i+Math.round(v*(.21+margin))),launch=clamp((r.distance+18)/135,0,1)
     const apex=wrap(i+Math.round(Math.max(0,v)*(.26+.038*level)))
     let target=r.startX*(1-launch)+line[apex]*launch
@@ -194,7 +196,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const brakingZone=plan[approach]*scale<v-3
     if(ahead){
       const closing=Math.max(0,v-ahead.v),margin=clearance+(ahead.self?.87:.59)
-      const safe=7.25+v*(.145-.026*level+.11*wet-.022*r.risk)+(ahead.self?2:0)
+      const safe=7.25+v*(.145-.026*level+.11*wet+.24*risk-.022*r.risk)+(ahead.self?2:0)
       // Predict braking while the leader is still decelerating, including
       // player inputs. Start looking for a free lane before losing the tow.
       // Don't amplify a light brake tap into a full-field concertina.
@@ -202,7 +204,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       if((time>=r.strategyAt||gap<safe)&&(!rule||rule.pass||ahead.disabled||ahead.v<1.3)&&gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
         // Hold the chosen corridor through the pass. Avoid a dive into a
         // narrowing turn or into a car approaching in the adjacent lane.
-        r.strategyAt=time+.045
+        r.strategyAt=time+.045+.22*risk
         let best=Infinity
         for(let side=-1;side<=1;side+=2){
           const futureX=ahead.x+clamp(ahead.lateral*clamp((gap-5)/Math.max(1,closing),0,.48),-1.25,1.25)
@@ -370,6 +372,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
         const p=r.prev
         p.s=r.s;p.x=r.x;p.yaw=r.yaw;p.st=r.st;p.v=r.v
         drive(r,.01)
+        if(car.weather?.field&&!r.air&&!r.service&&!r.retired)car.weather.field.pass(r.s-1.58,r.x,r.v,.01)
       }
       const now=time*1000
       nearby.length=0

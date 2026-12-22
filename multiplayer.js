@@ -11,6 +11,7 @@ export const PLAYER_COLORS=['#ffd12e','#38d6ff','#ff6885','#75f59b','#c896ff','#
 export const MULTIPLAYER_ERRORS={
   'room-not-found':'방을 찾을 수 없어요. 방 코드와 방장이 접속 중인지 확인해 주세요.',
   'room-full':'방 인원이 가득 찼어요. (최대 10명)',
+  'update':'겨울 레이스 버전이 달라요. 모두 새로고침한 뒤 다시 참가해 주세요.',
   'signal':'연결이 지연되고 있어요. 인터넷 연결을 확인하고 다시 시도해 주세요.',
   'host-left':'방장이 방을 닫았어요.',
   'host-gone':'방장과의 연결이 끊어졌어요.',
@@ -62,7 +63,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(notify){emit();cb.onLeave?.(reason||'left')}
   }
   function snapshot(r,echo){
-    return {type:'room',players:r.players.map(p=>[p.id,p.slot,p.name]),rev:r.rev,env:r.env,race:r.race,
+    return {type:'room',winter:1,players:r.players.map(p=>[p.id,p.slot,p.name]),rev:r.rev,env:r.env,race:r.race,
       startAt:r.startAt,clock:Date.now(),echo,flags:r.flags}
   }
   function roster(r){
@@ -73,6 +74,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(!guestId(id)||r.role!=='host')return
     let rec=r.peers.get(id)
     if(msg.type==='hello'){
+      if(msg.winter!==1){link.send(id,{type:'update'});return}
       if(cb.circuit&&msg.circuit!==cb.circuit){link.send(id,{type:'course',circuit:cb.circuit});return}
       if(!rec){
         if(r.players.length>=MAX_PLAYERS){link.send(id,{type:'full'});return}
@@ -113,6 +115,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     }
     if(msg.type==='closed'){finish('host-left');return}
     if(msg.type==='full'){finish('room-full');return}
+    if(msg.type==='update'||msg.type==='room'&&msg.winter!==1){finish('update');return}
     if(msg.type==='course'&&isCircuit(msg.circuit)&&msg.circuit!==cb.circuit){
       finish(null,false);cb.onCourse?.(msg.circuit,r.code);return
     }
@@ -181,7 +184,7 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(!routes.length)return
     r.link=preferred||routes[r.attempt%routes.length]
     r.attempt++
-    r.link.send('host',{type:'hello',name,route:++r.route,sent:Date.now(),circuit:cb.circuit})
+    r.link.send('host',{type:'hello',winter:1,name,route:++r.route,sent:Date.now(),circuit:cb.circuit})
     r.lastHello=Date.now()
   }
   function heartbeat(r){
@@ -290,7 +293,7 @@ export function createMultiplayer(cb={},connect=openLinks){
   }
   function sendState(state){
     const r=room;if(!r?.race||!state)return
-    if(r.host){r.surface={wet:state.wet,rain:state.rain};r.board.sample(r.id,state.s,Date.now(),0,state.recovery);r.state=carState(state);r.moved=Date.now();return}
+    if(r.host){r.surface={wet:state.wet,rain:state.rain,snowRate:state.snowRate,snowCover:state.snowCover};r.board.sample(r.id,state.s,Date.now(),0,state.recovery);r.state=carState(state);r.moved=Date.now();return}
     const now=performance.now()
     if(r.link.kind==='relay'&&now-r.lastSent<75)return
     r.lastSent=now;r.link.send('host',{type:'car',race:r.race,seq:++r.seq,state:carState(state)})

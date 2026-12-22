@@ -64,6 +64,7 @@ export function wakeWater(gap,offset,speed,wet){
   return clamp((speed-3)/48)*Math.sqrt(wet)*clamp((48-gap)/37)*clamp(1-(offset/width)**2)
 }
 
+export function visorSnow(rate){return clamp((rate-.25)/.7)}
 export function makeVisor(){
   const layer=new T.Scene(),camera=new T.Camera(),quad=new T.PlaneGeometry(2,2)
   const geo=new T.InstancedBufferGeometry()
@@ -79,21 +80,35 @@ export function makeVisor(){
   // texture and let the spray fall away rapidly when pulling out of the wake.
   const veilMaterial=new T.ShaderMaterial({
     transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
-    uniforms:{image:u.image,viewport:u.viewport,light:u.light,density:{value:0},time:{value:0}},
+    uniforms:{image:u.image,viewport:u.viewport,light:u.light,density:{value:0},time:{value:0},frost:{value:0},flow:{value:0}},
     vertexShader:`varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`varying vec2 v;
     uniform sampler2D image;
     uniform vec2 viewport;
-    uniform float light,density,time;
+    uniform float light,density,time,frost,flow;
+    float crystal(vec2 p){
+      vec2 id=floor(p);float h=fract(sin(dot(id,vec2(13.42,83.7)))*17363.);
+      vec2 q=fract(p)-.5+.42*(vec2(h,fract(h*19.))-.5);
+      float arm=abs(cos(3.*atan(q.y,q.x)+h*11.));
+      return smoothstep(.64,.93,h)*(1.-smoothstep(.045,.18+.12*arm,length(q)));
+    }
     void main(){
       vec2 p=(v-vec2(.5,.51))*vec2(1.4,2.2);
       float a=density*(1.-smoothstep(.14,.86,length(p)));
+      float ice=0.;
+      if(frost>.001){
+        vec2 t=v*vec2(58.,34.);
+        float flakes=crystal(t)+.78*crystal(t*.42-vec2(0.,flow));
+        float edge=smoothstep(.52,1.15,length(p)+.14*sin(23.*v.x+19.*v.y));
+        ice=clamp(frost*(edge*(.32+.22*flakes)+flakes*(.09+.18*frost)),0.,.72);
+        a=min(.84,a+ice);
+      }
       if(a<.004)discard;
       float wave=sin(86.*v.x+14.*v.y-time*3.)*cos(68.*v.y-5.*time);
       vec2 d=vec2(1.9+.74*wave,2.8-.48*wave)*min(viewport.x,viewport.y)/640./viewport;
       vec3 soft=(texture2D(image,v+d).rgb+texture2D(image,v-d).rgb+
         texture2D(image,v+vec2(d.x,-d.y)).rgb+texture2D(image,v+vec2(-d.x,d.y)).rgb)*.25;
-      gl_FragColor=vec4(mix(soft,vec3(.76,.815,.86)*light,.41+.045*wave),a);
+      gl_FragColor=vec4(mix(soft,vec3(.79,.87,.97)*light,.41+.045*wave+ice*.59),a);
     }`
   })
   const veil=new T.Mesh(quad,veilMaterial)
@@ -119,16 +134,22 @@ export function makeVisor(){
     t.r=d.r*(.14+random()*.25);t.phase=d.phase;t.age=.04;t.life=.24+random()*.66
     t.x=d.x;t.y=d.y;t.vx=d.vx*.05;t.vy=d.vy*.05;t.strength=.55
   }
+  let frost=0,visible=false
   function clear(){
+    frost=0;veil.visible=false
     if(active)for(const d of drops)d.r=0
     active=false;film=mist=0;geo.instanceCount=0
   }
-  function update(env,dt,inside,cover,speed,lateral,reduced,wake=0){
-    if(!inside){clear();return}
-    const rain=env.rain*(1-cover),air=reduced?0:clamp(Math.abs(speed)/97)
+  function update(env,dt,inside,cover,speed,lateral,reduced,wake=0,accel=0){
+    visible=inside
+    const air=reduced?0:clamp(Math.abs(speed)/97)
     const step=clamp(dt,0,.09)
+    const snow=visorSnow(env.snowRate||0)*(1-cover)
+    const target=clamp(snow*(.68+air*.21+env.wind*.13+wake*.27))
+    frost+=(target-frost)*-Math.expm1(-step*(target>frost?.77:.29+air*.4+Math.max(0,env.airTemp||0)*.04))
+    const rain=clamp(env.rain*(1-cover)+frost*.12)
     mist+=(clamp(wake)*(1-cover)-mist)*(1-Math.exp(-step*(wake>mist?13:5)))
-    const water=clamp(rain+mist)
+    const water=clamp(rain+mist+frost*.35)
     if(!active&&water<.015)return
     clock+=step
     film=Math.max(water,film-step*(.54+air*.81))
@@ -136,9 +157,11 @@ export function makeVisor(){
     const intensity=clamp((rain-.23)/.77)
     const count=Math.round((166+86*air)*rain),total=count+Math.round(148*mist*(.24+.76*intensity))
     const haze=veilMaterial.uniforms
+    haze.frost.value=frost
+    if(!reduced)haze.flow.value+=step*frost*(.04+.32*air+.009*Math.max(0,accel))
     haze.density.value=(.12*intensity**2+mist*(.08+.66*intensity))*(reduced?.62:1)
     haze.time.value=reduced?0:clock
-    veil.visible=haze.density.value>.015
+    veil.visible=haze.density.value>.015||frost>.012
     if(!reduced){
       bins.fill(-1)
       for(let j=0;j<total;j++){
@@ -192,7 +215,7 @@ export function makeVisor(){
     geo.instanceCount=n;beads.needsUpdate=flows.needsUpdate=true;active=true
   }
   function render(renderer){
-    if(!active||!geo.instanceCount)return
+    if(!visible||!active||(!geo.instanceCount&&!veil.visible))return
     const {width,height}=renderer.domElement
     aspect=width/height
     if(!u.image.value||width!==u.viewport.value.x||height!==u.viewport.value.y){
