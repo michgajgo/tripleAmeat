@@ -38,7 +38,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     field.push(r)
     if(!self){
       r.prev={s:r.s,x:r.x,yaw:0,st:0,v:0}
-      r.pose={}
+      r.pose={};r.neighbours=[];r.scanAt=0;r.scanS=r.s;r.strategyAt=0
       bots.push(r)
     }
   }
@@ -145,7 +145,17 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const stopX=r.x+r.lateral*Math.abs(r.lateral)/(2*lateralBrake)
     // Reserve space for cars already alongside and for those closing from
     // behind. Estimate overlap at arrival, not just at the current station.
-    for(const other of field){
+    // Broad phase only: at 2 × 102 m/s relative speed neither car can
+    // traverse the extra 25 m in 80 ms. Contacts still use every 10 ms pose.
+    if(time>=r.scanAt||Math.abs(separation(r.s,r.scanS))>12){
+      r.scanAt=time+.07+.002*(r.slot%5);r.scanS=r.s
+      const list=r.neighbours;list.length=0
+      for(const o of field)if(o!==r&&!o.retired){
+        const d=separation(o.s,r.s)
+        if(d>=-101&&d<=161)list.push(o)
+      }
+    }
+    for(const other of r.neighbours){
       if(other===r||other.retired||other.pit)continue
       const ds=separation(other.s,r.s),dx=other.x-r.x
       if(ds>135||ds< -75)continue
@@ -189,11 +199,12 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       // player inputs. Start looking for a free lane before losing the tow.
       // Don't amplify a light brake tap into a full-field concertina.
       const leaderBrake=ahead.br?Math.min(6,Math.max(0,ahead.v)*.16,(ahead.brake??1)*4.8+closing*.14):0
-      if((!rule||rule.pass||ahead.disabled||ahead.v<1.3)&&gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
+      if((time>=r.strategyAt||gap<safe)&&(!rule||rule.pass||ahead.disabled||ahead.v<1.3)&&gap<safe+Math.max(15+level*3,closing*(1.85+.19*level))&&time>=r.pass&&(closing>.3||gap<safe||ahead.v<2)){
         // Hold the chosen corridor through the pass. Avoid a dive into a
         // narrowing turn or into a car approaching in the adjacent lane.
+        r.strategyAt=time+.045
         let best=Infinity
-        for(const side of [-1,1]){
+        for(let side=-1;side<=1;side+=2){
           const futureX=ahead.x+clamp(ahead.lateral*clamp((gap-5)/Math.max(1,closing),0,.48),-1.25,1.25)
           const lane=clamp(futureX+side*margin,-bound,bound)
           if(lane<lo||lane>hi||Math.abs(lane-ahead.x)<clearance+.055)continue

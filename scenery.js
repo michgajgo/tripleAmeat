@@ -1265,7 +1265,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   if(yas||monaco){
     scene.add(makeSea(mat.uniforms,waterField,yas?0x0e7f8d:0x0d4f68,yas?.5:2.48))
   }
-  const chunks=new Map(),pending=new Set()
+  const chunks=new Map(),pending=new Set(),uploads=new Map()
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
   function addGeometry(attributes){
@@ -1279,9 +1279,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   addGeometry(chunk(0,length,true))
   function receive(n,attributes){
     if(!pending.delete(n)||!wanted.has(n))return
+    if(!ready){uploads.set(n,attributes);invalidate();return}
     chunks.set(n,addGeometry(attributes))
     invalidate()
-    if(chunks.has(0)&&chunks.has(1)&&chunks.has(chunkCount-1))ready()
+    if(chunks.has(0)&&chunks.has(1)&&chunks.has(chunkCount-1)){ready();ready=null}
   }
   // Embedded browsers can block module workers. Keep the same mesh generator available locally.
   const workers=[]
@@ -1312,8 +1313,18 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   }catch{fallback()}
   let last=-1
   // Keep only the local section and a look-ahead buffer resident on the GPU.
-  function update(s,far,sideView=false,gridRed=0,gridGreen=0){
-    const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),key=base*20+far*2+Number(sideView)
+  function update(s,far,sideView=false,gridRed=0,gridGreen=0,speed=0){
+    const base=Math.min(chunkCount-1,Math.floor(wrap(s)/200)),fast=speed>62
+    const key=base*40+far*4+Number(sideView)+2*Number(fast)
+    if(uploads.size){
+      let best,score=Infinity
+      for(const n of uploads.keys()){
+        const gap=wrap(n*200+100-s+length/2)-length/2
+        const cost=Math.abs(gap-speed*.75)
+        if(cost<score){score=cost;best=n}
+      }
+      chunks.set(best,addGeometry(uploads.get(best)));uploads.delete(best);invalidate()
+    }
     const distance=far===3?(software?305:395):736
     mat.uniforms.lean.value=Number(far===3)
     mat.uniforms.haze.value=1.62/(distance*distance)
@@ -1340,7 +1351,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     last=key;wanted=new Set()
     function request(n){
       wanted.add(n)
-      if(!chunks.has(n)&&!pending.has(n)){pending.add(n);if(workers.length)workers[nextWorker++%workers.length].postMessage(n);else local(n)}
+      if(!chunks.has(n)&&!pending.has(n)&&!uploads.has(n)){pending.add(n);if(workers.length)workers[nextWorker++%workers.length].postMessage(n);else local(n)}
     }
     // Prioritise the road under the car and through the next bend before
     // spending worker time on the outer edges of the prefetch window.
@@ -1352,9 +1363,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
       const centre=Math.floor(there/200)
       request(centre);request(centre-1);request(centre+1)
     }
-    for(let i=2;i<=far+1;i++)request((base+i)%chunkCount)
+    for(let i=2;i<=far+1+Number(fast);i++)request((base+i)%chunkCount)
     request((base+chunkCount-2)%chunkCount)
     if(sideView)request((base+chunkCount-3)%chunkCount)
+    for(const n of uploads.keys())if(!wanted.has(n))uploads.delete(n)
     for(const [n,obj] of chunks)if(!wanted.has(n)){
       scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
     }
@@ -1375,7 +1387,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   }
   update.dispose=()=>{
     stopWorkers()
-    wanted.clear();pending.clear()
+    wanted.clear();pending.clear();uploads.clear()
     for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
     reflection.dispose();depth.dispose()
   }

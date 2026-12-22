@@ -17,7 +17,12 @@ const cache=new Promise(resolve=>{
 function lookup(db,key){
   return new Promise(resolve=>{
     const read=db.transaction('sections').objectStore('sections').get(key)
-    read.onsuccess=()=>resolve(read.result?.revision===revision?read.result.mesh:null)
+    read.onsuccess=()=>{
+      const m=read.result?.revision===revision&&read.result.mesh
+      const size=m?.position?.length/3
+      resolve(size>0&&m.uv?.length===size*2&&m.tint?.length===size*3&&m.layer?.length===size&&
+        m.index?.length>0&&m.offsets?.length&&Object.values(m).every(ArrayBuffer.isView)?m:null)
+    }
     read.onerror=()=>resolve(null)
   })
 }

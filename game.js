@@ -39,6 +39,7 @@ import {createFrameRate} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
 import {makeBloom} from './bloom.js'
 import {bindWheel} from './wheel.js'
+import {diagnostics} from './diagnostics.js'
 
 // Three normally descends into hidden nodes even when they aren't drawn.
 // These are visual branches only; physics and camera use their own poses.
@@ -47,7 +48,7 @@ function visibleMatrices(force){
 }
 
 export async function createGame(view,options,events){
-  let contacts,chunks,crowd,atmosphere,live,raf=0
+  let contacts,chunks,crowd,atmosphere,live,meter,raf=0
   const bloom=makeBloom()
   const coarse=matchMedia('(pointer:coarse)').matches
   const renderer=new T.WebGLRenderer({antialias:options.quality!=='low'&&(navigator.deviceMemory??8)>4,powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
@@ -67,7 +68,7 @@ export async function createGame(view,options,events){
     })
     for(const item of assets)item.dispose()
     atmosphere?.glass.dispose();scene.environment?.dispose();live?.dispose();bloom.dispose()
-    renderer.dispose()
+    meter?.dispose();renderer.dispose()
   })
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
   const hemi=new T.HemisphereLight(0xe0ecff,0x695e5a,.98)
@@ -150,6 +151,7 @@ export async function createGame(view,options,events){
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
   const tyreCode=fitted.querySelector('#tyreCode')
   const frameRate=createFrameRate()
+  meter=diagnostics(renderer,frameRate)
   // Begin the next race at the resolution this device settled on last time.
   let settled=1
   try{settled=Number(localStorage.getItem('triple-scale'))||1}catch{}
@@ -180,7 +182,7 @@ export async function createGame(view,options,events){
     const highPixels=limited?2500000:coarse?4200000:8294400
     const ratio=options.quality==='auto'?Math.min(Math.max(dpr,coarse?1:1.25),2,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h))):options.quality==='medium'?Math.min(dpr,1.5):Math.min(.85,Math.sqrt(600000/(w*h)))
     dirty=true
-    const scale=Math.max(.15,ratio)
+    const scale=Math.min(renderer.capabilities.maxTextureSize/Math.max(w,h),Math.max(.15,ratio))
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
     const lean=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
     camera.aspect=w/h;camera.far=lean?425:775;camera.updateProjectionMatrix()
@@ -244,7 +246,7 @@ export async function createGame(view,options,events){
   }
   function recordInput(){
     if(!running)return
-    const next={time:performance.now()};readInput(next);changes.push(next)
+    const next={time:performance.now()};meter?.input(next.time);readInput(next);changes.push(next)
   }
   let vibration=0,priority=0
   function pulse(force,duration){
@@ -578,9 +580,10 @@ export async function createGame(view,options,events){
       if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
       if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
     }
+    const busy=options.quality==='auto'&&frameRate.pressure>0
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
-    crowd(s,economical||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
-    chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0)
+    crowd(s,economical||busy||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
+    chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0,c.speed)
     guide(c,!repair&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
     const shade=clamp((x-(17+WIDEN))/4,0,1)
@@ -750,17 +753,19 @@ export async function createGame(view,options,events){
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
     if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
       lastPaint=now
-      const shadowMs=software?43:coarse&&options.quality!=='high'?33:options.quality!=='high'&&(ghosts.size>5||frameRate.scale<.95)?24:0
+      meter?.begin()
+      const shadowMs=software?43:busy?50:coarse&&options.quality!=='high'?33:options.quality!=='high'&&(ghosts.size>5||frameRate.scale<.95)?24:0
       if(!running||!economical&&now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
-      const reflection=options.quality==='high'?2:economical||limited||coarse||frameRate.scale<.95?0:1
+      const reflection=options.quality==='high'?2:economical||busy||limited||coarse||frameRate.scale<.95?0:1
       if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false)
       // One face of the surroundings per frame feeds paint, mirrors and glass.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
-      live.update(car.position,now,mirrors,env.night)
+      live.update(car.position,now,busy?0:mirrors,env.night)
       renderer.render(scene,camera)
       const shining=Math.max(env.lamp,.34*env.sunPower)
-      if(!software&&!economical&&options.quality!=='low'&&(options.quality==='high'||!coarse||env.lamp>.05))bloom.render(renderer,shining)
+      if(!software&&!busy&&!economical&&shining>.08&&(options.quality==='high'||!coarse||env.lamp>.05))bloom.render(renderer,shining)
       atmosphere.glass.render(renderer)
+      meter?.end()
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
       if(gridLocked&&!pausedAt&&lights===6){
         gridLocked=false;c.gas=0;c.revTime=0
@@ -865,8 +870,9 @@ export async function createGame(view,options,events){
     }
     if(repair){
       previous=t;changes.length=0
-      local?.advance(Math.min(elapsed,repair.duration-repair.elapsed))
-      serviceClock(repair,repair.elapsed+elapsed)
+      const active=Math.min(elapsed,.15)
+      local?.advance(Math.min(active,repair.duration-repair.elapsed))
+      serviceClock(repair,repair.elapsed+active)
       if(repair.progress>=1)finishRepair()
       if(running){draw(delta);raf=requestAnimationFrame(tick)}
       return
@@ -951,7 +957,7 @@ export async function createGame(view,options,events){
         for(const g of ghosts.values()){g.motion.clear();g.rig.group.visible=false;g.lastDamage=undefined}
       }else if(!sharedGrid&&pausedAt)gridEpoch+=performance.now()-pausedAt
       pausedAt=0;syncDurability()
-      frameRate.reset(fresh);if(fresh&&options.quality==='auto')frameRate.restore(settled)
+      frameRate.reset(fresh);meter?.reset();if(fresh&&options.quality==='auto')frameRate.restore(settled)
       adjustResolution=false;view.fps.textContent=''
       reset();readInput(input);resize();draw();previous=performance.now()
       if(repair)pitSounds(repair.duration,repair.progress,options)

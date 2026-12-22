@@ -25,11 +25,12 @@ export function resolvePairs(cars,length,now,contacts,send){
   const window=Math.min(.085,Math.max(.012,(now-(contacts.last??now-45))*.001))
   contacts.last=now
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
-    const [id,a,ta]=cars[i],[other,b,tb]=cars[j]
+    const left=cars[i],right=cars[j],a=left[1],b=right[1],ta=left[2],tb=right[2]
     const ageA=(now-ta)*.001,ageB=(now-tb)*.001
     const gap=Math.abs(a.s-b.s)
     if(!ageA&&!ageB&&Math.min(gap,length-gap)>5.5+(Math.abs(a.v)+Math.abs(b.v))*window)continue
     if(a.service||b.service||ageA>.19||ageB>.19||a.divided!==b.divided||Math.abs((a.air?.height||a.height||0)-(b.air?.height||b.height||0))>1.1)continue
+    const id=left[0],other=right[0]
     const alongA=a.v*Math.cos(a.travel??a.yaw),alongB=b.v*Math.cos(b.travel??b.yaw)
     let ds=b.s+alongB*ageB-a.s-alongA*ageA
     ds-=Math.round(ds/length)*length

@@ -44,7 +44,8 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       return {visible,medium}
     }`)
     patch('conditions.advance(delta)','conditions.advance(0)')
-    const render='renderer.render(scene,camera);atmosphere.glass.render(renderer)'
+    const render=code.match(/live\.update\(car\.position,[\s\S]*?atmosphere\.glass\.render\(renderer\)/)?.[0]
+    if(!render)throw Error('render probe missing')
     patch(render,`renderer.info.autoReset=false;renderer.info.reset();const tSend=performance.now();${render};submit=performance.now()-tSend;renderer.info.autoReset=true`)
     if(process.env.GPU){
       // Never block the driver. Poll completed queries every fourth render,
@@ -88,17 +89,17 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
   }else return
   return code
 }}
-const outDir=plain?'dist':'.replay-dist'
+const outDir=plain?'dist':process.env.REPLAY_DIST||'.replay-dist'
 if(!plain)await build({...config,configFile:false,plugins:[probes,...config.plugins],build:{...config.build,outDir},logLevel:'warn'})
 const server=await preview({configFile:false,base:'/tripleAmeat/',build:{outDir},preview:{host:'127.0.0.1',port:0}})
 const url=server.resolvedUrls.local[0]
 console.log(url)
-const browser=await chromium.launch({channel:process.env.BROWSER||'msedge',headless:!process.env.HEADED,args:['--enable-precise-memory-info']})
+const browser=await chromium.launch({channel:process.env.BROWSER||undefined,headless:!process.env.HEADED,args:['--enable-precise-memory-info','--enable-unsafe-swiftshader']})
 const errors=[]
 const save=(file,value)=>fs.writeFileSync(path.join(target,file+'.json'),JSON.stringify(value,null,2))
 const cameras=['cockpit','chase','tcam','hood']
 async function open(course,quality,night=false,rain=false,ai=false,mobile=false){
-  const page=await browser.newPage({serviceWorkers:mode==='fallback'?'block':'allow',viewport:mobile?{width:844,height:390}:{width:1280,height:720},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile})
+  const page=await browser.newPage({serviceWorkers:mode==='fallback'?'block':'allow',viewport:mobile?{width:844,height:390}:process.env.SMALL?{width:640,height:360}:{width:1280,height:720},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile})
   page.on('pageerror',e=>{console.error(e);errors.push(String(e))})
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text())}})
   page.on('response',r=>{if(r.status()>=400)errors.push([r.url(),r.status()])})
@@ -146,6 +147,7 @@ function stats(rows){
 async function measure(quality){
   const page=await open(process.env.TRACK||'spa',quality,!!process.env.STORM,!!process.env.STORM,!!process.env.AI)
   const data=await page.evaluate(()=>({browser:navigator.userAgent,readyMs,initial:inspectRace(),results:[]}))
+  await page.screenshot({path:path.join(target,quality+'.png')})
   for(let i=0;i<+runs;i++){
     if(i){await page.keyboard.press('Escape');await page.click('#restart')}
     await page.keyboard.down('ArrowUp')
@@ -155,6 +157,7 @@ async function measure(quality){
     await page.waitForTimeout(+seconds*1000+100)
     const rows=await page.evaluate(sec=>window.samples.filter(r=>r[0]-window.samples[0][0]<=sec*1000),+seconds)
     const summary=stats(rows)
+    save(quality+'-trace-'+i,rows)
     if(process.env.GPU)summary.gpuMs=await page.evaluate(()=>{
       if(!window.gpuMs?.length)return null
       const a=window.gpuMs.slice().sort((a,b)=>a-b)
