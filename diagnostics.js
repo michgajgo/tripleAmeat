@@ -33,7 +33,7 @@ export function diagnostics(renderer,rate){
       if(active){gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null}
       const now=performance.now(),cpu=now-start
       if(input!=null){latency=now-input;input=null}
-      if(prev&&now-prev<1500)frames[total++%frames.length]=now-prev
+      if(prev&&now>prev)frames[total++%frames.length]=now-prev
       prev=now
       if(now-stamp<700||!total)return
       stamp=now
@@ -41,7 +41,7 @@ export function diagnostics(renderer,rate){
       const ms=v=>v==null?'—':v.toFixed(1)
       panel.textContent=`${ms(s.fps)}/${rate.target} FPS · 1% ${ms(s.low)} · ×${rate.scale.toFixed(2)} ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}\n50/95/99 ${[s.p50,s.p95,s.p99].map(ms).join('/')} ms · >33/50 ${s.over33}/${s.over50}\n제출 ${ms(cpu)} · GPU ${ms(gpu)} · 입력→제출 ${ms(latency)} ms · 긴 작업 ${long}\n호출 ${r.calls} · 삼각형 ${r.triangles} · 텍스처 ${renderer.info.memory.textures}`
     },
-    reset(){prev=input=0;input=null;total=0},
+    reset(){prev=0;input=null;total=0;latency=null;long=0},
     dispose(){clear();observer?.disconnect();panel.remove()}
   }
 }

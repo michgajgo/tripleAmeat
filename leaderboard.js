@@ -47,13 +47,13 @@ function guestKey(){
   return key
 }
 
-async function loadRemovals(){
+async function loadRemovals(signal){
   if(!import.meta.env?.PROD)return []
   // Read updated moderation decisions independently of the Pages build.
   const key='triple-rank-removals'
   try{
     const response=await fetch('https://raw.githubusercontent.com/michgajgo/tripleAmeat/main/public/rank-removals.json',{
-      cache:'no-store',signal:AbortSignal.timeout(3500)
+      cache:'no-store',signal
     })
     if(!response.ok)throw Error('Unable to load moderated records')
     const codes=await response.json()
@@ -81,7 +81,9 @@ export function openTable(course,update,connection,load=()=>import('mqtt'),remov
     const cache=own&&!rows.includes(own)?[...rows,own]:rows
     try{localStorage.setItem(key,JSON.stringify(cache))}catch{}
   }
-  const ready=Promise.resolve().then(removals).catch(()=>[]).then(codes=>{
+  const pending=new AbortController()
+  const timeout=setTimeout(()=>pending.abort(),3500)
+  const ready=Promise.resolve().then(()=>removals(pending.signal)).catch(()=>[]).finally(()=>clearTimeout(timeout)).then(codes=>{
     if(closed)return
     for(const code of codes){
       if(typeof code!=='string')continue
@@ -98,20 +100,24 @@ export function openTable(course,update,connection,load=()=>import('mqtt'),remov
       try{
         client=mqtt.connect(url,{clean:true,connectTimeout:5000,reconnectPeriod:5000,resubscribe:false,queueQoSZero:false})
       }catch{continue}
-      clients.push(client)
       client.on('error',()=>{})
-      client.on('close',()=>{active.delete(client);if(!closed)connection(active.size)})
-      client.on('connect',()=>client.subscribe(root+'+',{qos:1},(err,grants)=>{
+      const disconnect=()=>{active.delete(client);if(!closed)connection(active.size)}
+      const connect=()=>client.subscribe(root+'+',{qos:1},(err,grants)=>{
         if(closed||err||grants?.[0]?.qos===128||client.connected===false)return
         active.add(client);connection(active.size)
-      }))
-      client.on('message',(topic,data)=>{
+      })
+      const receive=(topic,data)=>{
         if(closed||!topic.startsWith(root)||data.length>512)return
         try{
           const row=JSON.parse(data.toString())
           if(root+row.id!==topic||!table.accept(row))return
           if(!flush)flush=setTimeout(()=>{flush=null;render()},160)
         }catch{}
+      }
+      client.on('close',disconnect);client.on('connect',connect);client.on('message',receive)
+      clients.push(()=>{
+        client.off('close',disconnect);client.off('connect',connect);client.off('message',receive)
+        client.end(true)
       })
     }
   }).catch(()=>{if(!closed)connection(0)})
@@ -135,8 +141,12 @@ export function openTable(course,update,connection,load=()=>import('mqtt'),remov
       if(!closed){table.accept(row);render()}
     },
     close(){
-      closed=true;clearTimeout(flush)
-      for(const client of clients)client.end(true)
+      if(closed)return
+      // WebSockets may linger through a reconnect timeout. Release the old
+      // dialog tree even when a broker hasn't finished connecting yet.
+      closed=true;clearTimeout(flush);clearTimeout(timeout);pending.abort()
+      update=connection=null
+      for(const cleanup of clients.splice(0))cleanup()
       active.clear()
     }
   }

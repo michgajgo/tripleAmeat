@@ -3,6 +3,17 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {summary} from '../diagnostics.js'
+import {cachedSection} from '../terrain-cache.js'
+import {chunk} from '../scenery.js'
+test('A cached 200m section survives structured cloning; reject stale or incomplete mesh data',()=>{
+  const record=structuredClone({revision:'current',mesh:chunk(0,200)})
+  assert.ok(cachedSection(record,'current'))
+  assert.equal(cachedSection(record,'previous'),null)
+  record.mesh.offsets[2]=0xffffffff
+  assert.equal(cachedSection(record,'current'),null)
+  delete record.mesh.offsets
+  assert.equal(cachedSection(record,'current'),null)
+})
 test('Apex Meshopt streams decode with baked hull and unshifted part origins',async()=>{
   const read=async name=>{
     const b=await readFile(`art/${name}.glb`),end=20+b.readUInt32LE(12)
