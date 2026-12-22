@@ -60,3 +60,18 @@ test('adapts below 60 FPS and never changes manual quality',()=>{
   assert.equal(run(control,45,6000,11000,true,false).fps,45)
   assert.equal(control.scale,1)
 })
+
+test('begins at the settled scale and stops retrying a resolution that drops frames',()=>{
+  const control=createFrameRate()
+  control.restore(.6);assert.equal(control.scale,.6)
+  control.restore(9);assert.equal(control.scale,1)
+  control.restore(.8)
+  let raises=0,previous=control.scale,now=0
+  while(now<180000){
+    now+=control.scale>.82?1000/90:1000/120
+    if(control.allow(now))control.sample(now,true,true)
+    if(control.scale>previous)raises++
+    previous=control.scale
+  }
+  assert.ok(raises<=9,String(raises))
+})

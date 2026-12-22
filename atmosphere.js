@@ -5,7 +5,7 @@ const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uTime,uDrift,uDetail;
+uniform float daylight,dusk,cloud,rain,night,uTime,uDrift,uDetail,probe;
 varying vec3 vDir;
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise2(vec2 p){
@@ -78,6 +78,11 @@ void main(){
     col=mix(col,cloudCol,mask*mix(.88,1.,cloud));
   }
   col=mix(col,fogColor,(1.-smoothstep(-.035,.14,dir.y))*(.30+rain*.48));
+  if(probe>.5){
+    // Captured for reflections in linear light, where the sun outshines white.
+    col=sRGBTransferEOTF(vec4(max(col,vec3(0.)),1.)).rgb;
+    col+=sunColor*sunColor*(5.*smoothstep(.9965,.9992,sd)+.5*pow(sd,60.))*clear*smoothstep(-.025,.06,sunDir.y);
+  }
   gl_FragColor=vec4(col,1.);
 }`
 
@@ -202,7 +207,7 @@ export function makeAtmosphere(scene){
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
       fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
-      uTime:{value:0},uDrift:{value:0},uDetail:{value:1}},
+      uTime:{value:0},uDrift:{value:0},uDetail:{value:1},probe:{value:0}},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
   // Draw at far depth after opaque scenery, so hidden sky pixels cost no cloud shading.
