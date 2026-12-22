@@ -237,7 +237,7 @@ export function raceControl(){
       if(left<Math.max(.1,sc.v*dt))state.sc=parked()
     }
     for(const r of field)observe(r,dt)
-    state.wet=weather.rain>.86&&weather.wet>.74
+    state.wet=weather.rain>.86&&weather.wet>.74||weather.snowRate>.72||weather.snowCover>.58
     clean(dt,field)
     const leader=state.level===4?field.filter(active).sort(rank)[0]:null
     if(state.level===4)safety(dt,field,leader)

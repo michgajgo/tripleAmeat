@@ -4,13 +4,14 @@ const floor=.48
 
 export function createFrameRate(){
   let next,callback,fast=0,fastDisplay=false,start,count=0,misses=0,changed=-Infinity
-  let scale=1,target=120,raised=-Infinity,patience=8000
+  let scale=1,target=120,raised=-Infinity,patience=8000,pressure=0
   function resetSample(){start=undefined;count=0;misses=0}
   return {
     get scale(){return scale},
     get target(){return target},
+    get pressure(){return pressure},
     reset(fresh=false){
-      next=callback=undefined;fast=0;resetSample()
+      next=callback=undefined;fast=pressure=0;resetSample()
       if(fresh){scale=1;target=120;fastDisplay=false;changed=raised=-Infinity;patience=8000}
     },
     restore(value){if(Number.isFinite(value))scale=Math.max(floor,Math.min(1,value))},
@@ -34,14 +35,15 @@ export function createFrameRate(){
       if(span<400||count<3&&span<1200)return
       const fps=Math.max(1,Math.min(MAX_FPS,Math.round(count*1000/span)))
       start=now;count=0
-      if(!automatic)return fps
+      if(!automatic){pressure=0;return fps}
       // A busy grid can mask an otherwise 120 Hz panel. Once identified,
       // keep targeting it; falling back to 60 would mask recurrent misses.
       target=fastDisplay?120:60
       if(fps<target*.96){
+        pressure=Math.min(3,pressure+1)
         if(++misses>=2||fps<target*.7){
-          if(scale>floor){
-            const factor=Math.max(.68,Math.min(.92,Math.sqrt(fps/target)))
+          if(scale>floor&&now-changed>=840){
+            const factor=Math.max(.88,Math.min(.955,Math.sqrt(fps/target)))
             // A raise that immediately costs frames was one step too many.
             // Wait longer each time instead of resizing back and forth.
             if(now-raised<12000)patience=Math.min(120000,patience*2)
@@ -51,6 +53,7 @@ export function createFrameRate(){
         }
       }else{
         misses=0
+        if(now-changed>4000&&fps>=target*.99)pressure=Math.max(0,pressure-1)
         if(scale<1&&fps>=target*.99&&now-changed>patience){
           scale=Math.min(1,scale+.06);changed=raised=now
         }

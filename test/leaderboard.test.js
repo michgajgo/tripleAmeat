@@ -29,6 +29,26 @@ test('The table shows the 15 fastest laps and retains the owner’s best outside
   assert.equal(table.sorted().length,15)
 })
 
+test('Closing the pause menu aborts pending loads and detaches broker callbacks before reconnect',async()=>{
+  let refresh=0,signal,ended=0
+  const clients=[]
+  const load=async()=>({default:{connect(){
+    const client=new EventEmitter()
+    client.end=()=>ended++
+    clients.push(client)
+    return client
+  }}})
+  const board=openTable('spa',()=>refresh++,()=>refresh++,load,async s=>{signal=s;return []})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.ok(clients.length>0&&refresh===1)
+  board.close();board.close()
+  assert.equal(signal.aborted,true);assert.equal(ended,clients.length)
+  for(const client of clients){
+    for(const event of ['connect','close','message'])assert.equal(client.listenerCount(event),0)
+    client.emit('connect');client.emit('close')
+  }
+  assert.equal(refresh,1)
+})
 test('A later visitor can see a published guest lap, even if the sender left',async()=>{
   const retained=new Map()
   const load=async()=>({default:{connect(){

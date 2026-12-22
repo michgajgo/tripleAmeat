@@ -16,9 +16,9 @@ export function wetReflection(scene,uniforms){
       enabled.value=0;last=-Infinity
       return
     }
-    if(!reset&&now-last<(quality===2?15:45))return
+    if(!reset&&now-last<(quality===2?32:66))return
     last=now
-    const width=quality===2?896:384
+    const width=quality===2?704:352
     if(!target)target=new T.WebGLRenderTarget(width,width/2)
     else if(target.width!==width)target.setSize(width,width/2)
     eye.updateMatrixWorld()

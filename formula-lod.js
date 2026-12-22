@@ -13,8 +13,9 @@ export function detailLevel(previous,pixels,damaged){
 export async function loadFormula(){
   try{
     const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js')
-    const url=new URL('./art/formula.glb',import.meta.url)
-    const {scene}=await new GLTFLoader().loadAsync(url.href)
+    const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js')
+    const url=new URL('./art/formula-apex.glb',import.meta.url)
+    const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url.href)
     for(const name of ['Hub0','Hub1','Hub2','Hub3','Aero','Paint','FrontWing','RearWing','RainLight','Flap']){
       if(!scene.getObjectByName(name)?.geometry?.attributes.color)throw Error('Incomplete formula mesh')
     }

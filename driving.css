@@ -220,13 +220,19 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #standings.podium{left:50%;top:46%;transform:translate(-50%,-50%);padding:1em 2em;font-size:clamp(11px,2.3vh,19px);border-radius:10px;border-color:#ffc84e;background:#080f1ceb}
 #stick[hidden]{display:none}
 
-#steeringWheel{width:var(--wheel-size);height:var(--wheel-size);pointer-events:auto;touch-action:none;cursor:grab;border-radius:50%;background:radial-gradient(#0a0f1840 40%,#0a0f1890 72%);border:1px solid #ffffff45}
+#steeringWheel{width:var(--wheel-size);height:var(--wheel-size);pointer-events:auto;touch-action:none;cursor:grab;border-radius:42%;user-select:none}
 #steeringWheel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 4px 9px #0009);transition:transform .16s ease-out;will-change:transform}
-#steeringWheel.held{cursor:grabbing;border-color:#ffffffa0}#steeringWheel.held svg{transition:none}
-#steeringWheel .grip{fill:none;stroke:#1a1e26;stroke-width:21;stroke-linejoin:round}
-#steeringWheel .hub{fill:#262c37;stroke:#59616f;stroke-width:2}
-#steeringWheel .screen{fill:#07131c;stroke:#53d5e8;stroke-width:1.5}
-#steeringWheel .mark{fill:#ffc84e}#steeringWheel .keys circle{fill:#e23048}#steeringWheel .keys circle:nth-child(2n){fill:#f3c33d}#steeringWheel .keys circle:nth-child(n+5){fill:#3a4352;stroke:#a9b3c2;stroke-width:1.5}
+#steeringWheel.held{cursor:grabbing}#steeringWheel.held svg{transition:none}
+#steeringWheel svg{overflow:visible;scale:1.13;pointer-events:none}
+#conditions[data-weather^=snow] #weather{color:#bcf0ff}
+#weatherMenu:not([hidden]){position:absolute;z-index:15;top:calc(max(3vh,env(safe-area-inset-top)) + 49px);right:max(2.6vw,env(safe-area-inset-right));width:min(294px,94vw);padding:6px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;background:#0b111df5;border:1px solid #ffffff33;box-shadow:0 6px 22px #0006;border-radius:12px;pointer-events:auto}
+#weatherMenu button{font:700 14px Pretendard,sans-serif;min-height:42px;white-space:nowrap;color:white;background:#252e3b;border:1px solid transparent;border-radius:7px;cursor:pointer}
+#weatherMenu button:nth-child(-n+2){grid-column:span 3}
+#weatherMenu button{touch-action:manipulation;-webkit-tap-highlight-color:#ffffff22;letter-spacing:normal}
+#weatherMenu button[data-key^=snow]{color:#caf1ff;background:#19364a}
+#weatherMenu button:hover,#weatherMenu button:focus-visible{border-color:white}
+#weatherMenu button[aria-pressed=true]{color:#08131d;background:#b6eaff}
+@media(max-height:320px){#weatherMenu:not([hidden]){grid-template-columns:repeat(4,1fr);width:min(384px,94vw)}#weatherMenu button:nth-child(-n+2){grid-column:auto}}
 #steeringWheel[hidden]{display:none}
 #steeringWheel:focus-visible{outline:2px solid #53d5e8;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){#steeringWheel svg{transition:none}}

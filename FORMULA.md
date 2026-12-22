@@ -1,4 +1,12 @@
-# TRIPLE A 로컬 빌드
+# TRIPLE A · 겨울 레이스 아트
+
+기준 `b3e339f`. 기존 `art/formula.blend`와 `art/formula.glb`는 유지한다. `APEX_EDITION=1 blender -b --factory-startup --python tools/formula.py`로 Blender 원본 `art/formula-apex.blend`, 압축 전 GLB 및 `reports/formula.png`를 만든다. Blender Python 모듈 4.3.0과 NumPy 1.x로도 실행할 수 있다. `tools/pack-apex.mjs` 상단의 오프라인 의존성 설치 후 패커를 한 번 실행한다.
+
+별도 고밀도 Paint sculpt에서 스마트 UV가 있는 Paint로 512² 접선 노멀을 베이크한다. 8방향 BVH 가림은 선형 버텍스 컬러에 굽는다. 스컬프트는 원본 안에 숨겨 두며 내보내지 않는다. 덕트, 냉각 루버, 플로어 베인과 좌석 셸을 Aero에 병합했다. 게임의 움직이는 손, 계기판, 패들은 기존 실시간 근접 리그이며 시야를 유지한 채 하중과 요철 반응을 추가했다.
+
+압축 전 573,560바이트 내외 → Meshopt 427,532바이트, 10개 메시, 삼각형 10,332개. 축이 옮겨지는 위치 양자화는 쓰지 않는다. 도장 노멀은 GLB 내부 PNG다. KTX2를 쓰지 않는다. `test/apex.test.js`는 원래 피벗과 디코딩을 검증한다. 별도 라이선스가 필요한 차량이나 게임 자산을 추가하지 않았다. 기존 슬릭·세이프티 카·코스별 출처와 조건은 README에 유지한다. Three.js 내장 Meshopt 디코더와 그 라이선스는 [공급자 고지](public/meshopt-license.txt)를 참조한다.
+
+## 이전 로컬 빌드 기록
 
 기준 커밋은 `michgajgo/tripleAmeat`의 `a1f74ee3995ad72f597264c79eb8c9a78a2b93c8`입니다. 로컬 브랜치는 `local/formula`입니다. 원격 저장소와 GitHub Pages는 변경하지 않았습니다.
 

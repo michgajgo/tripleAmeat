@@ -12,7 +12,10 @@ fs.mkdirSync(target,{recursive:true})
 const bench=mode==='bench',plain=mode==='plain'
 const probes={name:'local-replay',enforce:'pre',transform(code,id){
   const patch=(a,b)=>{if(!code.includes(a))throw Error('Missing probe '+a);code=code.replace(a,b)}
-  if(id.endsWith('/main.js')){
+  if(id.endsWith('/scenery.js')&&mode==='winter'){
+    patch('update.field=field',`update.field=field
+      update.streamed=()=>Array.from(wanted).every(n=>chunks.has(n))`)
+  }else if(id.endsWith('/main.js')){
     patch('start();await game.firstFrame();',`if(window.setup.ai){solo={level:1,laps:3};tower.hidden=false}
     start();await game.firstFrame();window.readyMs=performance.now();window.menuTest={pause,settings,maps,setupRace,help,paintMulti,startSolo,game};`)
   }else if(id.endsWith('/game.js')){
@@ -22,6 +25,23 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
     let submit=0
     window.inspectRace=()=>({gpu:debug&&gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),size:[gl.drawingBufferWidth,gl.drawingBufferHeight],...renderer.info.memory,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,programs:renderer.info.programs.length,bots:ghosts.size,s:c.s,v:c.speed})
     window.changeView=(camera,pos)=>{options.camera=camera;if(pos!=null){c.s=prevS=pos;c.x=prevX=0;drivingView=null}dirty=true;draw(0)}
+    window.winterScene=async(weather,night,view,pos)=>{
+      const sky=createConditions({weather,time:night?.02:.5})
+      for(let i=0;i<400;i++)sky.advance(.1)
+      conditions.applySnapshot(sky.snapshot());atmosphere.clear()
+      if(pos!=null){
+        c.s=prevS=pos;c.x=prevX=0;drivingView=null
+        // Teleports skip normal prefetch: don't capture a road before its worker replies.
+        const deadline=performance.now()+30000
+        do{
+          chunks(pos,3);await new Promise(resolve=>setTimeout(resolve,32))
+          if(performance.now()>deadline)throw Error('missing geometry at '+pos)
+        }while(!chunks.streamed())
+      }
+      for(let i=0;i<44;i++)atmosphere.glass.update(sky.env,.075,view==='cockpit',1-rainExposure(c.s,c.x),0,0,false)
+      options.camera=view;dirty=true;draw(0)
+      return {png:renderer.domElement.toDataURL('image/png'),info:inspectRace(),weather:env.weather}
+    }
     window.samples=[]
     window.fixture=(night,rain)=>{
       const sky=rain?{cloud:1,rain:1,wind:.92}:{cloud:.15,rain:0,wind:.18}
@@ -43,8 +63,9 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       scene.traverseVisible(o=>{if(o.isMesh){visible++;if(o.name==='Paint')medium++}})
       return {visible,medium}
     }`)
-    patch('conditions.advance(delta)','conditions.advance(0)')
-    const render='renderer.render(scene,camera);atmosphere.glass.render(renderer)'
+    patch('conditions.advance(delta,events.isGuest())','conditions.advance(0)')
+    const render=code.match(/live\.update\(car\.position,[\s\S]*?atmosphere\.glass\.render\(renderer\)/)?.[0]
+    if(!render)throw Error('render probe missing')
     patch(render,`renderer.info.autoReset=false;renderer.info.reset();const tSend=performance.now();${render};submit=performance.now()-tSend;renderer.info.autoReset=true`)
     if(process.env.GPU){
       // Never block the driver. Poll completed queries every fourth render,
@@ -81,24 +102,26 @@ const probes={name:'local-replay',enforce:'pre',transform(code,id){
       input.steer=clamp(error*(2+v*.07),-1,1)
       input.gas=clamp((42-v)*.25,0,1);input.brake=0
     }advance(c,input,options`)
-    else if(mode!=='cycle'){
+    else if(mode==='winter'){
+      patch('if(!frameRate.allow(stamp))','if(window.readyMs)return;if(!frameRate.allow(stamp))')
+    }else if(mode!=='cycle'){
       patch('const elapsed=performance.now()-gridEpoch','const elapsed=100')
       patch('if(!frameRate.allow(stamp))','if(window.readyMs){dirty=true;draw(0);raf=requestAnimationFrame(tick);return}if(!frameRate.allow(stamp))')
     }
   }else return
   return code
 }}
-const outDir=plain?'dist':'.replay-dist'
+const outDir=plain?'dist':process.env.REPLAY_DIST||'.replay-dist'
 if(!plain)await build({...config,configFile:false,plugins:[probes,...config.plugins],build:{...config.build,outDir},logLevel:'warn'})
 const server=await preview({configFile:false,base:'/tripleAmeat/',build:{outDir},preview:{host:'127.0.0.1',port:0}})
 const url=server.resolvedUrls.local[0]
 console.log(url)
-const browser=await chromium.launch({channel:process.env.BROWSER||'msedge',headless:!process.env.HEADED,args:['--enable-precise-memory-info']})
+const browser=await chromium.launch({channel:process.env.BROWSER||undefined,headless:!process.env.HEADED,args:['--enable-precise-memory-info','--enable-unsafe-swiftshader']})
 const errors=[]
 const save=(file,value)=>fs.writeFileSync(path.join(target,file+'.json'),JSON.stringify(value,null,2))
 const cameras=['cockpit','chase','tcam','hood']
 async function open(course,quality,night=false,rain=false,ai=false,mobile=false){
-  const page=await browser.newPage({serviceWorkers:mode==='fallback'?'block':'allow',viewport:mobile?{width:844,height:390}:{width:1280,height:720},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile})
+  const page=await browser.newPage({serviceWorkers:mode==='fallback'?'block':'allow',viewport:mobile?{width:844,height:390}:process.env.SMALL?{width:640,height:360}:{width:1280,height:720},deviceScaleFactor:1,hasTouch:mobile,isMobile:mobile})
   page.on('pageerror',e=>{console.error(e);errors.push(String(e))})
   page.on('console',m=>{if(m.type()==='error'){console.error(m.text());errors.push(m.text())}})
   page.on('response',r=>{if(r.status()>=400)errors.push([r.url(),r.status()])})
@@ -106,8 +129,8 @@ async function open(course,quality,night=false,rain=false,ai=false,mobile=false)
     window.setup=data
     let seed=47291
     Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-    localStorage.setItem('triple-settings',JSON.stringify({quality:data.quality,version:9,fixTime:false,fixWeather:false}))
-  },{quality,night,rain,ai})
+    localStorage.setItem('triple-settings',JSON.stringify({quality:data.quality,version:9,fixTime:false,fixWeather:false,stick:data.wheel?'wheel':'buttons'}))
+  },{quality,night,rain,ai,wheel:mode==='winter'})
   if(mode==='fallback'){
     await page.route('**/*.glb',route=>route.fulfill({status:200,body:'invalid model for fallback test'}))
   }
@@ -128,7 +151,7 @@ async function open(course,quality,night=false,rain=false,ai=false,mobile=false)
     }
   })
   await page.goto(url+'?circuit='+course,{timeout:90000})
-  await page.locator('#loading').waitFor({state:'hidden',timeout:90000})
+  await page.locator('#loading').waitFor({state:'hidden',timeout:150000})
   if(!plain)console.log(course,quality,await page.evaluate(()=>[readyMs,inspectRace()]))
   return page
 }
@@ -146,6 +169,7 @@ function stats(rows){
 async function measure(quality){
   const page=await open(process.env.TRACK||'spa',quality,!!process.env.STORM,!!process.env.STORM,!!process.env.AI)
   const data=await page.evaluate(()=>({browser:navigator.userAgent,readyMs,initial:inspectRace(),results:[]}))
+  await page.screenshot({path:path.join(target,quality+'.png')})
   for(let i=0;i<+runs;i++){
     if(i){await page.keyboard.press('Escape');await page.click('#restart')}
     await page.keyboard.down('ArrowUp')
@@ -155,6 +179,7 @@ async function measure(quality){
     await page.waitForTimeout(+seconds*1000+100)
     const rows=await page.evaluate(sec=>window.samples.filter(r=>r[0]-window.samples[0][0]<=sec*1000),+seconds)
     const summary=stats(rows)
+    save(quality+'-trace-'+i,rows)
     if(process.env.GPU)summary.gpuMs=await page.evaluate(()=>{
       if(!window.gpuMs?.length)return null
       const a=window.gpuMs.slice().sort((a,b)=>a-b)
@@ -205,6 +230,42 @@ async function matrix(){
       }
     }
     await page.close()
+  }
+}
+async function winter(){
+  const matrix=[]
+  for(const course of (process.env.TRACK||'spa,monaco,suzuka,yas,silverstone').split(',')){
+    const page=await open(course,process.env.QUALITY||'low',false,false,course==='monaco')
+    const capture=async(weather,night,view,pos)=>{
+      const name=[course,weather,night?'night':'day',view,pos].filter(Boolean).join('-')
+      const shot=await page.evaluate(args=>winterScene(...args),[weather,night,view,pos])
+      assert.equal(shot.weather,weather);assert.ok(shot.info.calls>5&&shot.info.triangles>10000,name)
+      const png=Buffer.from(shot.png.split(',')[1],'base64');assert.ok(png.length>3500,name)
+      fs.writeFileSync(path.join(target,name+'.png'),png)
+      matrix.push({name,...shot.info})
+    }
+    if(process.env.SHELTER_ONLY){
+      if(course==='monaco')await capture('snowHeavy',true,'chase')
+    }else if(process.env.FULL_MATRIX){
+      for(const weather of ['clear','cloudy','light','rain','storm','snowLight','snowMedium','snowHeavy'])
+        for(const night of [false,true])for(const view of cameras)await capture(weather,night,view)
+    }else{
+      for(const view of cameras)await capture('snowHeavy',course==='yas'||course==='monaco',view)
+      for(const w of ['snowLight','snowMedium','storm'])await capture(w,false,'cockpit')
+    }
+    if(course==='suzuka')for(const s of [2321,4691])await capture('snowHeavy',false,'chase',s)
+    if(course==='monaco'){
+      assert.equal(matrix.at(-1).bots,21)
+      const rig=await page.evaluate(()=>inspectRig());save('winter-rig',rig)
+      await capture('snowHeavy',false,'cockpit',1600)
+    }
+    if(course==='spa'){
+      const parts=await page.evaluate(()=>serviceFrame(49,null))
+      assert.ok(!parts[0]&&parts[1]&&!parts[4]&&!parts[5])
+      await page.evaluate(()=>serviceFrame(49,.34));await page.screenshot({path:path.join(target,'service.png')})
+      await page.evaluate(()=>serviceFrame(0,.9));await page.screenshot({path:path.join(target,'fitted.png')})
+    }
+    save('winter',matrix);await page.close()
   }
 }
 async function cycle(){
@@ -287,6 +348,7 @@ async function shots(){
 }
 try{
   if(bench)for(const q of (process.env.QUALITY||'medium,auto').split(','))await measure(q)
+  else if(mode==='winter')await winter()
   else if(mode==='matrix')await matrix()
   else if(mode==='cycle')await cycle()
   else if(mode==='fallback')await fallback()

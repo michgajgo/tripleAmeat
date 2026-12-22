@@ -34,7 +34,7 @@ export function reflective(root){
 
 export function liveReflections(renderer,scene,uniforms,sky){
   let target,rig,size=0,face=0,last=-Infinity
-  const at=new T.Vector3(Infinity,0,0)
+  const at=new T.Vector3(Infinity,0,0),place=new T.Vector3()
   const float=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')
   sky.layers.enable(3)
   function off(){
@@ -63,7 +63,7 @@ export function liveReflections(renderer,scene,uniforms,sky){
     shared.liveCube.value=uniforms.skyCube.value=null
     shared.liveOn.value=uniforms.cubeOn.value=uniforms.mirrorOn.value=0
     sky.material.uniforms.probe.value=1
-    const place=sky.position.clone(),visible=sky.visible
+    const visible=sky.visible;place.copy(sky.position)
     sky.position.copy(rig.position);sky.visible=true
     renderer.shadowMap.needsUpdate=false
     try{

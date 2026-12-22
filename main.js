@@ -12,7 +12,8 @@ if(import.meta.env.PROD&&'serviceWorker' in navigator){
 }
 const $=s=>document.querySelector(s)
 const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
-const icons=()=>createIcons({attrs:{'aria-hidden':'true'},icons:iconSet})
+// Lucide also matches previously rendered SVGs. Limit replacements to new markup.
+const icons=(root=document)=>createIcons({root,attrs:{'aria-hidden':'true'},icons:iconSet})
 icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
@@ -102,7 +103,7 @@ function lap(time){
   clearTimeout(timer);timer=setTimeout(()=>notice.hidden=true,4300)
 }
 function updateIcon(el,icon,label){
-  el.setAttribute('aria-label',label);el.title=label;el.innerHTML=`<i data-lucide="${icon}"></i>`;icons()
+  el.setAttribute('aria-label',label);el.title=label;el.innerHTML=`<i data-lucide="${icon}"></i>`;icons(el)
 }
 const fullscreen=()=>{
   const full=document.fullscreenElement||document.webkitFullscreenElement
@@ -127,7 +128,7 @@ function show(title,body,kind='info'){
   closeBoard()
   panel.dataset.kind=kind
   panel.innerHTML=`${heading(title)}${body}`
-  panel.setAttribute('aria-labelledby','panelTitle');icons()
+  panel.setAttribute('aria-labelledby','panelTitle');icons(panel)
   if(!panel.open)panel.showModal()
   else $('#close').focus({preventScroll:true})
   panel.scrollTop=0
@@ -326,8 +327,8 @@ async function copyCode(code,btn){
     }catch{}
   }
   if(ok){
-    btn.innerHTML='<i data-lucide="check"></i><span>복사됨</span>';icons()
-    setTimeout(()=>{const b=$('#mpCopy');if(b){b.innerHTML='<i data-lucide="copy"></i><span>코드 복사</span>';icons()}},1800)
+    btn.innerHTML='<i data-lucide="check"></i><span>복사됨</span>';icons(btn)
+    setTimeout(()=>{const b=$('#mpCopy');if(b){b.innerHTML='<i data-lucide="copy"></i><span>코드 복사</span>';icons(b)}},1800)
   }else{const label=btn.querySelector('span');if(label)label.textContent='길게 눌러 복사하세요'}
 }
 function wireMulti(state){
@@ -371,7 +372,7 @@ function paintMulti(state=multi.getState()){
   closeBoard()
   panel.dataset.kind='multi'
   panel.innerHTML=multiMarkup(state)
-  panel.setAttribute('aria-labelledby','panelTitle');icons()
+  panel.setAttribute('aria-labelledby','panelTitle');icons(panel)
   if(!panel.open)panel.showModal()
   panel.scrollTop=0
   wireMulti(state)
@@ -419,7 +420,8 @@ function help(){
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
    <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>출발선을 처음 지나기 전에는 위쪽 타이어 버튼으로 바로 교체해요. 이후에는 다음 피트 정비 때 쓸 타이어를 예약해요. 다른 종류로 예약을 바꾸거나 현재 장착한 종류를 눌러 취소할 수 있어요.</p>
-   <p>오른쪽 위 날씨를 누르면 맑음 → 흐림 → 적은 비 → 중간 비 → 강한 비 순으로 바뀌어요. 중간 비부터 안개가 끼고 고속에서 수막현상이 생길 수 있어요. 앞차의 물보라를 피해 달리고, 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요. 마른 노면을 빠르게 달리다 급제동하면 앞바퀴에서 연기가 잠깐 피어올라요. 밤이나 비가 올 때는 서킷 조명이 켜지고 후미등이 더 밝아져요.</p>
+   <p>오른쪽 위 날씨를 눌러 맑음, 흐림, 비와 눈 세 단계씩을 고를 수 있어요. 중간 비부터 안개와 수막현상이 생길 수 있어요. 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요.</p>
+   <p>눈을 직접 고르면 자동 날씨에도 눈이 포함돼요. 맑음·흐림·비를 직접 고르면 자동으로 눈이 오지 않아요. 눈길에서는 타이어가 빨리 식고 제동거리가 길어지니 일찍 감속하세요. 중간 눈부터 바이저에 서리가 끼고, 많은 눈에서는 세이프티 카가 더 천천히 달려요. 눈이 그쳐도 잔설과 결빙이 심하면 DRS가 잠겨요. 최고 기록과 순위는 날씨 구분 없이 코스별로 집계해요.</p>
    ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
    <p>왼쪽은 DRS(E 또는 RB), 오른쪽 번개는 배터리 부스트(B 또는 LB)예요. 켜 두면 버튼이 금색을 유지해요. 제동·후진·대파·방전 중에는 출력이 멈춰요. 피트에 들어가면 DRS와 부스트가 모두 꺼져요.</p>
    <p>배터리는 모든 코스에서 3MJ예요. 제동하거나 랩을 마쳐도 충전되지 않고, 내 노란 피트박스에서 정비를 마치면 교체돼요.</p>
@@ -576,7 +578,11 @@ function rankings(){
       copyStatus.textContent='선택된 코드를 직접 복사해 주세요.'
     }
   }
-  target.replaceChildren(new Option('삭제할 기록 선택',''))
+  if(list.dataset.course!==course){
+    list.dataset.course=course;list.replaceChildren()
+    target.replaceChildren(new Option('삭제할 기록 선택',''))
+  }
+  target.value=''
   updateRemovalCode()
   let online=false,posted=false,sending=false
   input.value=''
@@ -600,15 +606,17 @@ function rankings(){
     state.classList.toggle('online',online)
     enable()
   }
+  enable()
   const timeout=setTimeout(()=>{if(!online)connection(0)},6500)
   const board=openTable(course,(rows,id,own)=>{
     posted=!!own&&own.ms<=ms
     enable()
-    list.innerHTML=Array.from({length:rankLimit},(_,i)=>{
+    const markup=Array.from({length:rankLimit},(_,i)=>{
       const r=rows[i],mine=r?.id===id
       const label=r?escapeHtml(r.name)+(mine?' · 나':''):'—'
       return `<li class="${mine?'mine':r?'':'vacant'}"><b>${i+1}</b><span>${label}</span><strong>${r?format(r.ms/1000):'--:--.---'}</strong></li>`
     }).join('')
+    if(list.innerHTML!==markup)list.innerHTML=markup
     const chosen=target.value
     target.replaceChildren(new Option('삭제할 기록 선택',''),...rows.map((row,i)=>
       new Option(`${i+1}위 · ${row.name} · ${format(row.ms/1000)}`,row.id)
@@ -660,10 +668,24 @@ function inspectCar(){
     for(const other of choices)other.setAttribute('aria-pressed',String(other===button))
   }
 }
+let pauseKey
 function pause(){
   if(loading||race.hidden)return
   closeTyreMenu()
   game.stop()
+  // The map outline, control icons and ranking form are stable across a
+  // restart. Refresh session data without rebuilding the dialog and SVGs.
+  const key=`${multi.role}/${solo?.laps}/${solo?.level}`
+  if(panel.dataset.kind==='pause'&&key===pauseKey){
+    $('#rankCourse').value=circuit
+    $('.rankModeration').open=false
+    if(!panel.open)panel.showModal()
+    else $('#close').focus({preventScroll:true})
+    panel.scrollTop=0
+    rankings()
+    return
+  }
+  pauseKey=key
   show('일시 정지',`<div class="paddock">
     <div class="pauseControls">
       <button id="pickMap">${outline(route)}<span>${courseName}<small>맵 선택 <i data-lucide="chevron-right"></i></small></span></button>
@@ -711,12 +733,12 @@ function pause(){
   $('#restart').disabled=multi.role==='guest'
   $('#restart').onclick=()=>{
     if(multi.role==='guest')return
-    panel.close()
+    closeBoard();panel.close()
     if(multi.connected&&multi.role==='host')beginRaceFresh(multi.startRace({...game.conditionsState(),circuit,solid,mode:raceMode,laps:Number(raceMode)||1}))
     else start()
   }
 }
-function resume(){panel.close();unlock();game.start(false)}
+function resume(){closeBoard();panel.close();unlock();game.start(false)}
 function recover(){if(game?.running&&!audible())unlock()}
 for(const e of ['pointerdown','keydown','touchend'])document.addEventListener(e,recover,{passive:true})
 window.addEventListener('gamepadconnected',recover)
