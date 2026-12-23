@@ -1,3 +1,4 @@
+import {armReach,FOREARM,UPPER} from './arm-reach.js'
 import {twill} from './finishes.js'
 import {wordmark,brass} from './apx-livery.js'
 import {teamMap,reskin} from './team-paint.js'
@@ -503,28 +504,48 @@ function driver(wheel,cabin,m){
     // Flex about the first knuckle, leaving the other three fingers wrapped.
     finger.position.set(sign*.184,.03,.017)
     for(const part of finger.children)part.position.sub(finger.position)
-    const arm=new T.Group(),a=assembly(arm)
+    // The gauntlet turns with the palm. The sleeve takes half of that twist
+    // and the upper arm none of it.
+    const cuff=new T.Group(),arm=new T.Group(),upper=new T.Group(),sleeve=assembly(arm),shoulder=assembly(upper)
+    let a=assembly(cuff)
     // Taper the forearm and compress the fabric in folds above the cuff.
-    a.skin(leather,[[0,0,-.023,.032,.031],[0,0,.012,.042,.041],[0,0,.057,.046,.046],[0,0,.079,.055,.054],[0,0,.087,.05,.048],[0,0,.099,.056,.056],[0,0,.108,.052,.053],[0,0,.13,.058,.058],[0,0,.18,.065,.067],[0,0,.28,.069,.069],[0,0,.35,.072,.071]])
-    for(const s of [-1,1])a.tube(thread,[[s*.031,.035,.05],[s*.04,.039,.079],[s*.038,.039,.108],[s*.047,.045,.18],[s*.052,.05,.35]],.0017)
+    sleeve.skin(leather,[[0,0,.03,.043,.043],[0,0,.057,.046,.046],[0,0,.079,.055,.054],[0,0,.087,.05,.048],[0,0,.099,.056,.056],[0,0,.108,.052,.053],[0,0,.13,.055,.055],[0,0,.18,.058,.059],[0,0,.28,.06,.06],[0,0,FOREARM,.061,.06]])
+    for(const s of [-1,1])sleeve.tube(thread,[[s*.038,.036,.066],[s*.04,.039,.079],[s*.038,.039,.108],[s*.042,.04,.18],[s*.044,.042,.35]],.0017)
+    // One round joint fills the elbow at every angle.
+    sleeve.dome(leather,[0,0,FOREARM],.061,.06,.06)
+    sleeve.tube(welt,[[0,.05,.076],[0,.056,.12],[0,.06,.18]],.0016)
+    shoulder.skin(leather,[[0,0,0,.06,.06],[0,0,.05,.063,.062],[0,0,.09,.061,.062],[0,0,.2,.07,.071],[0,0,UPPER,.08,.082]])
+    for(const s of [-1,1])shoulder.tube(thread,[[s*.045,.043,.03],[s*.044,.043,.11],[s*.05,.05,.2],[s*.057,.059,UPPER]],.0017)
+    a.dome(leather,[0,0,0],.0405,.0395,.04)
     a.skin(leather,[[0,0,-.008,.041,.04],[0,0,.023,.044,.044],[0,0,.055,.049,.048]])
     a.skin(thread,[[0,0,.045,.049,.048],[0,0,.051,.05,.049]])
     a.block(suede,[0,.043,.021],.038,.008,.026,.004)
     for(let i=-1;i<=1;i++)a.add(i===1?thread:m.white,new T.BoxGeometry(.004,.0015,.014).rotateY(-.35),.009*i,.047,.024)
-    a.tube(welt,[[0,.05,.076],[0,.06,.12],[0,.07,.18]],.0016)
-    a.finish();cabin.add(arm)
-    arms.push({sign,arm,finger,moveThumb:thumb(wheel,sign,cloth),wrist:V(.18*sign,-.064,.081),elbow:V(.328*sign,.39,.02)})
+    a.finish();sleeve.finish();shoulder.finish();cabin.add(cuff,arm,upper)
+    cuff.name=(sign<0?'left':'right')+'Cuff';arm.name=(sign<0?'left':'right')+'Forearm';upper.name=(sign<0?'left':'right')+'UpperArm'
+    arms.push({sign,cuff,arm,upper,finger,moveThumb:thumb(wheel,sign,cloth),solve:armReach(sign),
+      wrist:V(.18*sign,-.064,.081),palm:V(.012*sign,-.047,.045).normalize(),back:V(0,.66,.751),seat:V(.205*sign,.6,.185)})
   }
   finish()
-  const localZ=V(0,0,1),reach=V()
-  return motion=>{
+  const from=V(),hand=V(),rest=V(),turned=V(),up=V(),x=V(),y=V(),z=V(),basis=new T.Matrix4()
+  // Lay a limb along +z with its seams toward the given side.
+  function lay(group,at,to,side){
+    z.subVectors(to,at).normalize();x.crossVectors(side,z).normalize();y.crossVectors(z,x)
+    group.position.copy(at);group.quaternion.setFromRotationMatrix(basis.makeBasis(x,y,z))
+  }
+  // sway moves the shoulders by millimetres. The palms stay on the rim.
+  return (motion,sway)=>{
     wheel.updateMatrix()
-    for(const {sign,arm,finger,moveThumb,wrist,elbow} of arms){
+    for(const {sign,cuff,arm,upper,finger,moveThumb,solve,wrist,palm,back,seat} of arms){
       const action=sign<0?'drs':motion.right
       moveThumb(action,sign<0?motion.leftReach:motion.rightReach,motion[action])
       finger.rotation.y=sign*.172*(sign<0?motion.down:motion.up)
-      arm.position.copy(wrist).applyMatrix4(wheel.matrix)
-      arm.quaternion.setFromUnitVectors(localZ,reach.subVectors(elbow,arm.position).normalize())
+      from.copy(wrist).applyMatrix4(wheel.matrix);hand.copy(palm).applyQuaternion(wheel.quaternion)
+      const {elbow,shoulder}=solve(from,rest.copy(seat).add(sway),hand)
+      turned.copy(back).applyQuaternion(wheel.quaternion)
+      lay(cuff,from,elbow,turned)
+      lay(arm,from,elbow,up.copy(back).add(turned))
+      lay(upper,elbow,shoulder,back)
     }
   }
 }
@@ -550,9 +571,10 @@ export function makeCockpit(initial='apex'){
   wheel.name='steeringWheel'
   wheel.position.set(0,.71,-.403);wheel.rotation.order='XZY';wheel.rotation.x=-.23
   const motion={right:'pit',drs:0,tyre:0,pit:0,es:0,up:0,down:0,leftReach:0,rightReach:0}
-  let left=1,right=1,shift=1,up=false,previous,limiter,lastGear
+  let left=1,right=1,pullUp=1,pullDown=1,previous,limiter,lastGear
   let nextRight=null,nextLeft=false
   let lean=0,dive=0,flutter=0
+  const sway=V()
   function press(key){
     // Never teleport an extended thumb to a second switch.
     if(key==='drs'){
@@ -562,21 +584,26 @@ export function makeCockpit(initial='apex'){
     else{motion.right=key;right=0}
   }
   const reach=t=>ease(t/.36)*(1-ease((t-.62)/.38))
+  // A second shift before the finger is home pulls again from where it is.
+  const again=t=>t>=1?0:t>.62?.36*(1-(t-.62)/.38):Math.min(t,.36)
   const push=t=>ease((t-.36)/.085)*(1-ease((t-.53)/.09))
   function animate(car,gear,dt,aspect,reduced){
-    if(previous!==car){previous=car;left=right=shift=1;nextRight=null;nextLeft=false;lean=dive=flutter=0}
+    if(previous!==car){previous=car;left=right=pullUp=pullDown=1;nextRight=null;nextLeft=false;lean=dive=flutter=0}
     else{
       if(car.limiter!==limiter)press('pit')
-      if(lastGear!==car.gear&&car.shift>0){shift=0;up=car.gear>lastGear}
+      if(lastGear!==car.gear&&car.shift>0){
+        if(car.gear>lastGear)pullUp=again(pullUp)
+        else pullDown=again(pullDown)
+      }
     }
     limiter=car.limiter;lastGear=car.gear
-    const active=left<1||right<1||shift<1
-    left=Math.min(1,left+dt/.43);right=Math.min(1,right+dt/.43);shift=Math.min(1,shift+dt/.15)
+    const active=left<1||right<1||pullUp<1||pullDown<1
+    left=Math.min(1,left+dt/.43);right=Math.min(1,right+dt/.43);pullUp=Math.min(1,pullUp+dt/.15);pullDown=Math.min(1,pullDown+dt/.15)
     if(right===1&&nextRight){motion.right=nextRight;nextRight=null;right=0}
     if(left===1&&nextLeft){left=0;nextLeft=false}
     motion.leftReach=reach(left);motion.rightReach=reach(right)
     motion.drs=push(left);motion.pit=motion.tyre=motion.es=0;motion[motion.right]=push(right)
-    motion.up=up?reach(shift):0;motion.down=up?0:reach(shift)
+    motion.up=reach(pullUp);motion.down=reach(pullDown)
     // Millimetres of compliance in the grip; never perturb camera or controls.
     const response=-Math.expm1(-dt*16)
     lean+=(clamp(car.load,-1,1)-lean)*response
@@ -588,7 +615,9 @@ export function makeCockpit(initial='apex'){
     const lock=clamp((Math.abs(car.steer)-.94)/.06,0,1)
     const rumble=lock*.009*Math.sin(performance.now()*.082)+car.lockSmoke*.007*Math.sin(car.spin*2)
     wheel.rotation.z=-clamp(car.wheelAngle*4.4,-1.31,1.31)-(reduced?0:rumble)
-    moveArms(motion);updateDisplay(car,gear,motion)
+    // Load and road texture reach the shoulders, never the grip.
+    sway.set(reduced?0:-lean*.014,reduced?0:flutter*.0022*Math.sin(car.s*1.13),reduced?0:-dive*.012)
+    moveArms(motion,sway);updateDisplay(car,gear,motion)
     return active||(!reduced&&lock>0)
   }
   return {mesh:cabin,animate,press,setTeam}
