@@ -1,13 +1,15 @@
 import * as T from 'three'
 import {makeVisor} from './visor.js'
 import {snowfall} from './snow-effects.js'
+import {cloudUniforms,cloudPattern,cloudHeight,cloudSpread} from './clouds.js'
 
 const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uTime,uDrift,uDetail,probe;
+uniform float daylight,dusk,cloud,rain,night,uDetail,probe;
 varying vec3 vDir;
+${cloudPattern}
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise2(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -53,18 +55,19 @@ void main(){
   col+=sunColor*(disk*3.2+glare)*clear*smoothstep(-.025,.038,sunDir.y);
   // Two soft cloud layers drift with the wind on a sky plane above the camera.
   if(dir.y>.004&&cloud>.01){
-    vec2 cp=dir.xz/(dir.y+.105);
-    vec2 drift=vec2(uDrift*.0068,uDrift*.0021+uTime*.0009);
-    vec2 base=cp*.62-drift;
-    float c1=uDetail>.5?fbm(base):fbmLow(base);
-    vec2 detail=cp*2.5-drift*2.8+vec2(4.7,1.3);
+    // The lower layer is the one that shades the circuit.
+    vec2 cp=dir.xz/(dir.y+.105)+cameraPosition.xz/${cloudHeight.toFixed(1)};
+    vec2 base=cp*${cloudSpread}-cloudWind;
+    float c1=cloudLow(base);
+    if(uDetail>.5)c1=.8*c1+.2*fbmLow(base*4.12+3.1);
+    vec2 detail=cp*2.5-cloudWind*2.8+vec2(4.7,1.3);
     float c2=uDetail>.5?fbm(detail):fbmLow(detail);
     float shape=c1*.84+c2*.34;
     float cover=smoothstep(.831-.563*cloud,1.015-.524*cloud,shape);
     float mask=cover*smoothstep(.0,.095,dir.y);
     // Sample the sunward edge of the density field for a bright rim and
     // self-shadowing. This uses the same low-frequency layer on mobile.
-    float incident=fbmLow(base+sunFlat*.125);
+    float incident=cloudLow(base+sunFlat*.125);
     float relief=clamp((c1-incident)*3.4,-.6,.58);
     float lining=4.*cover*(1.-cover)*pow(sd,7.)*clear;
     vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
@@ -208,7 +211,7 @@ export function makeAtmosphere(scene){
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
       fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
-      uTime:{value:0},uDrift:{value:0},uDetail:{value:1},probe:{value:0}},
+      uDetail:{value:1},probe:{value:0},...cloudUniforms},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
   // Draw at far depth after opaque scenery, so hidden sky pixels cost no cloud shading.
@@ -225,7 +228,7 @@ export function makeAtmosphere(scene){
   function update(env,cameraPosition,dt,visible=true,detail=1,inside=true,cover=0,reduced=false,car,wake=0){
     elapsed+=dt
     // Integrate velocity, not elapsed time times the *current* wind. A late
-    // weather transition must not teleport the sky or reverse falling rain.
+    // weather transition must not reverse falling rain.
     drift+=dt*env.wind*(1+.12*Math.sin(elapsed*.63))
     fall+=dt*(6.7+3.7*env.rain)
     const u=skyMat.uniforms
@@ -234,7 +237,6 @@ export function makeAtmosphere(scene){
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
-    u.uTime.value=reduced?0:elapsed;u.uDrift.value=reduced?0:drift
     sky.position.copy(cameraPosition);sky.visible=visible
     // Rotate the one cached sky probe instead of rebuilding PMREM for daylight.
     scene.environmentRotation.y=.8+Math.atan2(env.sunDir[2],env.sunDir[0])

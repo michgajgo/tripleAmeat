@@ -7,6 +7,7 @@ import {surfaces,surfaceUniforms} from './surfaces.js'
 import {makeSea} from './sea.js'
 import * as T from 'three'
 import {snowField,stations,lanes} from './snow-field.js'
+import {cloudUniforms,cloudPattern} from './clouds.js'
 import {onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
@@ -98,25 +99,38 @@ function boards(){
   const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;texture.wrapS=T.RepeatWrapping;texture.anisotropy=4;return texture
 }
 
-// All trackside surfaces in one shader. UVs for roads and grass use metres, not chunk indices.
+// One source, compiled once per family: GROUND for road, grass, gravel, kerbs
+// and pit lane, CUTOUT for trees and wire, neither for everything built. Each
+// program only carries its own branches, and cut-outs drop their holes before
+// any other work. UVs for roads and grass use metres, not chunk indices.
 const vert=`
+#ifndef CUTOUT
 #include <shadowmap_pars_vertex>
+#endif
 attribute vec3 tint;
 attribute float layer;
 varying vec3 world, tone;
 varying vec2 coord;
-varying float kind;
+varying float kind,vShade,vSun;
+uniform float sunPower;
+${cloudPattern}
 void main(){world=position; tone=tint; coord=uv; kind=layer;
-  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+  vShade=cloudShade(position.xz);vSun=sunPower*(1.-.86*vShade);
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(CUTOUT)
     vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(position+vec3(0.,.025,0.),1.);
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(position,1.0);}`
 const frag=`
 #include <common>
 #include <packing>
+#ifndef CUTOUT
 #include <shadowmap_pars_fragment>
+#endif
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
-uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,sunPower,uTime,uRain,uLamp,lean;
+uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,uTime,uRain,uLamp,lean,cloudDim;
+// Direct sun left after the clouds. Every highlight below follows it.
+varying float vShade,vSun;
+#define sunPower vSun
 uniform vec3 winter;
 uniform sampler2D ruts;
 uniform vec3 sunDir,fogColor,skyTint;
@@ -128,7 +142,10 @@ varying vec2 coord;
 varying float kind;
 ${surfaceUniforms}
 ${waterField}
+#if !defined(GROUND) && !defined(CUTOUT)
 ${surfaces}
+#endif
+#ifdef GROUND
 float ripples(vec2 p,float t){
   float total=0.;
   for(int i=0;i<2;i++){
@@ -162,6 +179,7 @@ float splashes(vec2 p,float t){
   }
   return total;
 }
+#endif
 void main(){
   vec3 eye=world-cameraPosition; float dist=length(eye); vec3 dir=normalize(eye);
   // Palette, noise fields and lamp footprints are authored in display
@@ -169,21 +187,40 @@ void main(){
   vec3 albedo=vec3(1.);
   vec3 col=tone; vec2 p=coord; float sun=max(0.,dot(dir,sunDir));
   int id=int(kind+.5);float alpha=1.;
+  #ifdef CUTOUT
+  // Alpha first. Nothing else is worth computing for a hole.
+  if(mirrorPass>.5&&world.y<cameraPosition.y)discard;
+  if(id==5){
+    vec4 t=texture2D(trees,p);if(t.a<.4)discard;
+    albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
+  }else{
+    vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
+    vec2 wire=abs(fract(lattice)-.5);
+    float aa=max(.008,max(fwidth(lattice.x),fwidth(lattice.y))*.54);
+    float bar=min(wire.x,wire.y);
+    if(coverage>.5){
+      alpha=(1.-smoothstep(.02-aa,.02+aa,bar))*min(1.,.089/aa);
+      if(alpha<.09)discard;
+    }else if(bar>.026*(1.-smoothstep(.12,.35,aa))||aa>.35)discard;
+    col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist));
+  }
+  #else
+  #ifdef CLIP
+  if(mirrorPass>.5&&(id==0||world.y<cameraPosition.y))discard;
+  #endif
+  float range=dist+lean*400.;
   // Face normal and the direction in which U grows, both from derivatives.
   vec3 dx=dFdx(world),dy=dFdy(world);
   vec3 face=normalize(cross(dx,dy)+vec3(0.,1e-9,0.));
   if(dot(face,dir)>0.)face=-face;
+  #ifndef GROUND
   vec3 along=abs(face.y)>.98?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),face));
   if(dot(dx,along)*dFdx(p.x)+dot(dy,along)*dFdy(p.x)<0.)along=-along;
-  float range=dist+lean*400.;
-  bool ground=id==1||id==2||id==3||id==9||id==10;
-  #ifdef CUTOUT
-    if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
+  #endif
   #endif
   float exposed=1.,tracks=0.;
-  if(ground){
+  #ifdef GROUND
     exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-clamp(min(p.y-1472.,1908.-p.y)/14.,0.,1.)':'1.'};
-  }
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
     float grit=texture2D(asphalt,p/2.1).r;
@@ -261,23 +298,6 @@ void main(){
       col*=1.+fade*facets*(.54+.46*sunPower);
     }
   }
-  #ifdef CUTOUT
-  else if(id==4){
-    vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
-    vec2 wire=abs(fract(lattice)-.5);
-    float aa=max(.008,max(fwidth(lattice.x),fwidth(lattice.y))*.54);
-    float bar=min(wire.x,wire.y);
-    if(coverage>.5){
-      alpha=(1.-smoothstep(.02-aa,.02+aa,bar))*min(1.,.089/aa);
-      if(alpha<.09)discard;
-    }else if(bar>.026*(1.-smoothstep(.12,.35,aa))||aa>.35)discard;
-    col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist));
-  } else if(id==5){
-    vec4 t=texture2D(trees,p);if(t.a<.4)discard;
-    albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
-  }
-  #endif
-  else if(id==6){albedo=texture2D(labels,p).rgb;}
   else if(id==9){
     float grit=texture2D(asphalt,p*.38).r;
     col*=.86+.3*grit;
@@ -288,6 +308,15 @@ void main(){
     }
   }
   else if(id==10){col*=.72+.7*texture2D(pitSurface,p/5.).r;}
+  {
+    vec2 pebble=floor(world.xz*57.);
+    vec3 n=fract(vec3(pebble.xyx)*.1031);
+    n+=dot(n,n.yzx+33.33);
+    float grain=fract((n.x+n.y)*n.z);
+    col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
+  }
+  #elif !defined(CUTOUT)
+  if(id==6){albedo=texture2D(labels,p).rgb;}
   else if(id==20){
     vec2 tile=fract(p*vec2(.167,1.));
     col*=(.78+.32*texture2D(concrete,p*.34).r)*(.74+.26*smoothstep(.0,.23,tile.y));
@@ -317,20 +346,17 @@ void main(){
     if(seat<.08||fract(p.y)<.17)col*=.51;
     if(mod(p.x,22.)<1.7)col=vec3(.38,.40,.44);
   }else if(id==13){albedo=texture2D(media,p).rgb;col*=(.94+.08*texture2D(asphalt,world.xy*.43).r);}
-  if(id==1||id==2||id==3||id==9||id==10){
-    vec2 pebble=floor(world.xz*57.);
-    vec3 n=fract(vec3(pebble.xyx)*.1031);
-    n+=dot(n,n.yzx+33.33);
-    float grain=fract((n.x+n.y)*n.z);
-    col+=(grain-.52)*.099*(1.-smoothstep(.36,1.4,length(fwidth(world.xz))*57.));
-  }
+  #endif
   col*=skyTint*lightLevel;
+  #if !defined(GROUND) && !defined(CUTOUT)
   if(id==0||id==20||id==21)col*=mix(1.,relight(face),.85);
   else if(id==7)col=railing(tone,p,face,dir,range);
   else if(id==8)col=curtainWall(tone,p,face,along,dir,range);
   else if(id==22)col=tyreWall(tone,p,face,along,range);
   else if(id==23)col=masonry(tone,face,along,range);
   else if(id==24)col=roofing(tone,p,face,range);
+  #endif
+  #ifdef GROUND
   ${monaco?`if(id==1||id==10||id==9){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
     col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
@@ -343,6 +369,8 @@ void main(){
     float cover=1.-smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)));
     col*=1.-cover*(.46-.24*uLamp);
   }`:''}
+  #endif
+  #if !defined(GROUND) && !defined(CUTOUT)
   if(id==18){
     float grain=texture2D(concrete,world.xy*.23+world.z*.19).r;
     float seam=step(.025,fract(p.x*.25));
@@ -369,27 +397,39 @@ void main(){
     lit=mix(lit,vec3(.045,.055,.07),bezel*.92);
     col=mix(off,lit*mix(1.28,1.14,smoothstep(.04,.55,uRain)),smoothstep(.015,.32,uLamp));
   }
-  if(dot(winter,vec3(1.))>.001&&(ground||id==24||id==0||id==7||id==5)){
-    float slope=id==5?.56:smoothstep(.34,.93,face.y);
+  #endif
+  #ifdef GROUND
+  if(dot(winter,vec3(1.))>.001){
+  #else
+  if(dot(winter,vec3(1.))>.001&&(id==24||id==0||id==7||id==5)){
+  #endif
+    #ifdef CUTOUT
+    float slope=.56;
+    #else
+    float slope=smoothstep(.34,.93,face.y);
+    #endif
     float drift=noise2(world.xz*.21+world.y*.071);
     vec3 crystal=texture2D(aggregate,world.xz*.38).rgb;
-    float edge=id==1?smoothstep(3.3,6.,abs(p.x)):1.;
-    float press=ground&&abs(p.x)<8.?texture2D(ruts,vec2(p.x/16.+.5,p.y/${length.toFixed(1)})).r:0.;
+    float edge=1.,press=0.,melt=0.;
+    #ifdef GROUND
+    if(id==1)edge=smoothstep(3.3,6.,abs(p.x));
+    if(abs(p.x)<8.)press=texture2D(ruts,vec2(p.x/16.+.5,p.y/${length.toFixed(1)})).r;
+    melt=exposed*winter.y;
+    #endif
     float dust=exposed*winter.x*mix(.87,1.95,edge)*(1.-.32*tracks-.58*press);
     float coat=slope*smoothstep(.0,.72,dust*(.53+drift+.23*crystal.b));
-    float melt=ground?exposed*winter.y:0.;
     vec3 powder=vec3(.87,.92,.99)*(.86+.15*drift+.18*dot(crystal.rg-.5,sunDir.xz))*lightLevel;
     col=mix(col*(1.-.28*melt),powder*(1.-.27*melt),coat);
     albedo=mix(albedo,vec3(1.),coat);
-    if(ground){
+    #ifdef GROUND
       vec3 iceNormal=normalize(face+vec3(crystal.r-.5,0.,crystal.g-.5)*.08);
       float sheen=pow(1.-abs(dot(dir,iceNormal)),4.);
       float frost=exposed*(winter.z*(.4+.6*drift)+.35*press*winter.x);
       col+=frost*(.19*sheen*fogColor+.51*pow(max(0.,dot(reflect(dir,iceNormal),sunDir)),44.)*sunPower);
-    }
+    #endif
   }
-  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-    if(id!=4&&id!=5&&id!=11&&dist<58.){
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(CUTOUT)
+    if(id!=11&&dist<58.){
       DirectionalLightShadow sm=directionalLightShadows[0];
       vec4 sc=vDirectionalShadowCoord[0];
       float fade=1.-smoothstep(.39,.49,max(abs(sc.x-.5),abs(sc.y-.5)));
@@ -397,9 +437,12 @@ void main(){
       col*=mix(vec3(1.),vec3(.51,.56,.66),fade*(1.-light)*smoothstep(.1,.5,sunPower));
     }
   #endif
+  // Clouds take the direct light and leave the blue of the open sky.
+  col*=mix(vec3(1.+.07*cloudDim),vec3(.67,.72,.81),vShade);
+  #ifdef GROUND
   // The pools overlap softly rather than adding to one flat, blown-out patch.
   float lampFootprint=0.;
-  if(uLamp>.002&&(id==1||id==2||id==3||id==9||id==10)){
+  if(uLamp>.002){
     float spacing=${lampSpacing.toFixed(1)};
     float rainy=smoothstep(.04,.55,uRain);
     float nearest=floor(p.y/spacing+.5);
@@ -416,7 +459,7 @@ void main(){
     if(id==1)col+=vec3(.084,.087,.092)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
   }
   // Reuse the lamp footprint and sky colour for shallow pools on the asphalt.
-  if(wet>.01&&ground){
+  if(wet>.01){
     float amount=smoothstep(.03,.73,wet);
     if(id!=1)col*=1.-.17*amount;
     if((id==1||id==9||id==10)&&dist<78.){
@@ -458,12 +501,16 @@ void main(){
       }
     }
   }
+  #endif
   float fog=1.-exp(-dist*dist*(haze+rainFog*rainFog));
-  ${circuit==='spa'?`if(id==5){
+  ${circuit==='spa'?`
+  #ifdef CUTOUT
+  if(id==5){
     float depth=smoothstep(15.,170.,dist);
     col*=mix(vec3(.87,.93,.92),vec3(.69,.85,.94),depth);
     fog+=.075*depth*(1.-fog);
-  }`:''}
+  }
+  #endif`:''}
   vec3 air=fogColor+vec3(.2,.12,.06)*pow(sun,5.)*sunPower;
   col+=vec3(1.,.76,.5)*pow(sun,25.)*.12*sunPower;
   vec3 lit=sRGBTransferEOTF(vec4(max(vec3(0.),col),1.)).rgb*albedo;
@@ -1190,16 +1237,20 @@ export function chunk(start,end,backdrop=false){
 // shade surfaces that end up hidden (tile-based ones such as Apple's most of
 // all). Index them apart so the road and buildings can be drawn without it.
 export const isCutout=id=>id===4||id===5
+export const isGround=id=>id===1||id===2||id===3||id===9||id===10
+const family=id=>isCutout(id)?1:isGround(id)?2:0
 export function separate(mesh){
-  const {index,layer,offsets}=mesh,parts=[0,1].map(()=>({index:[],offsets:[]}))
+  const {index,layer,offsets}=mesh,parts=[0,1,2].map(()=>({index:[],offsets:[]}))
   // Whole districts come before the first station of the far backdrop.
   let k=0
   for(const end of offsets){
-    for(;k<end;k+=3)parts[+isCutout(layer[index[k]])].index.push(index[k],index[k+1],index[k+2])
+    for(;k<end;k+=3)parts[family(layer[index[k]])].index.push(index[k],index[k+1],index[k+2])
     for(const part of parts)part.offsets.push(part.index.length)
   }
-  const [solid,cut]=parts,list=a=>new index.constructor(a)
-  return {...mesh,index:list(solid.index),offsets:new Uint32Array(solid.offsets),cutIndex:list(cut.index),cutOffsets:new Uint32Array(cut.offsets)}
+  const [solid,cut,ground]=parts,list=a=>new index.constructor(a)
+  return {...mesh,index:list(solid.index),offsets:new Uint32Array(solid.offsets),
+    groundIndex:list(ground.index),groundOffsets:new Uint32Array(ground.offsets),
+    cutIndex:list(cut.index),cutOffsets:new Uint32Array(cut.offsets)}
 }
 
 async function asset(loader,url,fallback){
@@ -1214,6 +1265,28 @@ async function asset(loader,url,fallback){
 }
 export const markerPlan=[...brakingBoards.flatMap(([corner,side])=>[150,100,50].map(n=>({s:wrap(corner-n),side,label:String(n)}))),
   ...drsZones.map(({start})=>({s:start,side:-1,label:'DRS'}))]
+
+// Nearness to the circuit's own quay: 1 against the wall, 0 from 60 m out.
+function shoreline(){
+  const cell=16,pad=80,points=[]
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity
+  for(let s=0;s<length;s+=8){
+    const p=at(s,0);points.push(p.x,p.z)
+    x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)
+  }
+  x0-=pad;z0-=pad
+  const w=Math.ceil((x1+pad-x0)/cell),h=Math.ceil((z1+pad-z0)/cell),data=new Uint8Array(w*h)
+  for(let k=0;k<points.length;k+=2){
+    const cx=(points[k]-x0)/cell,cz=(points[k+1]-z0)/cell,r=5
+    for(let j=Math.max(0,Math.floor(cz)-r);j<Math.min(h,cz+r);j++)for(let i=Math.max(0,Math.floor(cx)-r);i<Math.min(w,cx+r);i++){
+      const near=255*Math.min(1,Math.max(0,1-(Math.hypot(i+.5-cx,j+.5-cz)*cell-16)/60))
+      if(near>data[j*w+i])data[j*w+i]=near
+    }
+  }
+  const texture=new T.DataTexture(data,w,h,T.RedFormat)
+  texture.minFilter=texture.magFilter=T.LinearFilter;texture.unpackAlignment=1;texture.needsUpdate=true
+  return {texture,reach:new T.Vector4(x0,z0,1/(w*cell),1/(h*cell))}
+}
 
 export async function landscape(scene,software,invalidate,coverage,maxAniso=8,racingLine){
   const loader=new T.TextureLoader()
@@ -1230,7 +1303,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},rainFog:{value:0},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage;mat.defines={CUTOUT:1}
-  const solidMat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:mat.uniforms})
+  const variant=defines=>new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:mat.uniforms,defines})
+  const solidMat=variant({}),groundMat=variant({GROUND:1}),clipMat=variant({CLIP:1})
   const solidDepth=new T.ShaderMaterial({vertexShader:solidDepthVertex,fragmentShader:solidDepthPixel,side:T.DoubleSide})
   const solids=new Set()
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
@@ -1240,10 +1314,12 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   let printClock=0
   mat.uniforms.coverage={value:Number(coverage)}
   mat.uniforms.lean={value:0}
+  Object.assign(mat.uniforms,cloudUniforms)
   Object.assign(mat.uniforms,{skyCube:{value:null},cubeOn:{value:0}})
   const reflection=wetReflection(scene,mat.uniforms,clipped=>{
-    // The road mirror cuts everything below the road, so it needs the holes.
-    for(const mesh of solids)mesh.material=clipped?mat:solidMat
+    // The road mirror cuts everything below the road. The ground itself is
+    // not on its layer.
+    for(const mesh of solids)mesh.material=clipped?clipMat:solidMat
   })
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
@@ -1326,10 +1402,11 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   })()
   // A single level water surface cannot fold over a neighbouring street.
   if(yas||monaco){
-    scene.add(makeSea(mat.uniforms,waterField,yas?0x0e7f8d:0x0d4f68,yas?.5:2.48))
+    scene.add(makeSea(mat.uniforms,waterField,yas?0x0e7f8d:0x0d4f68,yas?.5:2.48,shoreline()))
   }
   const chunks=new Map(),pending=new Set(),uploads=new Map()
-  // Nearest first, but every surface with holes after the solid ones.
+  // Nearest first: built surfaces, the ground they stand on, then holes.
+  const groundOrder=1000
   const cutOrder=2000
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
@@ -1337,14 +1414,14 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     const shared=new T.BufferGeometry()
     for(const name of ['position','uv','tint','layer'])shared.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     shared.computeBoundingSphere()
-    return [['index','offsets',solidMat,solidDepth],['cutIndex','cutOffsets',mat,depth]].filter(([index])=>attributes[index].length).map(([index,offsets,material,shadow])=>{
+    return [['index','offsets',solidMat,solidDepth],['groundIndex','groundOffsets',groundMat,solidDepth],['cutIndex','cutOffsets',mat,depth]].filter(([index])=>attributes[index].length).map(([index,offsets,material,shadow])=>{
       const geo=new T.BufferGeometry()
       Object.assign(geo.attributes,shared.attributes);geo.boundingSphere=shared.boundingSphere
       geo.setIndex(new T.BufferAttribute(attributes[index],1))
-      const obj=new T.Mesh(geo,material);obj.userData.offsets=attributes[offsets];obj.layers.enable(1);scene.add(obj)
+      const obj=new T.Mesh(geo,material);obj.userData.offsets=attributes[offsets];obj.layers.enable(material===groundMat?3:1);scene.add(obj)
       obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=shadow
       if(material===solidMat)solids.add(obj)
-      else obj.renderOrder=cutOrder
+      else obj.renderOrder=obj.userData.order=material===mat?cutOrder:groundOrder
       return obj
     })
   }
@@ -1420,8 +1497,9 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
         const end=Math.min(offsets.length-1,Math.ceil((crossing?branch+158:distance-delta)/2))
         const from=offsets[start],count=end>start?offsets[end]-from:0
         obj.visible=count>0
-        obj.castShadow=crossing||(delta<80&&delta> -277)
-        if(obj.visible){obj.geometry.setDrawRange(from,count);obj.renderOrder=Math.round(delta)+(solids.has(obj)?0:cutOrder)}
+        // Flat ground casts nothing. Only the pit wall shares its material.
+        obj.castShadow=(crossing||(delta<80&&delta> -277))&&(obj.material!==groundMat||n*200>=pitEntry-200||n*200<apronEnd)
+        if(obj.visible){obj.geometry.setDrawRange(from,count);obj.renderOrder=Math.round(delta)+(obj.userData.order||0)}
       }
     }
     if(key===last)return

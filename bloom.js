@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Glow for floodlights, brake lamps and the sun on wet paint. It reads the
-// finished frame at quarter size, so the main pass keeps native MSAA.
+// resolved frame at quarter size. picture.js adds the result to the canvas.
 export function makeBloom(){
   const camera=new T.Camera(),scene=new T.Scene()
   const triangle=new T.BufferGeometry()
@@ -25,21 +25,14 @@ export function makeBloom(){
       c+=(texture2D(source,tc+step_*3.231).rgb+texture2D(source,tc-step_*3.231).rgb)*.0703;
       gl_FragColor=vec4(c,1.);
     }`,{source,step_:step})
-  const near={value:null},wide={value:null},gain={value:1}
-  const mix=pass(`uniform sampler2D near,wide;uniform float gain;varying vec2 tc;
-    void main(){gl_FragColor=vec4((texture2D(near,tc).rgb*.2+texture2D(wide,tc).rgb*.34)*gain,1.);}`,{near,wide,gain},
-    {blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor,transparent:true})
   let targets,width=0,height=0
   function resize(w,h){
     release();width=w;height=h
-    image.value=new T.FramebufferTexture(w,h)
-    image.value.minFilter=image.value.magFilter=T.LinearFilter
     texel.value.set(1/w,1/h)
     const make=k=>new T.WebGLRenderTarget(Math.max(1,w>>k),Math.max(1,h>>k),{depthBuffer:false})
     targets=[make(2),make(2),make(3),make(3)]
   }
   function release(){
-    image.value?.dispose();image.value=null
     for(const target of targets||[])target.dispose()
     targets=null;width=height=0
   }
@@ -50,18 +43,17 @@ export function makeBloom(){
     source.value=from.texture;step.value.set(1/a.width,0);draw(renderer,blur,a)
     source.value=a.texture;step.value.set(0,1/a.height);draw(renderer,blur,b)
   }
-  function render(renderer,strength){
-    const {width:w,height:h}=renderer.domElement
+  // Leaves the narrow and the wide glow in near and wide.
+  function render(renderer,frame,near,wide){
+    const {width:w,height:h}=frame.image
     if(w!==width||h!==height)resize(w,h)
     const auto=renderer.autoClear
-    renderer.copyFramebufferToTexture(image.value)
-    renderer.autoClear=false
+    renderer.autoClear=false;image.value=frame
     draw(renderer,bright,targets[0])
     spread(renderer,targets[0],targets[1],targets[0])
     spread(renderer,targets[0],targets[2],targets[3])
-    near.value=targets[0].texture;wide.value=targets[3].texture;gain.value=strength
-    draw(renderer,mix,null)
+    near.value=targets[0].texture;wide.value=targets[3].texture
     renderer.autoClear=auto
   }
-  return {render,dispose(){release();triangle.dispose();for(const m of [bright,blur,mix])m.dispose()}}
+  return {render,dispose(){release();triangle.dispose();for(const m of [bright,blur])m.dispose()}}
 }

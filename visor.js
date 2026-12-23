@@ -1,6 +1,7 @@
 import * as T from 'three'
 
-// The visor samples the colour buffer after the 3D pass, before the HTML HUD.
+// The visor samples the resolved 3D picture, before the HTML HUD. picture.js
+// supplies the frame and its glow, so no copy of the canvas is ever taken.
 // Only pixels covered by a bead run the lens shader; the track isn't rendered
 // a second time and no image data crosses from the GPU to the CPU.
 const vertex=`
@@ -18,9 +19,9 @@ const vertex=`
     lens=vec4(bead.w,flow.w,px,flow.z);
   }`
 const fragment=`
-  uniform sampler2D image;
+  uniform sampler2D image,near,wide;
   uniform vec2 viewport;
-  uniform float light;
+  uniform float light,gain;
   varying vec2 local,axis;
   varying vec4 lens;
   void main(){
@@ -40,6 +41,7 @@ const fragment=`
     // Reflected highlights follow the curvature of the moving bead.
     vec3 reflected=texture2D(image,uv+bend*1.34).rgb;
     col=mix(col,soft,.17);
+    if(gain>0.)col+=(texture2D(near,uv-bend).rgb*.2+texture2D(wide,uv-bend).rgb*.34)*gain;
     float rim=smoothstep(.34,.75,r2);
     float crown=clamp(.58+q.y*.78,0.,1.);
     col*=1.-rim*(.28+.54*crown);
@@ -72,7 +74,7 @@ export function makeVisor(){
   const beads=new T.InstancedBufferAttribute(new Float32Array(limit*4),4).setUsage(T.DynamicDrawUsage)
   const flows=new T.InstancedBufferAttribute(new Float32Array(limit*4),4).setUsage(T.DynamicDrawUsage)
   geo.setAttribute('bead',beads);geo.setAttribute('flow',flows)
-  const u={image:{value:null},viewport:{value:new T.Vector2()},light:{value:1}}
+  const u={image:{value:null},near:{value:null},wide:{value:null},gain:{value:0},viewport:{value:new T.Vector2()},light:{value:1}}
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,uniforms:u,transparent:true,
     depthTest:false,depthWrite:false,toneMapped:false,fog:false})
   const screen=new T.Mesh(geo,material);screen.frustumCulled=false;layer.add(screen)
@@ -80,12 +82,12 @@ export function makeVisor(){
   // texture and let the spray fall away rapidly when pulling out of the wake.
   const veilMaterial=new T.ShaderMaterial({
     transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
-    uniforms:{image:u.image,viewport:u.viewport,light:u.light,density:{value:0},time:{value:0},frost:{value:0},flow:{value:0}},
+    uniforms:{image:u.image,near:u.near,wide:u.wide,gain:u.gain,viewport:u.viewport,light:u.light,density:{value:0},time:{value:0},frost:{value:0},flow:{value:0}},
     vertexShader:`varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`varying vec2 v;
-    uniform sampler2D image;
+    uniform sampler2D image,near,wide;
     uniform vec2 viewport;
-    uniform float light,density,time,frost,flow;
+    uniform float gain,light,density,time,frost,flow;
     float crystal(vec2 p){
       vec2 id=floor(p);float h=fract(sin(dot(id,vec2(13.42,83.7)))*17363.);
       vec2 q=fract(p)-.5+.42*(vec2(h,fract(h*19.))-.5);
@@ -108,6 +110,7 @@ export function makeVisor(){
       vec2 d=vec2(1.9+.74*wave,2.8-.48*wave)*min(viewport.x,viewport.y)/640./viewport;
       vec3 soft=(texture2D(image,v+d).rgb+texture2D(image,v-d).rgb+
         texture2D(image,v+vec2(d.x,-d.y)).rgb+texture2D(image,v+vec2(-d.x,d.y)).rgb)*.25;
+      if(gain>0.)soft+=(texture2D(near,v).rgb*.2+texture2D(wide,v).rgb*.34)*gain;
       gl_FragColor=vec4(mix(soft,vec3(.79,.87,.97)*light,.41+.045*wave+ice*.59),a);
     }`
   })
@@ -214,19 +217,14 @@ export function makeVisor(){
     }
     geo.instanceCount=n;beads.needsUpdate=flows.needsUpdate=true;active=true
   }
-  function render(renderer){
-    if(!visible||!active||(!geo.instanceCount&&!veil.visible))return
+  const wet=()=>visible&&active&&(geo.instanceCount>0||veil.visible)
+  function render(renderer,frame,near,wide,gain){
     const {width,height}=renderer.domElement
-    aspect=width/height
-    if(!u.image.value||width!==u.viewport.value.x||height!==u.viewport.value.y){
-      u.image.value?.dispose();u.image.value=new T.FramebufferTexture(width,height)
-      u.image.value.minFilter=u.image.value.magFilter=T.LinearFilter
-      u.viewport.value.set(width,height)
-    }
-    renderer.copyFramebufferToTexture(u.image.value)
+    aspect=width/height;u.viewport.value.set(width,height)
+    u.image.value=frame;u.near.value=near;u.wide.value=wide;u.gain.value=gain
     const auto=renderer.autoClear
     renderer.autoClear=false;renderer.render(layer,camera);renderer.autoClear=auto
   }
-  function dispose(){u.image.value?.dispose();geo.dispose();quad.dispose();material.dispose();veilMaterial.dispose()}
-  return {update,render,clear,dispose,get active(){return active}}
+  function dispose(){geo.dispose();quad.dispose();material.dispose();veilMaterial.dispose()}
+  return {update,render,clear,dispose,get active(){return active},get wet(){return wet()}}
 }
