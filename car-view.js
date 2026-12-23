@@ -6,7 +6,7 @@ import {serviceStage} from './pit-crew.js'
 
 // Use the race rig and its renderer while paused. Only the exhibition stand
 // and camera are temporary. No second WebGL context, physics or network ticks.
-export function openCarView(host,renderer,car,animateCar,crew,tyre,limited){
+export function openCarView(host,renderer,picture,car,animateCar,crew,tyre,limited){
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(25,1,.1,100)
   const canvas=renderer.domElement,owner=canvas.parentNode,track=car.parent
   const {enabled,autoUpdate}=renderer.shadowMap,exposure=renderer.toneMappingExposure
@@ -72,7 +72,7 @@ export function openCarView(host,renderer,car,animateCar,crew,tyre,limited){
     target.y=state.service?.59:.427
     target.z=state.service?-.23:-.22+Math.cos(yaw)*-.28
     camera.position.set(x*cos,y,z*cos).multiplyScalar(distance).add(target)
-    camera.lookAt(target);renderer.render(scene,camera)
+    camera.lookAt(target);picture.render(scene,camera)
     if(state.service)request()
   }
   function request(){if(!frame)frame=requestAnimationFrame(render)}

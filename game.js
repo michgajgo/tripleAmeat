@@ -32,12 +32,13 @@ import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
 import {createConditions,WEATHER} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
+import {moveClouds,cloudShade} from './clouds.js'
 import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
 import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate,HIGH_FLOOR} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
-import {makeBloom} from './bloom.js'
+import {makePicture} from './picture.js'
 import {bindWheel} from './wheel.js'
 import {diagnostics} from './diagnostics.js'
 
@@ -49,9 +50,10 @@ function visibleMatrices(force){
 
 export async function createGame(view,options,events){
   let contacts,chunks,crowd,atmosphere,live,meter,raf=0
-  const bloom=makeBloom()
   const coarse=matchMedia('(pointer:coarse)').matches
-  const renderer=new T.WebGLRenderer({antialias:options.quality!=='low'&&(navigator.deviceMemory??8)>4,powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
+  const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
+  // Edges are smoothed in the picture's own target, not on the canvas.
+  const picture=makePicture(renderer,options.quality!=='low'&&(navigator.deviceMemory??8)>4?4:0)
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
   const software=debug&&/SwiftShader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
   const limited=software||(navigator.deviceMemory??8)<=4
@@ -67,7 +69,7 @@ export async function createGame(view,options,events){
       if(o.material)for(const m of [o.material].flat()){assets.add(m);for(const v of Object.values(m))if(v?.isTexture)assets.add(v)}
     })
     for(const item of assets)item.dispose()
-    atmosphere?.glass.dispose();scene.environment?.dispose();live?.dispose();bloom.dispose()
+    atmosphere?.glass.dispose();scene.environment?.dispose();live?.dispose();picture.dispose()
     meter?.dispose();renderer.dispose()
   })
   const sun=new T.DirectionalLight(0xfff1dd,2.5),lightVector=new T.Vector3(-.94,1.05,.08).multiplyScalar(54)
@@ -87,7 +89,7 @@ export async function createGame(view,options,events){
   let dirty=true
   let slicks
   const filtering=options.quality==='high'?16:coarse||limited?2:4
-  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},gl.getContextAttributes().antialias,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
+  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   atmosphere=makeAtmosphere(scene)
@@ -205,6 +207,7 @@ export async function createGame(view,options,events){
     pointer=null;analog=0;stick.firstChild.style.transform='';steering.clear()
     touches.clear();changes.length=0
   }
+  const pictureScale=()=>options.quality==='auto'||options.quality==='high'?frameRate.scale:1
   function resize(){
     if(inspection)return inspection.resize()
     minimap.toggleAttribute('hidden',!options.mini)
@@ -213,7 +216,7 @@ export async function createGame(view,options,events){
     const dpr=devicePixelRatio||1
     const autoPixels=software?320000:limited?(coarse?760000:1150000):coarse?1500000:3300000
     const highPixels=limited?2500000:coarse?4200000:8294400
-    const ratio=options.quality==='auto'?Math.min(Math.max(dpr,coarse?1:1.25),2,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h)))*frameRate.scale:options.quality==='medium'?Math.min(dpr,1.5):Math.min(.85,Math.sqrt(600000/(w*h)))
+    const ratio=options.quality==='auto'?Math.min(Math.max(dpr,coarse?1:1.25),2,Math.sqrt(autoPixels/(w*h))):options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h))):options.quality==='medium'?Math.min(dpr,1.5):Math.min(.85,Math.sqrt(600000/(w*h)))
     dirty=true
     const scale=Math.min(renderer.capabilities.maxTextureSize/Math.max(w,h),Math.max(.15,ratio))
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
@@ -635,10 +638,13 @@ export async function createGame(view,options,events){
     // Gradual eye adaptation confined to the physical scene, never the HUD.
     const exposure=1.008+.095*env.night+.04*env.cloud+.17*tunnel
     renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*3.9):1)
-    sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)
-    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)+.92*tunnel
-    scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)
     const p=at(s,x,.028,carPoint),yaw=heading(s)+headingOffset
+    // The cloud over the road is over the car too: less sun, nearly the same sky.
+    moveClouds(env,delta,reduced)
+    const overhead=cloudShade(p.x,p.z)
+    sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)*(1-.72*overhead)
+    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)*(1-.1*overhead)+.92*tunnel
+    scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)*(1-.14*overhead)
     const grade=(at(s+3,0,0,samplePoint).y-at(s-3,0,0,samplePoint).y)/6
     front.set(Math.cos(yaw),grade*Math.cos(headingOffset),Math.sin(yaw)).normalize()
     side.crossVectors(front,up).normalize()
@@ -802,13 +808,11 @@ export async function createGame(view,options,events){
       // One face of the surroundings per frame feeds paint, mirrors and glass.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
       live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined)
-      renderer.render(scene,camera)
       // Sunlit glow leaves gradually on the third step; floodlights keep theirs.
       const shine=eased>2?env.lamp:Math.max(env.lamp,.34*env.sunPower)
       glow=running&&eased?glow+clamp(shine-glow,-delta*.25,delta*.25):shine
-      const shining=glow
-      if(!software&&!busy&&!economical&&shining>.08&&(options.quality==='high'||!coarse||env.lamp>.05))bloom.render(renderer,shining)
-      atmosphere.glass.render(renderer)
+      const shining=!software&&!busy&&!economical&&glow>.08&&(options.quality==='high'||!coarse||env.lamp>.05)?glow:0
+      picture.render(scene,camera,{scale:pictureScale(),glow:shining,glass:atmosphere.glass})
       meter?.end()
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
       if(gridLocked&&!pausedAt&&lights===6){
@@ -970,7 +974,7 @@ export async function createGame(view,options,events){
     inspect(host){
       if(running||inspection)return
       cockpit.mesh.visible=false
-      inspection=openCarView(host,renderer,car,animateCar,crew,c.tyre,limited)
+      inspection=openCarView(host,renderer,picture,car,animateCar,crew,c.tyre,limited)
     },
     closeInspection(){
       if(!inspection)return
@@ -1028,8 +1032,7 @@ export async function createGame(view,options,events){
       const rear=camera.clone()
       rear.position.copy(car.position).addScaledVector(front,-9).addScaledVector(up,2.6)
       rear.lookAt(car.position)
-      renderer.setScissor(0,0,2,2);renderer.setScissorTest(true)
-      try{
+      try{await picture.warm(async()=>{
         cockpit.mesh.visible=true
         cockpit.animate(trial,'N',0,camera.aspect,reduced)
         animateCar(trial,0,true,env)
@@ -1041,9 +1044,8 @@ export async function createGame(view,options,events){
         await renderer.compileAsync(car,rear,scene)
         renderer.shadowMap.needsUpdate=true
         renderer.render(scene,rear)
-      }finally{
+      })}finally{
         crew.hide()
-        renderer.setScissorTest(false)
         dirty=true;draw(0)
       }
       // Some mobile GPUs compile the first shader set after render() returns.
