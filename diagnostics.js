@@ -1,47 +1,79 @@
-// Opt in with ?diagnostics=1. CPU submit time is not GPU or scanout time.
 export function summary(values){
-  const a=Array.from(values).sort((x,y)=>x-y),n=a.length
-  if(!n)return null
-  const q=p=>a[Math.ceil(p*n)-1],slow=a.slice(-Math.ceil(n*.01))
-  return {fps:1000*n/a.reduce((x,y)=>x+y),low:1000*slow.length/slow.reduce((x,y)=>x+y),
-    p50:q(.5),p95:q(.95),p99:q(.99),over33:a.filter(t=>t>33.3).length,over50:a.filter(t=>t>50).length}
+ const a=Array.from(values).sort((x,y)=>x-y),n=a.length
+ if(!n)return null
+ const q=p=>a[Math.ceil(n*p)-1],fps=b=>1000*b.length/b.reduce((x,y)=>x+y,0)
+ return {fps:fps(a),low:fps(a.slice(-Math.ceil(n*.01))),low01:fps(a.slice(-Math.ceil(n*.001))),p50:q(.5),p95:q(.95),p99:q(.99),over33:a.filter(x=>x>33.3).length,over50:a.filter(x=>x>50).length}
 }
 export function diagnostics(renderer,rate){
-  if(!new URLSearchParams(location.search).has('diagnostics'))return
-  const gl=renderer.getContext(),ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  const panel=document.createElement('pre'),pending=[],frames=new Float32Array(600)
-  panel.style.cssText='position:fixed;top:22%;left:1%;z-index:20;background:#080b11dc;color:#fff;padding:6px;font:11px/1.45 monospace;pointer-events:none'
-  document.body.append(panel)
-  let start,prev,total=0,stamp=0,active,gpu=null,input,latency=null,long=0
-  const observer=globalThis.PerformanceObserver?.supportedEntryTypes.includes('longtask')?new PerformanceObserver(list=>{long+=list.getEntries().length}):null
-  observer?.observe({type:'longtask'})
-  renderer.info.autoReset=false
-  function clear(){while(pending.length)gl.deleteQuery(pending.shift());gpu=null;active=null}
-  renderer.domElement.addEventListener('webglcontextlost',clear)
-  return {
-    input(t){input??=t},
-    begin(){
-      renderer.info.reset();start=performance.now()
-      if(!ext||total%6||gl.isContextLost())return
-      if(gl.getParameter(ext.GPU_DISJOINT_EXT))return clear()
-      while(pending.length&&gl.getQueryParameter(pending[0],gl.QUERY_RESULT_AVAILABLE)){
-        const q=pending.shift();gpu=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;gl.deleteQuery(q)
-      }
-      if(pending.length<6){active=gl.createQuery();if(active)gl.beginQuery(ext.TIME_ELAPSED_EXT,active)}
-    },
-    end(){
-      if(active){gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null}
-      const now=performance.now(),cpu=now-start
-      if(input!=null){latency=now-input;input=null}
-      if(prev&&now>prev)frames[total++%frames.length]=now-prev
-      prev=now
-      if(now-stamp<700||!total)return
-      stamp=now
-      const s=summary(frames.subarray(0,Math.min(total,frames.length))),r=renderer.info.render
-      const ms=v=>v==null?'—':v.toFixed(1)
-      panel.textContent=`${ms(s.fps)}/${rate.target} FPS · 1% ${ms(s.low)} · ×${rate.scale.toFixed(2)}${rate.level?' −'+rate.level:''}${rate.capped?' (기기 제한)':''} ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}\n50/95/99 ${[s.p50,s.p95,s.p99].map(ms).join('/')} ms · >33/50 ${s.over33}/${s.over50}\n제출 ${ms(cpu)} · GPU ${ms(gpu)} · 입력→제출 ${ms(latency)} ms · 긴 작업 ${long}\n호출 ${r.calls} · 삼각형 ${r.triangles} · 텍스처 ${renderer.info.memory.textures}`
-    },
-    reset(){prev=0;input=null;total=0;latency=null;long=0},
-    dispose(){clear();observer?.disconnect();panel.remove()}
-  }
+ const gl=renderer.getContext(),canvas=renderer.domElement,info=renderer.info,auto=info.autoReset
+ const panel=document.createElement('pre'),pending=[],frames=new Float32Array(450000)
+ panel.style.cssText='position:fixed;top:22%;left:1%;z-index:20;background:#080b11dc;color:white;padding:6px;font:11px monospace;pointer-events:none'
+ let enabled=false,ext,active,count,prev,start,input,last,stats,longTasks
+ function clear(){
+  while(pending.length)gl.deleteQuery(pending.pop())
+  active=null;prev=input=null
+ }
+ function reset(){
+  clear();count=last=0;panel.textContent=''
+  stats={course:canvas.getAttribute('aria-label'),intervals:0,durationMs:0,scaleLevelMs:{},cpuSubmitMs:null,gpuMs:null,inputToSubmitMs:null,longTasks:null}
+ }
+ function toggle(on){
+  enabled=on;info.autoReset=on?false:auto
+  if(on){
+   reset();document.body.append(panel);ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
+   if(globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')){
+    stats.longTasks=0;longTasks=new PerformanceObserver(list=>stats.longTasks+=list.getEntries().length);longTasks.observe({type:'longtask'})
+   }
+  }else{clear();panel.remove();longTasks?.disconnect()}
+ }
+ function report(){return JSON.stringify({...stats,intervals:count,frameMsAndFps:summary(frames.subarray(0,count)),windowLimit:frames.length},null,2)}
+ function install(){
+  const row=document.querySelector('[data-toggle="meter"]')
+  if(!row||row.parentNode.querySelector('.raceReport'))return
+  const box=document.createElement('div');box.className='raceReport'
+  box.innerHTML='<button type="button" class="prefRow prefToggle" role="switch"><span>주행 성능 진단<small>켜면 새 측정 시작 · 외부 전송 없음</small></span><span class="switch"></span></button><button type="button" class="prefRow">진단 결과 복사</button><textarea readonly aria-label="진단 결과" hidden style="width:100%;height:9em;font-size:16px;user-select:text;-webkit-user-select:text"></textarea>'
+  const [button,copy,text]=box.children
+  function sync(){button.setAttribute('aria-checked',String(enabled));copy.hidden=!count;copy.style.display=count?'':'none';text.hidden=true}
+  button.onclick=()=>{toggle(!enabled);sync()}
+  copy.onclick=async()=>{text.value=report();text.hidden=false;try{await navigator.clipboard.writeText(text.value);copy.textContent='복사 완료'}catch{text.focus();text.select();copy.textContent='선택한 내용을 직접 복사하세요'}}
+  sync();row.after(box)
+ }
+ const observer=new MutationObserver(install)
+ observer.observe(document.querySelector('dialog')?.parentElement||document.body,{childList:true,subtree:true})
+ function restore(){clear();if(enabled)ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')}
+ canvas.addEventListener('webglcontextlost',clear);canvas.addEventListener('webglcontextrestored',restore)
+ document.addEventListener('visibilitychange',clear)
+ reset();if(new URLSearchParams(location.search).has('diagnostics'))toggle(true)
+ return {
+  input(t){if(enabled)input??=t},
+  reset(){prev=input=null},
+  begin(){
+   if(!enabled)return
+   info.reset();start=performance.now()
+   if(!ext||count%6||gl.isContextLost())return
+   if(gl.getParameter(ext.GPU_DISJOINT_EXT)){stats.gpuMs=null;return clear()}
+   while(pending.length&&gl.getQueryParameter(pending[0],gl.QUERY_RESULT_AVAILABLE)){
+    const q=pending.shift();stats.gpuMs=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;gl.deleteQuery(q)
+   }
+   if(pending.length<6){active=gl.createQuery();if(active)gl.beginQuery(ext.TIME_ELAPSED_EXT,active)}
+  },
+  end(){
+   if(!enabled)return
+   if(active){gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null}
+   const now=performance.now(),dt=now-prev
+   if(input!=null){stats.inputToSubmitMs=now-input;input=null}
+   if(prev!=null&&dt>0){
+    frames[count++%frames.length]=dt;stats.durationMs+=dt
+    const key=rate.scale.toFixed(3)+'/'+rate.level
+    stats.scaleLevelMs[key]=(stats.scaleLevelMs[key]||0)+dt
+   }
+   prev=now
+   if(now-last<750||!count)return
+   last=now
+   Object.assign(stats,{cpuSubmitMs:now-start,canvas:[canvas.width,canvas.height],estimatedPicture:[Math.round(canvas.width*rate.scale),Math.round(canvas.height*rate.scale)],scale:rate.scale,level:rate.level,capped:rate.capped,calls:info.render.calls,triangles:info.render.triangles,textures:info.memory.textures,geometries:info.memory.geometries})
+   const n=Math.min(count,600),s=summary(frames.subarray(Math.max(0,Math.min(count,frames.length)-n),Math.min(count,frames.length)))
+   panel.textContent=`${s.fps.toFixed(1)} FPS · 1% ${s.low.toFixed(1)} · p99 ${s.p99.toFixed(1)} ms\n≈${stats.estimatedPicture.join('×')} · ×${rate.scale.toFixed(2)} −${rate.level} ${rate.capped?'기기 제한':''}\n제출 ${stats.cpuSubmitMs.toFixed(1)} · GPU ${stats.gpuMs?.toFixed(1)??'—'} ms · 호출 ${stats.calls}`
+  },
+  dispose(){toggle(false);observer.disconnect();canvas.removeEventListener('webglcontextlost',clear);canvas.removeEventListener('webglcontextrestored',restore);document.removeEventListener('visibilitychange',clear)}
+ }
 }
