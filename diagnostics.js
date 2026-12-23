@@ -39,7 +39,7 @@ export function diagnostics(renderer,rate){
       stamp=now
       const s=summary(frames.subarray(0,Math.min(total,frames.length))),r=renderer.info.render
       const ms=v=>v==null?'—':v.toFixed(1)
-      panel.textContent=`${ms(s.fps)}/${rate.target} FPS · 1% ${ms(s.low)} · ×${rate.scale.toFixed(2)} ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}\n50/95/99 ${[s.p50,s.p95,s.p99].map(ms).join('/')} ms · >33/50 ${s.over33}/${s.over50}\n제출 ${ms(cpu)} · GPU ${ms(gpu)} · 입력→제출 ${ms(latency)} ms · 긴 작업 ${long}\n호출 ${r.calls} · 삼각형 ${r.triangles} · 텍스처 ${renderer.info.memory.textures}`
+      panel.textContent=`${ms(s.fps)}/${rate.target} FPS · 1% ${ms(s.low)} · ×${rate.scale.toFixed(2)}${rate.level?' −'+rate.level:''}${rate.capped?' (기기 제한)':''} ${gl.drawingBufferWidth}×${gl.drawingBufferHeight}\n50/95/99 ${[s.p50,s.p95,s.p99].map(ms).join('/')} ms · >33/50 ${s.over33}/${s.over50}\n제출 ${ms(cpu)} · GPU ${ms(gpu)} · 입력→제출 ${ms(latency)} ms · 긴 작업 ${long}\n호출 ${r.calls} · 삼각형 ${r.triangles} · 텍스처 ${renderer.info.memory.textures}`
     },
     reset(){prev=0;input=null;total=0;latency=null;long=0},
     dispose(){clear();observer?.disconnect();panel.remove()}

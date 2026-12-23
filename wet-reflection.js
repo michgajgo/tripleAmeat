@@ -3,7 +3,7 @@ import * as T from 'three'
 // Only static scenery enters the wet-road projection (layer 1). Reproject
 // between captures using world coordinates, so the reflection doesn't stick
 // to the windscreen. The tangent plane follows elevation through each bend.
-export function wetReflection(scene,uniforms){
+export function wetReflection(scene,uniforms,clip){
   const camera=new T.PerspectiveCamera(),projection=new T.Matrix4()
   const dir=new T.Vector3(),aim=new T.Vector3(),plane=new T.Plane()
   // Layer 1 holds the circuit and lamps, layer 4 the player's own car.
@@ -11,12 +11,12 @@ export function wetReflection(scene,uniforms){
   const map={value:null},enabled={value:0},capture={value:0}
   Object.assign(uniforms,{reflectedScene:map,reflectionMatrix:{value:projection},mirrorOn:enabled,mirrorPass:capture})
   let target,last=-Infinity
-  function update(renderer,eye,p,normal,now,quality,reset){
+  function update(renderer,eye,p,normal,now,quality,reset,gap=quality===2?32:66){
     if(!quality||uniforms.wet.value<.125){
       enabled.value=0;last=-Infinity
       return
     }
-    if(!reset&&now-last<(quality===2?32:66))return
+    if(!reset&&now-last<gap)return
     last=now
     const width=quality===2?704:352
     if(!target)target=new T.WebGLRenderTarget(width,width/2)
@@ -31,14 +31,14 @@ export function wetReflection(scene,uniforms){
     camera.updateProjectionMatrix();camera.updateMatrixWorld()
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),shadow=renderer.shadowMap.needsUpdate
-    map.value=null;enabled.value=0;capture.value=1
+    map.value=null;enabled.value=0;capture.value=1;clip(true)
     try{
       renderer.shadowMap.needsUpdate=false
       renderer.setRenderTarget(target);renderer.setClearAlpha(0)
       renderer.render(scene,camera)
     }finally{
       renderer.setRenderTarget(previous);renderer.setClearAlpha(alpha)
-      renderer.shadowMap.needsUpdate=shadow;capture.value=0
+      renderer.shadowMap.needsUpdate=shadow;capture.value=0;clip(false)
     }
     map.value=target.texture;enabled.value=1
   }

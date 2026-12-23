@@ -99,7 +99,9 @@ try{
   }
   console.log('context recovery:',loss,'heap:',memory[0].usedSize,memory.at(-1).usedSize)
   assert.deepEqual(errors,[])
-  assert.ok(memory.at(-1).jsEventListeners<=memory[1].jsEventListeners+4)
+  // A signal in progress holds 8 more for a moment. A leak adds some every time.
+  const listeners=memory.map(m=>m.jsEventListeners)
+  assert.ok(Math.max(...listeners)-Math.min(...listeners)<=12,listeners.join())
   assert.ok(memory.at(-1).nodes<=memory[1].nodes+50)
 }finally{
   fs.writeFileSync(path.join(out,'errors.json'),JSON.stringify(errors,null,2));await browser?.close();child.kill()

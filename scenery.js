@@ -177,7 +177,9 @@ void main(){
   if(dot(dx,along)*dFdx(p.x)+dot(dy,along)*dFdy(p.x)<0.)along=-along;
   float range=dist+lean*400.;
   bool ground=id==1||id==2||id==3||id==9||id==10;
-  if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
+  #ifdef CUTOUT
+    if(mirrorPass>.5&&(ground||id==0||world.y<cameraPosition.y))discard;
+  #endif
   float exposed=1.,tracks=0.;
   if(ground){
     exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-clamp(min(p.y-1472.,1908.-p.y)/14.,0.,1.)':'1.'};
@@ -259,6 +261,7 @@ void main(){
       col*=1.+fade*facets*(.54+.46*sunPower);
     }
   }
+  #ifdef CUTOUT
   else if(id==4){
     vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
     vec2 wire=abs(fract(lattice)-.5);
@@ -272,7 +275,9 @@ void main(){
   } else if(id==5){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
     albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
-  } else if(id==6){albedo=texture2D(labels,p).rgb;}
+  }
+  #endif
+  else if(id==6){albedo=texture2D(labels,p).rgb;}
   else if(id==9){
     float grit=texture2D(asphalt,p*.38).r;
     col*=.86+.3*grit;
@@ -479,6 +484,14 @@ void main(){
   if(id>4.5&&id<5.5&&texture2D(trees,tc).a<.42)discard;
   gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }`
+
+// Everything else casts whole faces. Dropping the ground here instead of per
+// pixel keeps the early depth test in the sun pass.
+const solidDepthVertex=`attribute float layer;
+void main(){gl_Position=layer>.5&&layer<4.5?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(position,1.);}`
+const solidDepthPixel=`
+#include <packing>
+void main(){gl_FragColor=packDepthToRGBA(gl_FragCoord.z);}`
 
 const pitFace=silverstone?5564:suzuka?5580:monaco?3080:yas?5020:6712
 const spans=new Map(silverstone?[[5782,-1],[428,3],[1060,5],[1496,1],[2060,2],[2420,4],[2670,5],[3160,0],[4000,1],[4460,2],[5000,5]]:suzuka?[[5786,-1],[866,1],[1880,2],[3100,3],[4200,4],[5100,5]]:yas?[[72,3],[980,4],[1460,5],[2090,1],[2310,0],[2780,2],[3270,4],[3870,5],[4510,1],[5216,-1]]:monaco?[[56,3],[452,2],[936,5],[1370,4],[1948,0],[2270,2],[2620,3],[2810,4],[3098,0],[3228,-1]]:[[76,3],[684,2],[940,5],[1464,0],[2010,1],[2702,4],[3380,3],[4070,2],[4670,5],[5536,1],[6220,0],[6756,4],[6896,-1]])
@@ -1173,6 +1186,22 @@ export function chunk(start,end,backdrop=false){
   return {position:new Float32Array(pos),uv:new Float32Array(uv),tint:new Float32Array(tint),layer:new Float32Array(layer),index:layer.length>65535?new Uint32Array(index):new Uint16Array(index),offsets:new Uint32Array(offsets)}
 }
 
+// Wire and foliage have holes, and a shader that can discard makes the GPU
+// shade surfaces that end up hidden (tile-based ones such as Apple's most of
+// all). Index them apart so the road and buildings can be drawn without it.
+export const isCutout=id=>id===4||id===5
+export function separate(mesh){
+  const {index,layer,offsets}=mesh,parts=[0,1].map(()=>({index:[],offsets:[]}))
+  // Whole districts come before the first station of the far backdrop.
+  let k=0
+  for(const end of offsets){
+    for(;k<end;k+=3)parts[+isCutout(layer[index[k]])].index.push(index[k],index[k+1],index[k+2])
+    for(const part of parts)part.offsets.push(part.index.length)
+  }
+  const [solid,cut]=parts,list=a=>new index.constructor(a)
+  return {...mesh,index:list(solid.index),offsets:new Uint32Array(solid.offsets),cutIndex:list(cut.index),cutOffsets:new Uint32Array(cut.offsets)}
+}
+
 async function asset(loader,url,fallback){
   try{return await loader.loadAsync(url)}catch{
     try{return await loader.loadAsync(url+'?retry=1')}catch{
@@ -1200,7 +1229,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(4,maxAniso)}
   const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},rainFog:{value:0},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
-  mat.alphaToCoverage=coverage
+  mat.alphaToCoverage=coverage;mat.defines={CUTOUT:1}
+  const solidMat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:mat.uniforms})
+  const solidDepth=new T.ShaderMaterial({vertexShader:solidDepthVertex,fragmentShader:solidDepthPixel,side:T.DoubleSide})
+  const solids=new Set()
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
   const field=snowField(),ruts=new T.DataTexture(field.pixels,lanes,stations)
   ruts.minFilter=ruts.magFilter=T.LinearFilter;ruts.wrapT=T.RepeatWrapping;ruts.needsUpdate=true
@@ -1209,7 +1241,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.uniforms.coverage={value:Number(coverage)}
   mat.uniforms.lean={value:0}
   Object.assign(mat.uniforms,{skyCube:{value:null},cubeOn:{value:0}})
-  const reflection=wetReflection(scene,mat.uniforms)
+  const reflection=wetReflection(scene,mat.uniforms,clipped=>{
+    // The road mirror cuts everything below the road, so it needs the holes.
+    for(const mesh of solids)mesh.material=clipped?mat:solidMat
+  })
   // One narrow, front-facing shaft per mast keeps overlapping lights from
   // piling up. Depth hides it behind scenery and fog fades it into the distance.
   const beams=(()=>{
@@ -1294,17 +1329,27 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     scene.add(makeSea(mat.uniforms,waterField,yas?0x0e7f8d:0x0d4f68,yas?.5:2.48))
   }
   const chunks=new Map(),pending=new Set(),uploads=new Map()
+  // Nearest first, but every surface with holes after the solid ones.
+  const cutOrder=2000
   let wanted=new Set(),ready
   const initial=new Promise(done=>ready=done)
   function addGeometry(attributes){
-    const geo=new T.BufferGeometry()
-    for(const name of ['position','uv','tint','layer'])geo.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
-    geo.setIndex(new T.BufferAttribute(attributes.index,1));geo.computeBoundingSphere()
-    const obj=new T.Mesh(geo,mat);obj.userData.offsets=attributes.offsets;obj.layers.enable(1);scene.add(obj)
-    obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=depth
-    return obj
+    const shared=new T.BufferGeometry()
+    for(const name of ['position','uv','tint','layer'])shared.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
+    shared.computeBoundingSphere()
+    return [['index','offsets',solidMat,solidDepth],['cutIndex','cutOffsets',mat,depth]].filter(([index])=>attributes[index].length).map(([index,offsets,material,shadow])=>{
+      const geo=new T.BufferGeometry()
+      Object.assign(geo.attributes,shared.attributes);geo.boundingSphere=shared.boundingSphere
+      geo.setIndex(new T.BufferAttribute(attributes[index],1))
+      const obj=new T.Mesh(geo,material);obj.userData.offsets=attributes[offsets];obj.layers.enable(1);scene.add(obj)
+      obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=shadow
+      if(material===solidMat)solids.add(obj)
+      else obj.renderOrder=cutOrder
+      return obj
+    })
   }
-  addGeometry(chunk(0,length,true))
+  // The far districts sit behind every nearby section.
+  for(const obj of addGeometry(separate(chunk(0,length,true))))obj.renderOrder+=900
   function receive(n,attributes){
     if(!pending.delete(n)||!wanted.has(n))return
     if(!ready){uploads.set(n,attributes);invalidate();return}
@@ -1322,7 +1367,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   function local(n){
     setTimeout(()=>{
       if(!wanted.has(n)){pending.delete(n);return}
-      if(pending.has(n))receive(n,chunk(n*200,n===chunkCount-1?length:n*200+200))
+      if(pending.has(n))receive(n,separate(chunk(n*200,n===chunkCount-1?length:n*200+200)))
     },0)
   }
   function fallback(event){
@@ -1364,16 +1409,20 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     // other road. Render a continuous section on both sides of its span.
     const other=suzuka?(Math.abs(s-overpass.lower)<390?overpass.upper:
       Math.abs(s-overpass.upper)<390?overpass.lower:null):null
-    for(const [n,obj] of chunks){
-      const delta=wrap(n*200-s+length/2)-length/2, offsets=obj.userData.offsets
+    for(const [n,parts] of chunks){
+      const delta=wrap(n*200-s+length/2)-length/2
       const branch=other-n*200
       const crossing=other!==null&&branch> -158&&branch<358
       const rear=other!==null?Math.max(behind,145):behind
       const start=Math.max(0,Math.floor((crossing?branch-158:-delta-rear)/2))
-      const end=Math.min(offsets.length-1,Math.ceil((crossing?branch+158:distance-delta)/2))
-      obj.visible=end>start
-      obj.castShadow=crossing||(delta<80&&delta> -277)
-      if(obj.visible){obj.geometry.setDrawRange(offsets[start],offsets[end]-offsets[start]);obj.renderOrder=Math.round(delta)}
+      for(const obj of parts){
+        const offsets=obj.userData.offsets
+        const end=Math.min(offsets.length-1,Math.ceil((crossing?branch+158:distance-delta)/2))
+        const from=offsets[start],count=end>start?offsets[end]-from:0
+        obj.visible=count>0
+        obj.castShadow=crossing||(delta<80&&delta> -277)
+        if(obj.visible){obj.geometry.setDrawRange(from,count);obj.renderOrder=Math.round(delta)+(solids.has(obj)?0:cutOrder)}
+      }
     }
     if(key===last)return
     last=key;wanted=new Set()
@@ -1395,8 +1444,9 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     request((base+chunkCount-2)%chunkCount)
     if(sideView)request((base+chunkCount-3)%chunkCount)
     for(const n of uploads.keys())if(!wanted.has(n))uploads.delete(n)
-    for(const [n,obj] of chunks)if(!wanted.has(n)){
-      scene.remove(obj);obj.geometry.dispose();chunks.delete(n)
+    for(const [n,parts] of chunks)if(!wanted.has(n)){
+      for(const obj of parts){scene.remove(obj);obj.geometry.dispose();solids.delete(obj)}
+      chunks.delete(n)
     }
   }
   update.reflect=reflection.update
@@ -1426,7 +1476,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     stopWorkers()
     wanted.clear();pending.clear();uploads.clear()
     for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
-    ruts.dispose();reflection.dispose();depth.dispose()
+    ruts.dispose();reflection.dispose();depth.dispose();solidDepth.dispose()
   }
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)

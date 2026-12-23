@@ -1,4 +1,4 @@
-import {chunk} from './scenery.js'
+import {chunk,separate} from './scenery.js'
 import {length,chunkCount} from './track.js'
 import {cachedSection} from './terrain-cache.js'
 
@@ -40,5 +40,6 @@ self.onmessage=async({data:n})=>{
       }catch{writable=false}
     }
   }
+  mesh=separate(mesh)
   self.postMessage({n,attributes:mesh},Object.values(mesh).map(a=>a.buffer))
 }

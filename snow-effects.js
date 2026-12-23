@@ -33,7 +33,7 @@ export function snowfall(scene){
     const amount=env.snowRate*(1-cover)
     cloud.visible=amount>.005
     if(!cloud.visible)return
-    geometry.setDrawRange(0,Math.round((detail?count:2304)*Math.sqrt(amount)))
+    geometry.setDrawRange(0,Math.round((detail===1?count:2304)*Math.sqrt(amount)))
     u.eye.value.copy(eye);u.motion.value.set(elapsed,drift,speed)
     u.sun.value=.67+.31*env.day;u.rate.value=.44+.56*amount
   }
