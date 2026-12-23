@@ -4,7 +4,8 @@ import {readFile} from 'node:fs/promises'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 import {summary} from '../diagnostics.js'
 import {cachedSection} from '../terrain-cache.js'
-import {chunk} from '../scenery.js'
+import {chunk,separate,isCutout} from '../scenery.js'
+import {length} from '../track.js'
 test('A cached 200m section survives structured cloning; reject stale or incomplete mesh data',()=>{
   const record=structuredClone({revision:'current',mesh:chunk(0,200)})
   assert.ok(cachedSection(record,'current'))
@@ -38,4 +39,22 @@ test('Apex Meshopt streams decode with baked hull and unshifted part origins',as
 })
 test('1% low uses mean slow tail, not reciprocal percentile',()=>{
   const s=summary([...Array(198).fill(10),40,60]);assert.equal(s.low,20);assert.equal(s.over33,2);assert.equal(s.over50,1)
+})
+
+test('indexes wire and foliage apart without losing a triangle or a station',()=>{
+  const sort=a=>Array.from(a).sort((x,y)=>x-y)
+  const far=chunk(0,length,true),split=separate(far)
+  assert.deepEqual(sort([...split.index,...split.cutIndex]),sort(far.index))
+  const mesh=chunk(0,200),parts=separate(mesh),{offsets,index,layer}=mesh
+  assert.equal(parts.index.length+parts.cutIndex.length,index.length)
+  assert.ok(parts.index.every(i=>!isCutout(layer[i])));assert.ok(parts.cutIndex.every(i=>isCutout(layer[i])))
+  assert.equal(parts.offsets.length,offsets.length);assert.equal(parts.cutOffsets.length,offsets.length)
+  for(let i=1;i<offsets.length;i++){
+    const part=(list,at)=>Array.from(list.slice(at[i-1],at[i]))
+    const whole=part(index,offsets),solid=part(parts.index,parts.offsets),cut=part(parts.cutIndex,parts.cutOffsets)
+    assert.deepEqual(sort([...solid,...cut]),sort(whole))
+  }
+  // The worker transfers every buffer once.
+  const buffers=Object.values(parts).map(a=>a.buffer)
+  assert.equal(new Set(buffers).size,buffers.length)
 })

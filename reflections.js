@@ -50,12 +50,13 @@ export function liveReflections(renderer,scene,uniforms,sky){
     at.x=Infinity
   }
   // Quality 0 is off, 1 a compact cube a few times a second, 2 every frame.
-  function update(position,now,quality,night){
+  // A longer gap keeps the cube's size: resizing one draws six faces at once.
+  function update(position,now,quality,night,gap=quality===2?7:30){
     if(!quality)return off(),false
     const wanted=quality===2?256:128
     if(size!==wanted)allocate(wanted)
     const jump=!(at.distanceToSquared(position)<2500)
-    if(!jump&&now-last<(quality===2?7:30))return false
+    if(!jump&&now-last<gap)return false
     last=now
     rig.position.copy(position);rig.position.y+=.9;rig.updateMatrixWorld()
     const previous=renderer.getRenderTarget(),shadow=renderer.shadowMap.needsUpdate,mirror=uniforms.mirrorOn.value

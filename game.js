@@ -35,7 +35,7 @@ import {makeAtmosphere} from './atmosphere.js'
 import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
 import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
-import {createFrameRate} from './frame-rate.js'
+import {createFrameRate,HIGH_FLOOR} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
 import {makeBloom} from './bloom.js'
 import {bindWheel} from './wheel.js'
@@ -175,8 +175,19 @@ export async function createGame(view,options,events){
   const frameRate=createFrameRate()
   meter=diagnostics(renderer,frameRate)
   // Begin the next race at the resolution this device settled on last time.
-  let settled=1
-  try{settled=Number(localStorage.getItem('triple-scale'))||1}catch{}
+  // High quality also keeps how many of its steps were in use.
+  let settled=1,settledHigh=[1,0],tuned=options.quality,glow=0
+  try{
+    settled=Number(localStorage.getItem('triple-scale'))||1
+    const [share,steps]=(localStorage.getItem('triple-high')||'').split('/').map(Number)
+    if(share>=HIGH_FLOOR&&share<=1&&steps>=0)settledHigh=[share,steps]
+  }catch{}
+  function restoreQuality(){
+    tuned=options.quality
+    if(tuned==='auto')frameRate.restore(settled)
+    else if(tuned==='high')frameRate.restore(...settledHigh)
+    else frameRate.restore(1)
+  }
   let c,running=false,previous=0,acc=0,gamepad,buttons=[],lastCamera,awaitBrakeRelease=false
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
@@ -202,7 +213,7 @@ export async function createGame(view,options,events){
     const dpr=devicePixelRatio||1
     const autoPixels=software?320000:limited?(coarse?760000:1150000):coarse?1500000:3300000
     const highPixels=limited?2500000:coarse?4200000:8294400
-    const ratio=options.quality==='auto'?Math.min(Math.max(dpr,coarse?1:1.25),2,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h))):options.quality==='medium'?Math.min(dpr,1.5):Math.min(.85,Math.sqrt(600000/(w*h)))
+    const ratio=options.quality==='auto'?Math.min(Math.max(dpr,coarse?1:1.25),2,Math.sqrt(autoPixels/(w*h)))*frameRate.scale:options.quality==='high'?Math.min(Math.max(dpr,1.65),2,Math.sqrt(highPixels/(w*h)))*frameRate.scale:options.quality==='medium'?Math.min(dpr,1.5):Math.min(.85,Math.sqrt(600000/(w*h)))
     dirty=true
     const scale=Math.min(renderer.capabilities.maxTextureSize/Math.max(w,h),Math.max(.15,ratio))
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
@@ -610,7 +621,8 @@ export async function createGame(view,options,events){
     }
     const busy=options.quality==='auto'&&frameRate.pressure>0
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
-    crowd(s,economical||busy||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
+    const eased=options.quality==='high'?frameRate.level:0
+    crowd(s,economical||busy||eased>1||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
     chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0,c.speed)
     guide(c,!repair&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
@@ -775,7 +787,7 @@ export async function createGame(view,options,events){
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
-    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?1:0,inside,1-rainExposure(s,x),reduced,c,wake)
+    atmosphere.update(env,camera.position,delta,true,options.quality==='high'?eased>1?.75:1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside||env.snowRate>.005)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
@@ -786,12 +798,15 @@ export async function createGame(view,options,events){
       const shadowMs=software?43:busy?50:coarse&&options.quality!=='high'?33:options.quality!=='high'&&(ghosts.size>5||frameRate.scale<.95)?24:0
       if(!running||!economical&&now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
       const reflection=options.quality==='high'?2:economical||busy||limited||coarse||frameRate.scale<.95?0:1
-      if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false)
+      if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false,eased?66:undefined)
       // One face of the surroundings per frame feeds paint, mirrors and glass.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
-      live.update(car.position,now,busy?0:mirrors,env.night)
+      live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined)
       renderer.render(scene,camera)
-      const shining=Math.max(env.lamp,.34*env.sunPower)
+      // Sunlit glow leaves gradually on the third step; floodlights keep theirs.
+      const shine=eased>2?env.lamp:Math.max(env.lamp,.34*env.sunPower)
+      glow=running&&eased?glow+clamp(shine-glow,-delta*.25,delta*.25):shine
+      const shining=glow
       if(!software&&!busy&&!economical&&shining>.08&&(options.quality==='high'||!coarse||env.lamp>.05))bloom.render(renderer,shining)
       atmosphere.glass.render(renderer)
       meter?.end()
@@ -883,6 +898,7 @@ export async function createGame(view,options,events){
   function tick(stamp){
     if(!running)return
     if(!frameRate.allow(stamp)){raf=requestAnimationFrame(tick);return}
+    const began=performance.now()
     const t=Math.max(previous,stamp),elapsed=Math.max(0,(t-previous)/1000),delta=Math.min(elapsed,.05)
     gamepadInput();if(!running)return
     // Changing the drawing buffer after rendering would present an empty frame.
@@ -927,12 +943,20 @@ export async function createGame(view,options,events){
     }
     if(c.service){beginRepair();draw(delta);raf=requestAnimationFrame(tick);return}
     surfaceFeedback()
-    motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05);draw(delta)
-    const scale=frameRate.scale,moving=!!c.speed||!!local
-    const fps=frameRate.sample(stamp,moving,options.quality==='auto')
-    if(scale!==frameRate.scale){
-      adjustResolution=true;settled=frameRate.scale
-      try{localStorage.setItem('triple-scale',String(settled))}catch{}
+    motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05)
+    const work=performance.now()-began
+    draw(delta)
+    const {scale,level}=frameRate,moving=!!c.speed||!!local
+    const adapts=options.quality==='auto'||options.quality==='high'
+    const fps=frameRate.sample(stamp,moving,adapts&&options.quality,work)
+    if(scale!==frameRate.scale||level!==frameRate.level){
+      adjustResolution=scale!==frameRate.scale
+      if(options.quality==='high')settledHigh=[frameRate.scale,frameRate.level]
+      else settled=frameRate.scale
+      try{
+        if(options.quality==='high')localStorage.setItem('triple-high',settledHigh.join('/'))
+        else localStorage.setItem('triple-scale',String(settled))
+      }catch{}
     }
     if(fps!==undefined&&options.meter)view.fps.textContent=`${fps} FPS · ${(1000/fps).toFixed(1)} ms`
     else if(!moving&&view.fps.textContent)view.fps.textContent=''
@@ -987,7 +1011,7 @@ export async function createGame(view,options,events){
         for(const g of ghosts.values()){g.motion.clear();g.rig.group.visible=false;g.lastDamage=undefined}
       }else if(!sharedGrid&&pausedAt)gridEpoch+=performance.now()-pausedAt
       pausedAt=0;syncDurability()
-      frameRate.reset(fresh);meter?.reset();if(fresh&&options.quality==='auto')frameRate.restore(settled)
+      frameRate.reset(fresh);meter?.reset();if(fresh)restoreQuality()
       adjustResolution=false;view.fps.textContent=''
       reset();readInput(input);resize();draw();previous=performance.now()
       if(repair)pitSounds(repair.duration,repair.progress,options)
@@ -1043,7 +1067,10 @@ export async function createGame(view,options,events){
     },
     syncDurability,
     setFlags,control,
-    refreshOptions(){resize();dirty=true;if(running)draw(0)},
+    refreshOptions(){
+      // Automatic may have gone lower than high quality ever does.
+      if(tuned!==options.quality){frameRate.reset(true);restoreQuality()}
+      resize();dirty=true;if(running)draw(0)},
     setFixedConditions(){conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather});dirty=true;if(running)draw(0);return conditions.snapshot()},
     conditionsState(){return conditions.snapshot()},
     syncConditions(state){conditions.applySnapshot(state);if(c)updateSurface(c,conditions.env);return conditions.env},
