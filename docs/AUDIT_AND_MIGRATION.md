@@ -66,7 +66,7 @@ done
 | 차량 | [drive.js](../drive.js)의 `advance`는 2ms 고정 간격이다. 조향 시 목표 요 속도는 `tan(조향각) × 속도 / 3.58 × (1 − 0.82 × 슬라이드)`이며 횡가속도 한계와 제동에 따라 포화된다. [차체 모델](../FORMULA.md)의 축간 거리 3.12m와 조향식의 유효 길이 3.58m를 구분한다. |
 | 종방향 | `powertrain`은 구동·제동·항력·손상 효과를 가속도 단위로 계산하고 경사 항 `−9.81 × hill`을 더한다. 보조 동력 계산은 질량 800kg, 최대 350kW, 용량 3MJ, 효율 0.92를 쓴다. 정비 시 충전하며 회생 제동은 없다. |
 | 접지와 파손 | 네 스프링과 타이어 열·마모는 개별 계산한다. 일반 이탈 판정은 차체 중심 기준이고, 풀·자갈 저항은 `surfaceDrag` 근사식이다. [contacts.js](../contacts.js)는 경계 초과 후 Rapier의 국소 접촉 계산으로 접선 속도를 얻는다. 전체 코스 충돌체에 대한 연속 충돌 검증은 별도 작업이다. |
-| AI | [trajectory.js](../trajectory.js)가 곡률과 제동 여유로 주행선과 목표 속도를 정한다. [local-race.js](../local-race.js)는 22대 중 플레이어를 11번째에 배치한다. AI는 10ms마다 주위 차량의 진로·추월·방어를 판단하고 동력 계산을 2ms씩 5번 한다. [race-pits.js](../race-pits.js)와 [race-control.js](../race-control.js)가 정비와 황색기·VSC·세이프티 카를 처리한다. |
+| AI | [trajectory.js](../trajectory.js)가 곡률과 제동 여유로 주행선과 목표 속도를 정한다. [local-race.js](../local-race.js)는 20대 중 플레이어를 11번째에 배치한다. AI는 10ms마다 주위 차량의 진로·추월·방어를 판단하고 동력 계산을 2ms씩 5번 한다. [race-pits.js](../race-pits.js)와 [race-control.js](../race-control.js)가 정비와 황색기·VSC·세이프티 카를 처리한다. |
 | 계측과 정비 | 타임 트라이얼은 첫 순방향 계측선 통과부터 시작한다. 순진행 거리로 후진 재통과 중복을 막는다. 계측 전 타이어 선택은 즉시 반영하고 이후에는 피트에서 교체한다. 정비 시간도 랩에 더하고 출차 시 DRS와 부스트를 끈다. |
 | 온라인 | [multiplayer.js](../multiplayer.js)는 PeerJS와 MQTT를 쓴다. 최대 10명, 실차·고스트 모드가 있다. [standings.js](../standings.js)에서 방장이 코스 3등분 지점 통과 시각을 보간하고 25m 공통 지점으로 간격을 구한다. 랩 선택은 1·3·5·10·20·25다. |
 | 운전대와 HUD | `launch.gridRev`가 출발 대기 RPM을, `drive.powertrain`이 주행 RPM과 기어를 계산한다. [cockpit.js](../cockpit.js)는 차 상태와 표시 기어를 읽고 [arm-reach.js](../arm-reach.js)는 손목에서 팔꿈치를 푼다. [touch.js](../touch.js)는 화면 조향 버튼과 페달의 동시 입력을 처리한다. [telemetry.js](../telemetry.js)는 온도·내구도·정비를 표시한다. |

@@ -178,7 +178,7 @@ export async function createGame(view,options,events){
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
   const tyreCode=fitted.querySelector('#tyreCode')
   const frameRate=createFrameRate()
-  meter=diagnostics(renderer,frameRate)
+  meter=diagnostics(renderer,frameRate,()=>chunks?.streaming())
   // Begin the next race at the resolution this device settled on last time.
   // High quality also keeps how many of its steps were in use.
   let settled=1,settledHigh=[1,0],tuned=options.quality,glow=0

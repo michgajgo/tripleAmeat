@@ -40,8 +40,9 @@ function signs(){
   const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.anisotropy=4;return t
 }
 
-// Original team and event marquees, shared by the bridge fascias and track walls.
-function boards(){
+// Five sponsor rows (tools/sponsors.mjs) over the circuit, pit and garage rows,
+// shared by the bridge fascias and track walls.
+function boards(sponsors,anisotropy){
   const c=document.createElement('canvas');c.width=2048;c.height=2048
   const g=c.getContext('2d')
   const poly=(color,...pts)=>{
@@ -51,32 +52,13 @@ function boards(){
     g.fillStyle=ink;g.font=`${lean?'italic ':''}900 ${size}px Arial, sans-serif`;g.textAlign='center';g.fillText(text,x,y,width)
   }
   const navy='#102349',ice='#fbfcff',red='#ec1933',sun='#ffce19'
-  const bg=['#081e39',sun,'#006456',ice,red,navy,'#131923','#121925']
+  const bg=[navy,'#131923','#121925']
+  if(sponsors)g.drawImage(sponsors,0,0,2048,1280)
+  else{g.fillStyle=navy;g.fillRect(0,0,2048,1280)}
   for(let i=0;i<8;i++){
-    g.save();g.translate(0,i*256);g.fillStyle=bg[i];g.fillRect(0,0,2048,256)
-    if(i===0){
-      poly('#26dbf6',[246,42],[478,42],[448,81],[223,81]);poly('#22b9e7',[298,95],[440,95],[337,218],[254,218]);
-      type('VECTOR',1024,202,212,ice,1060,true);type('SPORT',1719,172,104,'#59def2',396,true)
-    }else if(i===1){
-      for(const side of [0,1])for(let n=0;n<4;n++){
-        const x=side*1490+n*91+78
-        poly(red,[x,196],[x+128,51],[x+205,51],[x+77,196])
-      }
-      type('R A D I A L',1024,194,183,'#ac1720',951,true)
-      g.fillStyle='#ac1720';g.fillRect(577,39,928,9);g.fillRect(541,211,928,9)
-    }else if(i===2){
-      for(const x of [245,1780])for(let j=0;j<3;j++){
-        const a=x+j*39
-        poly('#9befcb',[a,54],[a+34,54],[a-48,201],[a-82,201])
-      }
-      type('PULSE',838,202,209,ice,853,true);type('ENERGY',1409,172,104,'#c4fc9f',423)
-    }else if(i===3){
-      for(const x of [0,1700])for(let j=0;j<4;j++)for(let k=0;k<3;k++)if((k+j)%2===0){g.fillStyle=k===0?red:navy;g.fillRect(x+j*87,k*86,87,86)}
-      type('TRIPLE A',1034,203,217,navy,1286,true)
-    }else if(i===4){
-      type('TRIPLE A',798,187,172,ice,1152,true);type('RACING',1604,173,114,ice,532,true)
-      for(const x of [195,1310])poly(ice,[x,201],[x+65,50],[x+89,50],[x+24,201])
-    }else if(i===5){
+    g.save();g.translate(0,i*256)
+    if(i>=5){g.fillStyle=bg[i-5];g.fillRect(0,0,2048,256)}
+    if(i===5){
       type(silverstone?'GBR':suzuka?'JPN':yas?'YAS':monaco?'MC':'SPA',554,198,215,ice,532,true);type(silverstone?'SILVERSTONE':suzuka?'SUZUKA':yas?'ABU DHABI':monaco?'MONTE CARLO':'FRANCORCHAMPS',1342,172,101,ice,1030,true)
       for(let j=0;j<3;j++){
         const x=61+j*65;poly((silverstone?[navy,ice,red]:yas||suzuka?[ice,red,ice]:monaco?[red,ice,red]:['#07090b',sun,red])[j],[x,213],[x+81,42],[x+133,42],[x+52,213])
@@ -86,7 +68,7 @@ function boards(){
       for(const x of [375,586])poly(sun,[x,30],[x+80,30],[x+174,127],[x+80,226],[x,226],[x+88,127])
       for(const x of [1592,1800])poly(sun,[x+174,30],[x+94,30],[x,127],[x+94,226],[x+174,226],[x+86,127])
       g.fillStyle=ice;g.beginPath();g.arc(936,128,92,0,Math.PI*2);g.fill();g.strokeStyle=red;g.lineWidth=20;g.stroke();type('100',935,160,90,'#101724',151)
-    }else{
+    }else if(i===7){
       for(let j=0;j<8;j++){
         const x=256*j
         g.fillStyle=j%2?ice:'#111924';g.fillRect(x,0,256,256)
@@ -98,7 +80,7 @@ function boards(){
     ramp.addColorStop(0,'#1013223b');ramp.addColorStop(.22,'#ffffff03');ramp.addColorStop(1,'#0b0e191f')
     g.fillStyle=ramp;g.fillRect(0,0,2048,256);g.restore()
   }
-  const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;texture.wrapS=T.RepeatWrapping;texture.anisotropy=4;return texture
+  const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;texture.wrapS=T.RepeatWrapping;texture.anisotropy=anisotropy;return texture
 }
 
 // One source, compiled once per family: GROUND for road, grass, gravel, kerbs
@@ -804,8 +786,8 @@ export function chunk(start,end,backdrop=false){
     wall(s,t,x,0,1.04,concrete?(pit?9:22):7,concrete?(pit?0xc3c6ca:s%16<8?0x152b4d:0xe5e5e4):0xb9bec3)
     strip(s,t,x,x+a*.45,1.04,1.04,0,0xb7bdc6)
     fence(s,t,x+a*.16,1.03,pit?4.4:3.48,a)
-    if(pit||s%260<98){
-      const brand=pit?5:(Math.floor(s/260)+(a>0?1:0))%6
+    if(pit||s%260<172){
+      const brand=pit?Math.floor(s/64)%5:(Math.floor(s/260)+(a>0?1:0))%5
       wall(s,t,x-a*.046,.08,1.01,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
     }
     if(seats)stand(s,t,a)
@@ -969,8 +951,8 @@ export function chunk(start,end,backdrop=false){
       return
     }
     fence(s,t,x,1.06,3.57,a)
-    const brand=Math.floor(s/64)%6
-    if(s%64<32)wall(s,t,x-a*.08,.09,1.04,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
+    const brand=Math.floor(s/128)%5
+    if(s%128<92)wall(s,t,x-a*.08,.09,1.04,13,0xffffff,-a*s/8,1-(brand+1)/8+.001,-a*t/8,1-brand/8-.001)
     if(s%lampSpacing===0)floodlight(s,a*lampX)
     if(sea&&hasStand(s)){
       strip(s,t,-RAIL,-26,0,.02,10,0xa7a39b)
@@ -1013,8 +995,8 @@ export function chunk(start,end,backdrop=false){
     strip(s,t,a*(EDGE+.9),x,turn?.048:0,.015,9,turn?0x20b9c9:0x487886)
     for(const d of [9.2,12.3])strip(s,t,a*d,a*(d+.17),.053,.053,0,0xf4f6f6)
     wall(s,t,x,-.05,1.18,9,0xe3e9eb);fence(s,t,x,1.1,3.9,a)
-    const label=Math.floor(s/120)%6
-    if(s%120<64)wall(s,t,x-a*.05,.11,1.1,13,0xffffff,-a*s/8,1-(label+1)/8+.001,-a*t/8,1-label/8-.001)
+    const label=Math.floor(s/120)%5
+    if(s%120<88)wall(s,t,x-a*.05,.11,1.1,13,0xffffff,-a*s/8,1-(label+1)/8+.001,-a*t/8,1-label/8-.001)
     else wall(s,t,x-a*.04,.13,.53,0,0x00acbc)
     if(s%lampSpacing===0)floodlight(s,a*lampX)
     const ext=port?16:stands?27:18
@@ -1237,10 +1219,10 @@ export function chunk(start,end,backdrop=false){
         continue
       }
       if(pit&&a<0){
-        const board=s%64<32?5:3
+        const board=s%384<64?5:Math.floor(s/64)%5
         wall(s,t,x+.02,.08,1.02,13,0xffffff,s/8,1-(board+1)/8+.001,t/8,1-board/8-.001)
-      }else if(!pit&&s%200<96){
-        const board=(Math.floor(s/200)+(a>0?0:2))%6
+      }else if(!pit&&s%200<148){
+        const board=(Math.floor(s/200)+(a>0?0:2))%5
         const h=s%400<200?1.17:.13
         wall(s,t,x-a*.05,h,h+1,13,0xffffff,-a*s/8,1-(board+1)/8+.001,-a*t/8,1-board/8-.001)
         wall(s,t,x-a*.05,h+1,h+1.04,0,0x27303b)
@@ -1325,15 +1307,16 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   const loader=new T.TextureLoader()
   const colors=[[110,111,112,255],[79,119,55,255],[183,160,120,255],[32,62,38,0]]
   const base=import.meta.env.BASE_URL
-  const [road,grass,sand,trees,aggregate,concrete,pitSurface]=await Promise.all([
+  const [road,grass,sand,trees,aggregate,concrete,pitSurface,sponsors]=await Promise.all([
     ...['road','grass','sand','forest'].map((n,i)=>asset(loader,base+n+'.webp',colors[i])),
     asset(loader,base+'aggregate.webp',[128,128,196,255]),
-    asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255])
+    asset(loader,base+'cladding.webp',[176,176,176,255]),asset(loader,base+'pit-surface.webp',[96,96,96,255]),
+    asset(loader,base+'sponsors-'+circuit+'.webp')
   ])
   for(const tex of [grass,sand,trees])tex.colorSpace=T.SRGBColorSpace
   for(const tex of [road,grass,sand]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(16,maxAniso)}
   for(const tex of [aggregate,concrete,pitSurface]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=software?1:Math.min(4,maxAniso)}
-  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards()},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},rainFog:{value:0},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
+  const mat=new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),asphalt:{value:road},grass:{value:grass},sand:{value:sand},trees:{value:trees},labels:{value:signs()},media:{value:boards(sponsors?.image,software?1:Math.min(8,maxAniso))},haze:{value:.0000041},gridLights:{value:0},gridGreen:{value:0},sunDir:{value:new T.Vector3(-.94,1.05,.08).normalize()},fogColor:{value:new T.Vector3(.74,.813,.87)},skyTint:{value:new T.Vector3(1,1,1)},wet:{value:0},rainFog:{value:0},lightLevel:{value:1},sunPower:{value:1},uTime:{value:0},uRain:{value:0},uLamp:{value:0}}})
   const depth=new T.ShaderMaterial({vertexShader:depthVertex,fragmentShader:depthPixel,side:T.DoubleSide,uniforms:{trees:{value:trees}}})
   mat.alphaToCoverage=coverage;mat.defines={CUTOUT:1}
   const variant=defines=>new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:mat.uniforms,defines})
@@ -1563,6 +1546,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   }
   update.reflect=reflection.update
   update.field=field
+  // Sections on the GPU, and sections still being built or waiting for upload.
+  update.streaming=()=>({resident:chunks.size,loading:pending.size+uploads.size})
   update.uniforms=mat.uniforms
   update.setConditions=(env,dt=0,exitLight=0)=>{
     const u=mat.uniforms

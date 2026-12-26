@@ -1,6 +1,12 @@
 import {tyres} from './tyres.js'
 
 // Keep the twenty positions mounted. Most updates change only the gap text.
+// One decimal from 100 s on, as in a broadcast tower, so the column never widens.
+export function gapText(ms){
+  if(!Number.isFinite(ms))return '—'
+  ms=Math.round(ms)
+  return ms>=1e6?'+999.9':'+'+(ms<1e5?(ms/1000).toFixed(3):(Math.floor(ms/100)/10).toFixed(1))
+}
 export function timingTower(root){
   root.innerHTML=`<div class="towerTop"><div class="towerMark" translate="no">TRIPLE A</div>
     <div class="towerLap">LAP <b></b><span></span></div></div><div class="towerField"></div><div class="towerDetail" hidden></div>`
@@ -34,7 +40,7 @@ export function timingTower(root){
         slot.tyre.setAttribute('aria-label',t.name)
       }
       const down=i?Math.floor((drivers[i-1].distance-r.distance)/r.trackLength):0
-      const gap=!i?'Interval':down>0?`+${down} LAP`:Number.isFinite(r.ahead)?'+'+(r.ahead/1000).toFixed(3):'—'
+      const gap=!i?'Interval':down>0?`+${down} LAP`:gapText(r.ahead)
       text(slot.gap,r.service?'정비':r.pit?'PIT':r.finish?'완주':gap)
       slot.gap.classList.toggle('pitTag',!!r.pit)
     })

@@ -79,4 +79,4 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 - [모나코 좌표 · Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) — 투영·출발점 이동. [MIT](public/circuit-license.txt). 2025 FIA 모나코 서킷 지도 기준 3.337km, 마지막 코너 18m 뒤 DRS. 고도, 건물과 항구 등은 직접 근사했다.
 - [Tomislav Bacinger, f1-circuits](https://github.com/bacinger/f1-circuits/blob/master/circuits/be-1925.geojson) — 벨기에 좌표를 미터 단위로 투영하고 보간. [MIT](public/circuit-license.txt).
 - [Poly Haven](https://polyhaven.com/) CC0: aerial_asphalt_01, grass_ground, gravelly_sand, fir_tree_01의 가지 텍스처. 숲은 가지를 절차적으로 배열하여 제작했다. asphalt_track 표면 방향·거칠기, asphalt_pit_lane, concrete_wall_004를 노면과 건물용으로 가공했다. 다섯 코스의 하늘과 환경광은 사진 없이 그린다.
-- 비공식 독립 게임이다. 피트박스와 포뮬러 차체는 자체 제작했으며, 슬릭 타이어와 세이프티 카에는 위에 표기된 별도 라이선스를 적용한다. 서킷의 광고는 게임용으로 디자인한 가상 광고다.
+- 비공식 독립 게임이다. 피트박스와 포뮬러 차체는 자체 제작했으며, 슬릭 타이어와 세이프티 카에는 위에 표기된 별도 라이선스를 적용한다. 서킷 광고판의 회사 이름과 로고는 각 회사의 상표이며 이 게임과 관련이 없다. 출처는 [CREDITS](CREDITS.md)에 있다.

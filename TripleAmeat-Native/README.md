@@ -1,6 +1,6 @@
 # TRIPLE A · PC판 이식용 검증 도구
 
-게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../DOCS/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
+게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../docs/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
 
 ## 재현 방법
 
