@@ -19,6 +19,10 @@ struct WeatherMaskManager {
                 return std::min(1.-tunnel(s,14.),ramp(std::abs(s-2620.)-1.6,1.4));
             case Circuit::Suzuka:
                 return ramp(std::abs(s-2321.5+.70*x)-11.,4.);
+            case Circuit::Yas: {
+                const double pit=(x>=9.13&&x<=20.3)?ramp(std::min(s-5237.,5281.-s),5.):0.;
+                return std::min(1.-pit,ramp(std::abs(s-4221.)-9.,4.));
+            }
             case Circuit::Silverstone:
                 return ramp(std::min(std::abs(s-1320.5),std::abs(s-4212.5))-3.,3.);
             default: return 1.;
@@ -27,6 +31,9 @@ struct WeatherMaskManager {
     // One instance per road cell. Rainfall in mm/h, film in metres. Solve
     // deposition and linear drainage analytically for variable tick lengths.
     double filmM=0.;
+    void wheelPass(double sweptFraction) {
+        filmM*=1.-std::clamp(sweptFraction,0.,1.);
+    }
     void advance(double dt,double rainfall,double open,double drainageSeconds) {
         const double tau=std::max(.01,drainageSeconds);
         const double equilibrium=std::max(0.,rainfall)*std::clamp(open,0.,1.)*tau/3600000.;

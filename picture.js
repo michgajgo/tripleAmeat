@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {makeBloom} from './bloom.js'
+import {temporalResolve} from './temporal.js'
 
 // The 3D picture is drawn once into a multisampled target and resolved once.
 // Glow, visor water and the enlargement all read that one texture, so the
@@ -39,14 +40,15 @@ export function makePicture(renderer,samples){
         return clamp(sum,lo-slack,hi+slack);
       }`)
   const bloom=makeBloom()
-  let target,share=1
+  let target,share=1,temporal
   function fit(){
     const canvas=renderer.domElement
     const w=Math.max(1,Math.round(canvas.width*share)),h=Math.max(1,Math.round(canvas.height*share))
     if(target?.width===w&&target.height===h)return target
     if(target)target.setSize(w,h)
     else{
-      target=new T.WebGLRenderTarget(w,h,{samples,depthBuffer:true,resolveDepthBuffer:false,colorSpace:T.SRGBColorSpace})
+      target=new T.WebGLRenderTarget(w,h,{samples:temporal?0:samples,depthBuffer:true,resolveDepthBuffer:!!temporal,colorSpace:T.SRGBColorSpace})
+      if(temporal)target.depthTexture=new T.DepthTexture(w,h)
       // Same output transform and tone mapping as the canvas itself. The
       // explicit format stops a second sRGB conversion when it is sampled.
       target.isXRRenderTarget=true;target.texture.internalFormat='RGBA8'
@@ -61,18 +63,26 @@ export function makePicture(renderer,samples){
     get height(){return target?.height??renderer.domElement.height},
     // glow: strength of the light bleeding, glass: the visor. scale: share of
     // the canvas resolution, along each side, that the 3D picture gets.
-    render(world,eye,{scale=1,glow=0,glass}={}){
+    render(world,eye,{scale=1,glow=0,glass,resolve}={}){
+      if(!!resolve!==!!temporal){
+        temporal?.dispose();temporal=resolve?temporalResolve():null
+        target?.dispose();target=null
+      }
       share=scale
       const visor=glass?.wet?glass:null
-      if(!samples&&scale===1&&!glow&&!visor)return renderer.render(world,eye)
-      renderer.setRenderTarget(fit())
-      try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null)}
-      image.value=target.texture;gain.value=glow
-      if(glow)bloom.render(renderer,target.texture,near,wide)
+      if(!temporal&&!samples&&scale===1&&!glow&&!visor)return renderer.render(world,eye)
+      if(temporal)image.value=temporal.draw(renderer,world,eye,fit(),mesh,scene,camera,resolve)
+      else{
+        renderer.setRenderTarget(fit())
+        try{renderer.render(world,eye)}finally{renderer.setRenderTarget(null)}
+        image.value=target.texture
+      }
+      gain.value=glow
+      if(glow)bloom.render(renderer,image.value,near,wide)
       renderer.setRenderTarget(null)
-      mesh.material=target.width===renderer.domElement.width&&target.height===renderer.domElement.height?same:larger
+      mesh.material=temporal||target.width===renderer.domElement.width&&target.height===renderer.domElement.height?same:larger
       renderer.render(scene,camera)
-      visor?.render(renderer,target.texture,near.value,wide.value,glow)
+      visor?.render(renderer,image.value,near.value,wide.value,glow)
     },
     // Compile and upload against the real framebuffer format, shading only a
     // tiny corner of it.
@@ -84,6 +94,6 @@ export function makePicture(renderer,samples){
         t.scissorTest=false;t.scissor.set(0,0,t.width,t.height);renderer.setRenderTarget(null)
       }
     },
-    dispose(){target?.dispose();target=null;bloom.dispose();triangle.dispose();same.dispose();larger.dispose()}
+    dispose(){temporal?.dispose();target?.dispose();target=null;bloom.dispose();triangle.dispose();same.dispose();larger.dispose()}
   }
 }

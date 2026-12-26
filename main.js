@@ -1,4 +1,5 @@
 import {teams} from './teams.js'
+import {listenTilt} from './tilt-input.js'
 import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js'
 import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Share} from 'lucide'
@@ -21,7 +22,11 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false})
 const options={...defaults}
+// Only the pause board is shortened. Peer storage and the 20-car race tower
+// still hold their full records, including the owner's personal best.
+const shownRanks=navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?5:rankLimit
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
@@ -30,6 +35,12 @@ try{
   for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
+  if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
+  if(prefs.motionBlur===true)options.motionBlur=true
+  if(prefs.tilt===true&&window.DeviceOrientationEvent&&!window.DeviceOrientationEvent.requestPermission){
+    options.tilt=true;listenTilt(true)
+  }
+  for(const k of ['headMotion','sharpness'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,1)
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
@@ -482,6 +493,7 @@ function settings(reset=false){
       ${[['volume','전체'],['engine','엔진'],['sfx','효과음']].map(([key,label])=>`<label class="rangeRow">${label}<input id="${key}" type="range" min="0" max="1" step=".01"></label>`).join('')}
       <h3>조작</h3>
       ${flip('autoBrake','코너 자동 감속',options.autoBrake)}
+      ${navigator.maxTouchPoints?flip('tilt','기울기 조향',options.tilt)+'<p class="hint" id="tiltHint" role="status">주행을 계속할 때 기기를 든 각도가 중앙이 돼요. 방향 버튼도 함께 쓸 수 있어요.</p>':''}
       <div class="rangeRow">
         <div class="rangeHead"><label for="sensitivity">조향 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <label>데드존 <input type="range" id="deadzone" min="0" max=".25" step=".01"></label>
@@ -505,7 +517,14 @@ function settings(reset=false){
       <p class="hint">건물 데이터 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">ODbL 1.0</a></p>
       ${navigator.storage?.persist?'<button class="prefRow" id="keepAssets">게임 데이터 보관 <small>저장소 유지 요청</small></button>':''}
       <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="medium">중간</option><option value="low">성능 우선</option></select></div>
+      <div class="prefRow prefSelect"><label for="upscale">화면 업스케일링</label><select id="upscale"><option value="off">끔</option><option value="quality">품질 · 67%</option><option value="balanced">균형 · 58%</option><option value="speed">성능 · 50%</option></select></div>
+      <div id="resolveOptions" ${options.upscale==='off'?'hidden':''}>
+        <p class="hint">3D 화면을 낮은 해상도로 그린 뒤 이전 화면의 디테일을 더해요. 숫자와 버튼은 원래 해상도로 표시해요.</p>
+        <label class="rangeRow">선명도<input id="sharpness" type="range" min="0" max="1" step=".05"></label>
+        ${flip('motionBlur','모션 블러',options.motionBlur)}
+      </div>
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
+      <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
       ${flip('mini','미니맵',options.mini)}
       ${flip('meter','프레임 수 표시',options.meter)}
       <p class="hint">자동 품질은 120 FPS를 우선하고, 어려우면 60 FPS를 목표로 해상도와 세부 표현을 조절해요. 고화질은 60 FPS가 안 나올 때만 주변 반사와 먼 배경부터 줄이고 해상도는 마지막에 조금 낮춰요. 실제 주행 프레임은 기기와 화면 주사율에 따라 최대 240 FPS예요.</p>
@@ -531,10 +550,11 @@ function settings(reset=false){
       keep.textContent=await navigator.storage.persist()?'브라우저 저장소 유지 허용됨':'브라우저 기본 저장 정책 사용 중'
     }catch{keep.textContent='저장소 유지 요청을 지원하지 않아요'}
   }
-  for(const [key,id] of [['quality','#quality'],['camera','#perspective']]){
+  for(const [key,id] of [['quality','#quality'],['camera','#perspective'],['upscale','#upscale']]){
     const el=$(id);el.value=options[key]
     el.onchange=e=>{
       options[key]=e.target.value;save()
+      if(key==='upscale')$('#resolveOptions').hidden=options.upscale==='off'
       if(key==='quality')game?.refreshOptions?.()
     }
   }
@@ -547,7 +567,7 @@ function settings(reset=false){
       try{if(!el.disabled)el.showPicker?.()}catch{}
     }
   }
-  for(const k of ['volume','engine','sfx','deadzone','curve']){
+  for(const k of ['volume','engine','sfx','deadzone','curve','headMotion','sharpness']){
     const el=$('#'+k)
     el.value=options[k]
     el.oninput=()=>{options[k]=Number(el.value);save()}
@@ -557,9 +577,17 @@ function settings(reset=false){
     options.sensitivity=clamp(Number(sens.value)||1,.5,2)
     sensValue.textContent=`${options.sensitivity.toFixed(2)}×`;save()
   }
-  for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=()=>{
+  for(const b of panel.querySelectorAll('[data-toggle]'))b.onclick=async()=>{
     if(b.disabled)return
     const key=b.dataset.toggle
+    if(key==='tilt'){
+      b.disabled=true
+      const permitted=await listenTilt(!options.tilt)
+      b.disabled=false
+      if(!b.isConnected){listenTilt(false);return}
+      $('#tiltHint').textContent=permitted?'주행을 계속할 때 기기를 든 각도가 중앙이 돼요.':'기울기 센서에 접근할 수 없어요. 브라우저에서 동작 센서 권한을 허용해 주세요.'
+      if(!permitted)return
+    }
     if(key==='flags')return changeFlags()
     if(key==='fixTime'||key==='fixWeather'){
       if(envLocked)return
@@ -584,6 +612,7 @@ function confirmReset(){
   $('#applyReset').onclick=()=>{
     flushCamera()
     Object.assign(options,defaults,{team:options.team})
+    listenTilt(false)
     save()
     game?.resetQuality()
     game?.syncDurability()
@@ -671,7 +700,7 @@ function rankings(){
   const board=openTable(course,(rows,id,own)=>{
     posted=!!own&&own.ms<=ms
     enable()
-    const markup=Array.from({length:rankLimit},(_,i)=>{
+    const markup=Array.from({length:shownRanks},(_,i)=>{
       const r=rows[i],mine=r?.id===id
       const label=r?escapeHtml(r.name)+(mine?' · 나':''):'—'
       return `<li class="${mine?'mine':r?'':'vacant'}"><b>${i+1}</b><span>${label}</span><strong>${r?format(r.ms/1000):'--:--.---'}</strong></li>`
@@ -685,7 +714,7 @@ function rankings(){
     else updateRemovalCode()
     if(posted){
       input.value=own.name
-      result.textContent=rows.includes(own)?'등록한 기록입니다. 기록을 단축하면 다시 올릴 수 있어요.':`등록한 기록은 현재 ${rankLimit}위 밖입니다.`
+      result.textContent=rows.slice(0,shownRanks).includes(own)?'등록한 기록이에요. 기록을 단축하면 다시 올릴 수 있어요.':`등록한 기록은 현재 ${shownRanks}위 밖이에요.`
     }
   },connection)
   leaderboard={close(){clearTimeout(timeout);board.close()}}
@@ -764,7 +793,7 @@ function pause(){
         </select>
       </div>
       <div class="rankColumns"><span>순위</span><span>아이디</span><span>랩타임</span></div>
-      <ol id="rankList" aria-label="코스별 상위 ${rankLimit}명"></ol>
+      <ol id="rankList" aria-label="코스별 상위 ${shownRanks}명"></ol>
       <div class="personal">개인 최고 기록 <strong id="rankBest"></strong><small id="rankStatus"></small></div>
       <form id="publishTime" class="mpJoin">
         <input id="rankId" aria-label="공개할 아이디" aria-describedby="postResult" placeholder="아이디 · 최대 12자" maxlength="24" autocomplete="off" spellcheck="false" required>

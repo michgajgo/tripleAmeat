@@ -309,6 +309,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   if(c.wallCooldown>0)c.wallCooldown-=step
   if(!c.air)selectDirection(c,input)
   const i=Math.floor(c.s),v=Math.abs(c.speed)
+  if(c.weather?.field)c.wet=c.weather.field.film(c.s,c.x,c.weather.wet)
   const apron=!pitWall(c.s)&&(c.s>=pitEntry||c.s<apronEnd)&&c.x>=roadHalf
   const off=!c.pit&&!apron&&Math.abs(c.x)>trackLimit&&!onDeck(i)
   const entering=!c.gravel&&off&&runoff(i)

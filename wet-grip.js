@@ -1,5 +1,5 @@
-import {clamp,length,piscineBridge} from './track.js'
-import {monaco,suzuka,silverstone} from './circuit.js'
+import {clamp,length,piscineBridge,roadHalf,pitCover} from './track.js'
+import {monaco,suzuka,silverstone,yas} from './circuit.js'
 
 // Broad, lap-periodic low spots. The road shader uses the same field under
 // its fine surface texture. Off-line water drains more slowly at the edges.
@@ -13,6 +13,7 @@ export function rainExposure(s,x=0){
   if(monaco)return Math.min(1-clamp(Math.min(s-1472,1908-s)/14,0,1),clamp((Math.abs(s-piscineBridge)-1.6)/1.4,0,1))
   if(suzuka)return clamp((Math.abs(s-2321.5+.70*x)-11)/4,0,1)
   if(silverstone)return clamp((Math.min(Math.abs(s-1320.5),Math.abs(s-4212.5))-3)/3,0,1)
+  if(yas)return Math.min(1-pitCover(s,x),clamp((Math.abs(s-4221)-9)/4,0,1))
   return 1
 }
 
@@ -53,5 +54,6 @@ export function surfaceGrip(code,s,x,v,wet){
   const dry=code==='S'?.032:code==='H'?-.025:code==='W'?-.132:code==='I'?-.071:0
   const grooves=code==='W'?.182*film*film:code==='I'?.133*film:0
   const spray=film*speed*(code==='W'?.022:code==='I'?.051:.12)
-  return 1-.31*film-spray+rolling*(dry*(1-film)+grooves)
+  const shoulder=Math.abs(x),paint=clamp(1-Math.abs(Math.abs(shoulder-(roadHalf-.095))-.84)/.27,0,1)
+  return (1-.31*film-spray+rolling*(dry*(1-film)+grooves))*(1-.095*film*paint)
 }

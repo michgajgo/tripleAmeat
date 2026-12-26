@@ -1,14 +1,26 @@
 import * as T from 'three'
 import {cloudUniforms,cloudPattern} from './clouds.js'
 
-// Harbour water. Three drifting wave layers bend one lookup of the sky, so the
-// surface costs a single flat quad. All conditions are shared with the circuit.
+// Leave a dry opening below grade at the same coordinates as the quay cutout.
+// This avoids discarding fragments across the whole open-water surface.
+function seaPlane(cutout){
+  if(!cutout)return new T.PlaneGeometry(2800,2800)
+  const [x0,x1,z0,z1]=cutout,plane=new T.PlaneGeometry(2800,2800,3,3)
+  const xs=[-1400,x0-380,x1-380,1400],ys=[1400,-z0,-z1,-1400]
+  for(let i=0;i<16;i++)plane.attributes.position.setXYZ(i,xs[i%4],ys[i>>2],0)
+  const indices=Array.from(plane.index.array)
+  indices.splice(4*6,6)
+  plane.setIndex(indices)
+  return plane
+}
+
+// Three drifting wave layers bend one lookup of the sky.
 // shore holds how close the nearest quay is, for the paler shallows.
-export function makeSea(shared,noise,tint,height,shore){
+export function makeSea(shared,noise,tint,height,shore,cutout){
   const pick=['fogColor','skyTint','sunDir','lightLevel','sunPower','uTime','uRain','haze','rainFog','skyCube','cubeOn','uLamp',...Object.keys(cloudUniforms)]
   const uniforms=Object.fromEntries(pick.map(key=>[key,shared[key]]))
   uniforms.tint={value:new T.Color(tint)};uniforms.shore={value:shore.texture};uniforms.reach={value:shore.reach}
-  const mesh=new T.Mesh(new T.PlaneGeometry(2800,2800),new T.ShaderMaterial({uniforms,
+  const mesh=new T.Mesh(seaPlane(cutout),new T.ShaderMaterial({uniforms,
     vertexShader:'varying vec3 world;void main(){world=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}',
     fragmentShader:`
       uniform vec3 fogColor,skyTint,sunDir,tint;

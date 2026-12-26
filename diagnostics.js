@@ -4,7 +4,7 @@ export function summary(values){
  const q=p=>a[Math.ceil(n*p)-1],fps=b=>1000*b.length/b.reduce((x,y)=>x+y,0)
  return {fps:fps(a),low:fps(a.slice(-Math.ceil(n*.01))),low01:fps(a.slice(-Math.ceil(n*.001))),p50:q(.5),p95:q(.95),p99:q(.99),over33:a.filter(x=>x>33.3).length,over50:a.filter(x=>x>50).length}
 }
-export function diagnostics(renderer,rate,streaming){
+export function diagnostics(renderer,rate,streaming,pictureScale=()=>rate.scale){
  const gl=renderer.getContext(),canvas=renderer.domElement,info=renderer.info,auto=info.autoReset
  const panel=document.createElement('pre'),pending=[],frames=new Float32Array(450000)
  panel.style.cssText='position:fixed;top:max(34%,132px);right:max(2.6vw,env(safe-area-inset-right));margin:0;z-index:20;background:#080b11dc;color:white;padding:6px;font:11px monospace;pointer-events:none'
@@ -60,19 +60,19 @@ export function diagnostics(renderer,rate,streaming){
   end(){
    if(!enabled)return
    if(active){gl.endQuery(ext.TIME_ELAPSED_EXT);pending.push(active);active=null}
-   const now=performance.now(),dt=now-prev
+   const now=performance.now(),dt=now-prev,scale=pictureScale()
    if(input!=null){stats.inputToSubmitMs=now-input;input=null}
    if(prev!=null&&dt>0){
     frames[count++%frames.length]=dt;stats.durationMs+=dt
-    const key=rate.scale.toFixed(3)+'/'+rate.level
+    const key=scale.toFixed(3)+'/'+rate.level
     stats.scaleLevelMs[key]=(stats.scaleLevelMs[key]||0)+dt
    }
    prev=now
    if(now-last<750||!count)return
    last=now
-   Object.assign(stats,{cpuSubmitMs:now-start,canvas:[canvas.width,canvas.height],estimatedPicture:[Math.round(canvas.width*rate.scale),Math.round(canvas.height*rate.scale)],scale:rate.scale,level:rate.level,capped:rate.capped,calls:info.render.calls,triangles:info.render.triangles,textures:info.memory.textures,geometries:info.memory.geometries,chunks:streaming?.()})
+   Object.assign(stats,{cpuSubmitMs:now-start,canvas:[canvas.width,canvas.height],estimatedPicture:[Math.round(canvas.width*scale),Math.round(canvas.height*scale)],scale,level:rate.level,capped:rate.capped,calls:info.render.calls,triangles:info.render.triangles,textures:info.memory.textures,geometries:info.memory.geometries,chunks:streaming?.()})
    const n=Math.min(count,600),s=summary(frames.subarray(Math.max(0,Math.min(count,frames.length)-n),Math.min(count,frames.length)))
-   panel.textContent=`${s.fps.toFixed(1)} FPS · 1% ${s.low.toFixed(1)}\n프레임 ${s.p50.toFixed(1)} · p99 ${s.p99.toFixed(1)} ms\n≈${stats.estimatedPicture.join('×')} · ×${rate.scale.toFixed(2)} −${rate.level} ${rate.capped?'기기 제한':''}\n제출 ${stats.cpuSubmitMs.toFixed(1)} · GPU ${stats.gpuMs?.toFixed(1)??'—'} ms\n호출 ${stats.calls} · 삼각형 ${(stats.triangles/1000).toFixed(0)}k\n구간 ${stats.chunks?.resident??'—'} · 로딩 ${stats.chunks?.loading??'—'}`
+   panel.textContent=`${s.fps.toFixed(1)} FPS · 1% ${s.low.toFixed(1)}\n프레임 ${s.p50.toFixed(1)} · p99 ${s.p99.toFixed(1)} ms\n≈${stats.estimatedPicture.join('×')} · ×${scale.toFixed(2)} −${rate.level} ${rate.capped?'기기 제한':''}\n제출 ${stats.cpuSubmitMs.toFixed(1)} · GPU ${stats.gpuMs?.toFixed(1)??'—'} ms\n호출 ${stats.calls} · 삼각형 ${(stats.triangles/1000).toFixed(0)}k\n구간 ${stats.chunks?.resident??'—'} · 로딩 ${stats.chunks?.loading??'—'}`
   },
   dispose(){toggle(false);observer.disconnect();canvas.removeEventListener('webglcontextlost',clear);canvas.removeEventListener('webglcontextrestored',restore);document.removeEventListener('visibilitychange',clear)}
  }
