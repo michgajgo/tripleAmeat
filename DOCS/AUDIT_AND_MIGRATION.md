@@ -61,7 +61,7 @@ done
 | AI | [trajectory.js](../trajectory.js)가 곡률과 제동 여유로 주행선과 목표 속도를 정한다. [local-race.js](../local-race.js)는 22대 중 플레이어를 11번째에 배치한다. AI는 10ms마다 주위 차량의 진로·추월·방어를 판단하고 동력 계산을 2ms씩 5번 한다. [race-pits.js](../race-pits.js)와 [race-control.js](../race-control.js)가 정비와 황색기·VSC·세이프티 카를 처리한다. |
 | 계측과 정비 | 타임 트라이얼은 첫 순방향 계측선 통과부터 시작한다. 순진행 거리로 후진 재통과 중복을 막는다. 계측 전 타이어 선택은 즉시 반영하고 이후에는 피트에서 교체한다. 정비 시간도 랩에 더하고 출차 시 DRS와 부스트를 끈다. |
 | 온라인 | [multiplayer.js](../multiplayer.js)는 PeerJS와 MQTT를 쓴다. 최대 10명, 실차·고스트 모드가 있다. [standings.js](../standings.js)에서 방장이 코스 3등분 지점 통과 시각을 보간하고 25m 공통 지점으로 간격을 구한다. 랩 선택은 1·3·5·10·20·25다. |
-| 운전대와 HUD | `launch.gridRev`가 출발 대기 RPM을, `drive.powertrain`이 주행 RPM과 기어를 계산한다. [cockpit.js](../cockpit.js)는 차 상태와 표시 기어를 읽고 [arm-reach.js](../arm-reach.js)는 손목에서 팔꿈치를 푼다. [wheel.js](../wheel.js)는 별도 터치 조작기다. [telemetry.js](../telemetry.js)는 온도·내구도·정비를 표시한다. |
+| 운전대와 HUD | `launch.gridRev`가 출발 대기 RPM을, `drive.powertrain`이 주행 RPM과 기어를 계산한다. [cockpit.js](../cockpit.js)는 차 상태와 표시 기어를 읽고 [arm-reach.js](../arm-reach.js)는 손목에서 팔꿈치를 푼다. [touch.js](../touch.js)는 화면 조향 버튼과 페달의 동시 입력을 처리한다. [telemetry.js](../telemetry.js)는 온도·내구도·정비를 표시한다. |
 
 ## 4. 네이티브판으로 옮길 범위
 

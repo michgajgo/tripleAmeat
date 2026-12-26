@@ -144,7 +144,7 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 @media(prefers-reduced-motion:reduce){.mpLoading .spin{animation:none}}
 
 /* Track */
-#race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--wheel-size:clamp(140px,31vh,244px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
+#race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
 #world{width:100%;height:100%;display:block}
 
 .hud{position:absolute;top:max(3vh,env(safe-area-inset-top));left:max(2.6vw,env(safe-area-inset-left));right:max(2.6vw,env(safe-area-inset-right));display:flex;gap:10px;align-items:center;z-index:5}
@@ -198,32 +198,23 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
   #powerPair button{font-size:clamp(14px,2.1vw,18px)}
   #powerPair #boost{gap:1px}
   #boost svg{width:14px}
-  #race:has(#stick:not([hidden])) #powerPair{bottom:calc(var(--pad-bottom) + 96px)}
 }
 @media(orientation:portrait){
-  #race{--pad-size:clamp(62px,19vw,114px);--gas-h:clamp(82px,22.5vw,132px);--wheel-size:clamp(142px,38vw,220px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
+  #race{--pad-size:clamp(62px,19vw,114px);--gas-h:clamp(82px,22.5vw,132px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
   #minimap{width:27vw}.hud{gap:6px}#chrono{gap:8px}#fps{font-size:11px;padding:5px}
   #chase{--delta:21vw;font-size:clamp(18px,4.2vw,30px)}
   #race.cockpit #chase{--delta:21vw}
   #pitLimit{top:3.5%}
 }
 @media(max-width:620px) and (orientation:landscape){
-  #race{--pad-size:clamp(60px,18.5vh,80px);--gas-h:clamp(72px,22vh,98px);--wheel-size:clamp(106px,36vh,156px);--pad-gap:1.4vw}
+  #race{--pad-size:clamp(60px,18.5vh,80px);--gas-h:clamp(72px,22vh,98px);--pad-gap:1.4vw}
   #chase{--delta:24vw;font-size:16px}
   .pads button{font-size:14px}
 }
 @media(max-aspect-ratio:2/3){#chase{--delta:24vw}#race.cockpit #chase{--delta:21vw}}
 @media(min-aspect-ratio:7/4) and (max-height:520px){#chase{--delta:28vh}#race.cockpit #chase{--delta:27vw}}
-#stick:not([hidden]){display:flex;align-items:center;width:min(38vw,190px);height:88px;pointer-events:auto;touch-action:none;background:#10172980;border:1px solid #ffffff60;border-radius:44px}
-#stick i{width:44px;height:44px;border-radius:50%;background:#eefaffca;transform:translateX(calc(min(19vw,95px) - 22px))}
 #standings{position:absolute;z-index:4;top:21%;left:1%;background:#060b15ba;color:white;font:600 clamp(9px,1.45vh,14px)/1.35 system-ui;font-variant-numeric:tabular-nums;white-space:pre;padding:6px 9px;border-left:2px solid #33d6ce;pointer-events:none}
 #standings.podium{left:50%;top:46%;transform:translate(-50%,-50%);padding:1em 2em;font-size:clamp(11px,2.3vh,19px);border-radius:10px;border-color:#ffc84e;background:#080f1ceb}
-#stick[hidden]{display:none}
-
-#steeringWheel{width:var(--wheel-size);height:var(--wheel-size);pointer-events:auto;touch-action:none;cursor:grab;border-radius:42%;user-select:none}
-#steeringWheel svg{display:block;width:100%;height:100%;filter:drop-shadow(0 4px 9px #0009);transition:transform .16s ease-out;will-change:transform}
-#steeringWheel.held{cursor:grabbing}#steeringWheel.held svg{transition:none}
-#steeringWheel svg{overflow:visible;scale:1.13;pointer-events:none}
 #conditions[data-weather^=snow] #weather{color:#bcf0ff}
 #weatherMenu:not([hidden]){position:absolute;z-index:15;top:calc(max(3vh,env(safe-area-inset-top)) + 49px);right:max(2.6vw,env(safe-area-inset-right));width:min(294px,94vw);padding:6px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;background:#0b111df5;border:1px solid #ffffff33;box-shadow:0 6px 22px #0006;border-radius:12px;pointer-events:auto}
 #weatherMenu button{font:700 14px Pretendard,sans-serif;min-height:42px;white-space:nowrap;color:white;background:#252e3b;border:1px solid transparent;border-radius:7px;cursor:pointer}
@@ -233,7 +224,3 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 #weatherMenu button:hover,#weatherMenu button:focus-visible{border-color:white}
 #weatherMenu button[aria-pressed=true]{color:#08131d;background:#b6eaff}
 @media(max-height:320px){#weatherMenu:not([hidden]){grid-template-columns:repeat(4,1fr);width:min(384px,94vw)}#weatherMenu button:nth-child(-n+2){grid-column:auto}}
-#steeringWheel[hidden]{display:none}
-#steeringWheel:focus-visible{outline:2px solid #53d5e8;outline-offset:3px}
-@media(prefers-reduced-motion:reduce){#steeringWheel svg{transition:none}}
-#race:has(#steeringWheel:not([hidden])){--steer-h:var(--wheel-size)}

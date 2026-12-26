@@ -19,7 +19,7 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,stick:"buttons",precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:10}
+const options={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:11}
 options.flags=true
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
@@ -31,7 +31,6 @@ try{
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(CAMERAS.includes(prefs.camera))options.camera=prefs.camera
   for(const k of ['volume','engine','sfx','deadzone','curve'])if(Number.isFinite(prefs[k]))options[k]=clamp(prefs[k],0,k==='deadzone'?.25:1)
-  if(['wheel','fixed','floating'].includes(prefs.stick))options.stick=prefs.stick
   if(Number.isFinite(prefs.sensitivity))options.sensitivity=clamp(prefs.sensitivity,.5,2)
   if(prefs.version!==options.version)save()
   best=Number(localStorage.getItem(`${circuit}-best`))
@@ -434,7 +433,7 @@ function help(){
    <p>일시 정지에서 ‘차량 선택 · 보기’를 누르면 에이펙스 GP, 레드불, 페라리, 맥라렌 중에 고르고 차를 돌려 보거나 정비 과정을 천천히 재생할 수 있어요. 재생 중에는 주행 기록이나 실제 차량 상태가 바뀌지 않아요. 네 차의 주행 성능은 같아요. 후방 추적 시점에서 고회전으로 가속하면 배기구가 달아오르고, 고속에서 가속을 놓을 때 짧게 불꽃이 보여요.</p>
    <p>피트에서는 시속 100km로 제한돼요. 제한 표시가 사라지면 주행선에 맞춰 합류하세요. ${suzuka?'마지막 시케인을 지난 메인 직선':(silverstone?'5번과 14번':yas?'5번과 7번':monaco?'19번':'4번과 19번')+' 코너를 지난 직선'}에서 가속하면서 DRS를 켤 수 있어요. 제동하거나 가속을 놓으면 닫혀요. 비가 오면 DRS가 자동으로 닫혀요.</p>
    <p>C를 누르면 시점이 콕핏, T캠, 프론트 노즈, 후방 추적으로 차례로 바뀌어요. 설정에서도 고를 수 있어요.</p>
-   <p>왼쪽 버튼이나 조이스틱으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
+   <p>왼쪽 버튼으로 조향하고 오른쪽 페달로 가속하거나 제동해요. 조향과 페달은 동시에 누를 수 있어요.</p>
    <p>출발선을 처음 지나기 전에는 위쪽 타이어 버튼으로 바로 교체해요. 이후에는 다음 피트 정비 때 쓸 타이어를 예약해요. 다른 종류로 예약을 바꾸거나 현재 장착한 종류를 눌러 취소할 수 있어요.</p>
    <p>오른쪽 위 날씨를 눌러 맑음, 흐림, 비와 눈 세 단계씩을 고를 수 있어요. 중간 비부터 안개와 수막현상이 생길 수 있어요. 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요.</p>
    <p>눈을 직접 고르면 자동 날씨에도 눈이 포함돼요. 맑음·흐림·비를 직접 고르면 자동으로 눈이 오지 않아요. 눈길에서는 타이어가 빨리 식고 제동거리가 길어지니 일찍 감속하세요. 중간 눈부터 바이저에 서리가 끼고, 많은 눈에서는 세이프티 카가 더 천천히 달려요. 눈이 그쳐도 잔설과 결빙이 심하면 DRS가 잠겨요. 최고 기록과 순위는 날씨 구분 없이 코스별로 집계해요.</p>
@@ -467,14 +466,13 @@ function settings(){
       <h3>조작</h3>
       ${flip('autoBrake','코너 자동 감속',options.autoBrake)}
       <div class="rangeRow">
-        <div class="rangeHead"><label for="sensitivity">컨트롤러 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
+        <div class="rangeHead"><label for="sensitivity">조향 민감도</label><output id="sensitivityValue" for="sensitivity">${options.sensitivity.toFixed(2)}×</output></div>
         <label>데드존 <input type="range" id="deadzone" min="0" max=".25" step=".01"></label>
         <label>응답 <select id="curve"><option value="0.7">부드러움</option><option value="0.4">표준</option><option value="0.1">민감</option></select></label>
-        <label>조향 <select id="stickMode"><option value="buttons">버튼</option><option value="wheel">핸들</option><option value="fixed">고정형</option><option value="floating">플로팅</option></select></label>
-        <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}">
+        <input type="range" id="sensitivity" min="0.5" max="2" step="0.05" value="${options.sensitivity}" aria-describedby="sensHint">
         <div class="rangeScale" aria-hidden="true"><span>둔감</span><span>표준</span><span>민감</span></div>
       </div>
-      <p class="hint" id="sensHint">핸들과 게임패드 조향에 함께 적용돼요. 핸들은 잡고 돌리는 만큼 방향이 바뀌고, 놓으면 가운데로 돌아와요.</p>
+      <p class="hint" id="sensHint">조향 민감도는 화면 버튼·키보드·게임패드에 적용돼요. 데드존과 응답은 게임패드 조향에만 적용돼요.</p>
       ${flip('precision','미세 조향',options.precision)}
       ${flip('line','바닥 안내 화살표',options.line)}
       ${flip('haptic','햅틱 진동',options.haptic)}
@@ -525,10 +523,10 @@ function settings(){
       try{if(!el.disabled)el.showPicker?.()}catch{}
     }
   }
-  for(const k of ['volume','engine','sfx','deadzone','curve','stick']){
-    const el=$(k==='stick'?'#stickMode':'#'+k)
+  for(const k of ['volume','engine','sfx','deadzone','curve']){
+    const el=$('#'+k)
     el.value=options[k]
-    el.oninput=()=>{options[k]=k==='stick'?el.value:Number(el.value);save()}
+    el.oninput=()=>{options[k]=Number(el.value);save()}
   }
   const sens=$('#sensitivity'),sensValue=$('#sensitivityValue')
   sens.oninput=()=>{

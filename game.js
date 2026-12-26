@@ -42,7 +42,6 @@ import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate,HIGH_FLOOR} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
 import {makePicture} from './picture.js'
-import {bindWheel} from './wheel.js'
 import {diagnostics} from './diagnostics.js'
 
 // Three normally descends into hidden nodes even when they aren't drawn.
@@ -206,8 +205,6 @@ export async function createGame(view,options,events){
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
   function reset(){
     keys.clear()
-    if(pointer!==null&&stick.hasPointerCapture(pointer))stick.releasePointerCapture(pointer)
-    pointer=null;analog=0;stick.firstChild.style.transform='';steering.clear()
     touches.clear();changes.length=0
   }
   const pictureScale=()=>options.quality==='auto'||options.quality==='high'?frameRate.scale:1
@@ -247,32 +244,10 @@ export async function createGame(view,options,events){
     if(gamepad.buttons[4]?.pressed&&!buttons[4])pressBoost()
     for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
-  const stick=document.querySelector('#stick')
-  let pointer=null,center=0,analog=0
-  function moveStick(e){
-    if(pointer!==e.pointerId)return
-    analog=clamp((e.clientX-center)/48,-1,1)
-    stick.firstChild.style.transform='translateX('+(center-stick.getBoundingClientRect().left+analog*48-22)+'px)'
-    recordInput()
-  }
-  stick.onpointerdown=e=>{
-    if(pointer!==null)return
-    pointer=e.pointerId;stick.setPointerCapture(pointer)
-    const r=stick.getBoundingClientRect()
-    center=options.stick==='fixed'?r.left+r.width/2:e.clientX
-    moveStick(e)
-  }
-  stick.onpointermove=moveStick
-  stick.onlostpointercapture=e=>{
-    if(e.pointerId!==pointer)return
-    pointer=null;analog=0;stick.firstChild.style.transform='';recordInput()
-  }
-  const steering=bindWheel(document.querySelector('#steeringWheel'),recordInput)
   function readInput(target){
     function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
-    const axis=steering.value||analog||gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
+    const axis=gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
     const btnSteer=pressed('right')-pressed('left')
-    // Stick input gets the same fine/quick response curve as touch steering.
     const d=options.deadzone,u=clamp((Math.abs(axis)-d)/(1-d),0,1)
     const padSteer=Math.sign(axis)*Math.pow(u*(1-options.curve+options.curve*u*u),1/rawSens)
     target.steer=btnSteer||padSteer
@@ -721,7 +696,6 @@ export async function createGame(view,options,events){
     if(debris.update(c,delta))dirty=true
     if(fragments.update(c,delta))dirty=true
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
-    if(options.stick==='wheel')steering.update(now,c,gear,energyPercent(c))
     if(wheel&&!reduced)wheel.rotation.z=performance.now()*.000014
     // The powertrain is paused on the grid and on jacks, rain lights aren't.
     if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
@@ -1013,9 +987,6 @@ export async function createGame(view,options,events){
     start(fresh,conditionState,config){
       if(running)return
       if(inspection){inspection.close();inspection=null}
-      stick.hidden=!['fixed','floating'].includes(options.stick)
-      document.querySelector('#steeringWheel').hidden=options.stick!=='wheel'
-      document.querySelector('.steer').style.display=options.stick==='buttons'?'':'none'
       if(conditionState)conditions.applySnapshot(conditionState)
       if(fresh){
         repair=null;awaitBrakeRelease=false;debris.clear();fragments.clear();sparks.clear();crew.hide();telemetry.reset()
