@@ -16,9 +16,9 @@ export function makeLapDelta(length){
     }
     previous=distance;time=elapsed
   }
-  const clock={elapsed:0,delta:null,sample,finish}
+  const clock={elapsed:0,delta:null,last:null,sample,finish}
   function sample(car,pitSeconds=0){
-    if(car!==owner){owner=car;best=Infinity;reset()}
+    if(car!==owner){owner=car;best=Infinity;clock.last=null;reset()}
     clock.delta=null
     clock.elapsed=car.timed?car.elapsed+pitSeconds:0
     if(!car.timed){reset();return} // Includes a tow. Discard only this attempt.
@@ -29,6 +29,7 @@ export function makeLapDelta(length){
     clock.delta=clock.elapsed-(reference[i]+(reference[i+1]-reference[i])*(d-i))
   }
   function finish(seconds){
+    clock.last=seconds
     if(seconds<best){
       record(length,seconds)
       best=seconds
@@ -39,94 +40,81 @@ export function makeLapDelta(length){
   return clock
 }
 
-const background='#07080d',white='#f3f6ff',red='#ff4147',green='#35f477',amber='#ffdd65'
+const background='#030408',white='#f8f9ff',red='#ff5051',green='#32ff61',amber='#ffec44'
 const pad=n=>String(n).padStart(2,'0')
 function lapClock(ms){
-  return pad(Math.floor(ms/60000))+':'+pad(Math.floor(ms/1000)%60)+'.'+String(ms%1000).padStart(3,'0')
+  return pad(Math.floor(ms/60000))+':'+pad(Math.floor(ms/1000)%60)+':'+String(ms%1000).padStart(3,'0')
 }
 
 export function makeOLED(wheel){
-  const screen=surface(432,242),g=screen.image.getContext('2d')
-  screen.generateMipmaps=false;screen.minFilter=T.LinearFilter
-  const display=new T.Mesh(new T.PlaneGeometry(.118,.066),new T.MeshBasicMaterial({map:screen,toneMapped:false,fog:false}))
-  display.name='wheelOLED';display.position.set(0,.019,.0275);wheel.add(display)
-  g.textAlign='center';g.textBaseline='middle'
-  function cell(x,y,w,h,fill=background){
-    g.fillStyle=fill;g.fillRect(x+1,y+1,w-2,h-2)
+  // The texture is on the real shaft. Filter the glyphs together so small
+  // numerals don't sparkle as the wheel rolls away from the driver's eye.
+  const screen=surface(576,360),g=screen.image.getContext('2d')
+  const pixels=new T.MeshBasicMaterial({map:screen,toneMapped:false,fog:false})
+  pixels.onBeforeCompile=shader=>{
+    // A slight mip bias keeps the thin digits legible on short phone screens.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      'diffuseColor *= texture2D(map,vMapUv,-.52);')
   }
-  function text(value,x,y,size,width,color=white){
-    g.fillStyle=color;g.font=`700 ${size}px Arial,sans-serif`
+  const display=new T.Mesh(new T.PlaneGeometry(.126,.079),pixels)
+  display.name='wheelOLED';display.position.set(0,.013,.0275);wheel.add(display)
+  g.textAlign='center';g.textBaseline='middle'
+  function cell(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h)}
+  function text(value,x,y,size,width,color=white,weight=700){
+    g.fillStyle=color;g.font=`${weight} ${size}px Arial,sans-serif`
     g.fillText(value,x,y,width)
   }
   function temperature(car,i,x,y){
     const t=car.heat.tread[i],tyre=car.tyre
     const missing=car.condition.broken&(1<<i),flat=car.condition.flat&(1<<i)
-    const color=missing||flat?'#ac112b':t<tyre.low?red:t>tyre.high?'#ff852d':'#64ed91'
-    cell(x,y,64,58,color)
-    text(missing?'–':flat?'FLAT':Math.round(t)+'°',x+32,y+30,32,58,missing||flat?white:'#230d17')
+    const color=missing||flat?'#b31325':t<tyre.low?'#5ec6ff':t>tyre.high?'#ff932d':green
+    cell(x,y,74,42,color)
+    text(missing?'–':flat?'FLAT':t.toFixed(1),x+37,y+23,26,67,missing||flat?white:'#082919')
   }
-  const glass=g.createLinearGradient(0,0,145,310)
-  glass.addColorStop(0,'#b5d5ff15');glass.addColorStop(.42,'#b9daff06')
-  glass.addColorStop(.425,'#00000000');glass.addColorStop(1,'#17284d18')
-
-  // The mesh moves on every frame. Limit the canvas upload rate independently,
-  // with immediate updates for a new car, gear or operating mode.
-  let previous,previousGear,previousMode,previousTyre,nextRefresh=0,idle=''
+  const glass=g.createLinearGradient(0,0,205,360)
+  glass.addColorStop(0,'#c5d2ff1c');glass.addColorStop(.42,'#bedbff06')
+  glass.addColorStop(.44,'#00000000');glass.addColorStop(1,'#23234f18')
+  let previous,previousGear,previousMode,previousTyre,nextRefresh=0
   return (car,gear,clock)=>{
     const mode=car.limiter?'PIT':car.drs?'DRS':car.boost?'OVT':car.eligible?'RDY':'ERS'
     const now=performance.now()
     if(car===previous&&gear===previousGear&&mode===previousMode&&car.tyre===previousTyre&&now<nextRefresh)return
-    previous=car;previousGear=gear;previousMode=mode;previousTyre=car.tyre;nextRefresh=now+32
+    previous=car;previousGear=gear;previousMode=mode;previousTyre=car.tyre
+    nextRefresh=now+(car.release&&car.rpm===3800?125:32)
     const ms=Math.round((clock?.elapsed??car.elapsed)*1000)
     const delta=clock?.delta==null?null:Math.round(clock.delta*1000)
     const speed=Math.round(Math.abs(car.speed)*3.6),rpm=Math.round(car.rpm)
-    const charge=energyPercent(car),power=Math.round(car.ersPower/1000)
-    const d=car.condition,r=d.rubber
-    const life=d.broken&15?0:Math.round(100*Math.min(r[0],r[1],r[2],r[3]))
-    const gas=Math.round(216*car.gas),brake=Math.round(216*car.brake)
-    // Once the clock runs, each sample has a different time. Avoid building
-    // cache keys during a lap and skip identical frames on the starting grid.
-    if(!ms&&!speed&&!gas&&!brake&&car.release&&!car.recovery){
-      const key=`${gear}/${rpm}/${mode}/${car.rank}/${car.tyre.code}/${Math.round(car.heat.tread[0])}`
-      if(key===idle)return
-      idle=key
-    }else idle=''
+    const charge=energyPercent(car),power=car.ersPower/1000
+    cell(0,0,576,360,background)
 
-    // Clock / tachometer / signed session delta.
-    g.fillStyle='#c6ccdb';g.fillRect(0,0,432,222)
-    cell(0,0,152,46);cell(152,0,128,46);cell(280,0,152,46)
-    text(lapClock(ms),76,25,29,143,green)
-    text(rpm,216,25,36,118,red)
-    text(delta==null?'Δ –.–––':(delta>=0?'+':'')+(delta/1000).toFixed(3),356,25,31,143,delta>0?red:green)
+    // Driver's first scan: speed, gear, gap and current lap time. Blank the
+    // gap until we have a complete reference at this point on the circuit.
+    cell(42,17,30,38,'#0b1916')
+    const pedal=car.brake>.05?car.brake:car.gas
+    cell(42,55-38*pedal,30,38*pedal,car.brake>.05?red:green)
+    text(speed,143,65,73,131);text('KPH',224,76,16,35)
+    text(gear,289,86,148,99,gear==='R'?red:white,500)
+    text(delta==null?'–:–––':(delta<0?'−':'+')+pad(Math.floor(Math.abs(delta)/1000))+':'+String(Math.abs(delta)%1000).padStart(3,'0'),453,41,46,202,delta<0?green:white)
+    text(lapClock(ms),454,102,42,209)
+    text(clock?.last==null?'LAST  –:–––':lapClock(Math.round(clock.last*1000)),289,166,23,143)
 
-    // Driver data, front and rear tread temperatures, central gear and tyres.
-    for(let y=46;y<220;y+=58){cell(0,y,108,58);cell(324,y,108,58)}
-    text('Speed',28,56,17,48);text(speed,54,84,45,97)
-    text('Lap',25,114,17,43);text(car.lap,25,142,43,45)
-    text('Pos',81,114,17,43);text(car.rank||'–',81,142,43,45)
-    text('Batt',22,172,17,36,green);text(charge,54,200,43,95,charge>10?green:red)
-    temperature(car,0,108,46);temperature(car,1,260,46)
-    temperature(car,2,108,104);temperature(car,3,260,104)
-    cell(172,46,88,116)
-    text(gear,216,111,108,80,gear==='R'?red:white)
-    text('Tyre laps',378,56,17,92)
-    text(Math.max(0,car.lap-car.fitted),378,84,42,96)
-    text('Life %',378,114,17,92);text(life,378,142,43,96,life<15?red:white)
-    text('ERS kW',378,172,17,92);text(power,378,200,43,96)
+    // Segmented vertical battery, race state and the actual fitted tyre age.
+    for(let i=0;i<20;i++)cell(11,334-i*15,27,14,charge>5*i?charge<=10?red:'#849fff':'#131627')
+    text('LAP',79,125,24,58);text(car.lap,148,124,37,66)
+    text('POS',79,180,24,58);text(car.rank||'–',148,179,37,66)
+    text('TYR',79,235,24,58);text(Math.max(0,car.lap-car.fitted),148,234,37,66,green)
+    text('DRS',79,287,24,58);text(car.drs?'ON':car.eligible?'RDY':'–',149,287,28,69,car.drs?green:white)
+    text(charge+'%',88,333,28,80)
+    cell(136,310,112,40,car.tyre.color);text(car.tyre.code,192,332,30,90,car.tyre.code==='W'?white:background)
 
-    // A selected overtake button is distinct from power actually delivered.
-    cell(108,162,64,58,car.drs?green:car.eligible?amber:'#a6e6bf')
-    text('DRS',140,174,18,59,background);text(car.drs?1:0,140,201,36,56,background)
-    cell(260,162,64,58,car.boost?amber:'#a6e6bf')
-    text('OVT',292,174,18,59,background);text(car.boost?1:0,292,201,36,56,background)
-    cell(172,162,88,58)
-    text(mode,216,179,28,82,mode==='DRS'?green:amber)
-    text(car.tyre.code,216,205,25,82,car.tyre.color)
-    g.fillStyle='#511620';g.fillRect(0,220,216,22)
-    g.fillStyle='#0c3929';g.fillRect(216,220,216,22)
-    g.fillStyle=red;g.fillRect(216-brake,220,brake,22)
-    g.fillStyle=green;g.fillRect(216,220,gas,22)
-    g.fillStyle=glass;g.fillRect(0,0,432,242)
+    cell(221,185,136,42,'#4333fc');cell(223,187,82,38,'#080a19')
+    text('OVT',264,208,26,74);text(car.boost?1:0,330,208,32,41)
+    text(mode,290,247,23,92,mode==='PIT'?amber:mode==='DRS'?green:red)
+    text('RPM',291,276,17,53);text(rpm,312,314,36,110,rpm>12150?red:white)
+    text(power.toFixed(1),486,206,46,149,amber);text('ERS kW',486,242,17,104)
+    temperature(car,0,411,261);temperature(car,1,487,261)
+    temperature(car,2,411,305);temperature(car,3,487,305)
+    cell(0,0,576,360,glass)
     screen.needsUpdate=true
   }
 }

@@ -2,14 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {armReach,FOREARM,UPPER} from '../arm-reach.js'
+import {shaft} from '../steering-layout.js'
 
-const wheel=new T.Object3D();wheel.rotation.order='XZY';wheel.rotation.x=-.23
+const wheel=new T.Object3D();wheel.rotation.order='XZY';wheel.rotation.x=shaft.tilt
 function grip(sign,angle){
   wheel.rotation.z=angle;wheel.updateMatrix()
   return [new T.Vector3(.18*sign,-.064,.081).applyMatrix4(wheel.matrix),new T.Vector3(.012*sign,-.047,.045).normalize().applyQuaternion(wheel.quaternion)]
 }
 for(const sign of [-1,1])for(const load of [-1,0,1])test(`${sign<0?'Left':'Right'} arm keeps its length and folds smoothly from lock to lock at lateral load ${load}`,()=>{
-  wheel.position.set(load*.0017,.735+load*.009,-.334+.0024*load)
+  wheel.position.set(load*.0017,shaft.y+load*.009,shaft.z+.0024*load)
   const solve=armReach(sign),seat=new T.Vector3(.205*sign+.014*load,.6,.185+.012*load);let last,worst=0,step=0
   for(let i=-133;i<=133;i++){
     const a=i*.01

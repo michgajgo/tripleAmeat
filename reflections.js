@@ -3,16 +3,26 @@ import * as T from 'three'
 // One small cube around the car holds the passing stands, trees, kerbs and
 // sky. Its faces refresh in turn, so a frame never pays for more than one.
 // Paint, carbon, mirrors and window panes all read the same picture.
-const shared={liveCube:{value:null},liveOn:{value:0},liveGain:{value:1},liveLod:{value:7}}
+const shared={liveCube:{value:null},liveOn:{value:0},liveGain:{value:1},liveLod:{value:7},
+  liveCentre:{value:new T.Vector3()},liveRadius:{value:18}}
 const lookup=T.ShaderChunk.envmap_physical_pars_fragment.replace('return envMapColor.rgb * envMapIntensity;',`
-  vec3 baked=envMapColor.rgb*envMapIntensity;
-  float follow=liveOn*(1.-smoothstep(.5,.82,roughness));
+  vec3 baked=envMapColor.rgb*envMapIntensity*panelGain;
+  float follow=liveOn*(1.-smoothstep(.32,.74,roughness));
   if(follow<=0.)return baked;
-  vec3 live=textureLod(liveCube,reflectVec,liveLod*roughness*(1.7-.7*roughness)).rgb*liveGain;
-  // Black lacquer reads neutral under a blue sky. Keep half of its colour.
-  live=mix(vec3(dot(live,vec3(.2126,.7152,.0722))),live,.42);
-  // Keep a little of the soft key light so dark carbon retains its shape.
-  return mix(baked,live+baked*.42,follow);`)
+  // Nearby barriers slide across the nose and the sidepods at different
+  // angles. Project onto a local sphere; sky and distant cars stay at infinity.
+  vec3 local=cameraPosition-liveCentre-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+  float falloff=(1.-smoothstep(3.6,6.,length(local)))*(1.-smoothstep(.12,.72,abs(reflectVec.y)));
+  float along=dot(local,reflectVec);
+  float hit=sqrt(max(.01,liveRadius*liveRadius-dot(local,local)+along*along))-along;
+  vec3 ray=mix(reflectVec,(local+reflectVec*hit)/liveRadius,falloff);
+  // Leave the narrow clearcoat lobe sharp. The base paint and exposed
+  // carbon sample softer levels of the same linear-light capture.
+  float lod=liveLod*roughness*(1.+.45*smoothstep(.08,.4,roughness));
+  vec3 live=textureLod(liveCube,ray,lod).rgb*liveGain*panelGain;
+  float lum=dot(live,vec3(.2126,.7152,.0722));
+  live=mix(vec3(lum),live,mix(.78,.46,smoothstep(.08,.48,roughness)));
+  return mix(baked,live+baked*.24,follow);`)
 
 const hooked=new WeakSet()
 export function reflective(root){
@@ -24,7 +34,10 @@ export function reflective(root){
       m.onBeforeCompile=(shader,renderer)=>{
         before.call(m,shader,renderer)
         Object.assign(shader.uniforms,shared)
-        shader.fragmentShader='uniform samplerCube liveCube;\nuniform float liveOn,liveGain,liveLod;\n'+
+        // With a scene environment Three supplies just the scene's gain.
+        // Restore the per-panel response, including the changing film of water.
+        shader.uniforms.panelGain={get value(){return m.envMap?1:m.envMapIntensity}}
+        shader.fragmentShader='uniform samplerCube liveCube;\nuniform vec3 liveCentre;\nuniform float liveOn,liveGain,liveLod,liveRadius,panelGain;\n'+
           shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',lookup)
       }
       m.customProgramCacheKey=()=>key
@@ -51,10 +64,13 @@ export function liveReflections(renderer,scene,uniforms,sky){
   }
   // Quality 0 is off, 1 a compact cube a few times a second, 2 every frame.
   // A longer gap keeps the cube's size: resizing one draws six faces at once.
-  function update(position,now,quality,night,gap=quality===2?7:30){
+  const order=[0,4,2,1,5,3]
+  function update(position,now,quality,night,gap=quality===2?7:30,tunnel=0){
     if(!quality)return off(),false
     const wanted=quality===2?256:128
     if(size!==wanted)allocate(wanted)
+    shared.liveCentre.value.copy(position);shared.liveCentre.value.y+=.9
+    shared.liveRadius.value=18-12*tunnel
     const jump=!(at.distanceToSquared(position)<2500)
     if(!jump&&now-last<gap)return false
     last=now
@@ -69,9 +85,11 @@ export function liveReflections(renderer,scene,uniforms,sky){
     renderer.shadowMap.needsUpdate=false
     try{
       for(let i=jump?0:face;;i++){
-        // Blur levels only follow a complete turn around the car.
-        target.texture.generateMipmaps=i===5
-        renderer.setRenderTarget(target,i);renderer.render(scene,rig.children[i])
+        // Opposing horizon pairs, one sky/ground face per half turn. Update
+        // soft reflections twice as often while the high tier has headroom.
+        const side=order[i]
+        target.texture.generateMipmaps=i===5||(!jump&&i===2&&gap<30)
+        renderer.setRenderTarget(target,side);renderer.render(scene,rig.children[side])
         if(!jump||i===5)break
       }
     }finally{
@@ -83,7 +101,7 @@ export function liveReflections(renderer,scene,uniforms,sky){
     if(jump||!face)at.copy(position)
     shared.liveCube.value=uniforms.skyCube.value=target.texture
     shared.liveOn.value=uniforms.cubeOn.value=1
-    shared.liveGain.value=.92+1.1*night
+    shared.liveGain.value=1.03+.93*night
     return true
   }
   return {update,dispose(){target?.dispose()}}

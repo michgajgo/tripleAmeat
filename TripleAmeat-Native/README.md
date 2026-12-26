@@ -1,0 +1,64 @@
+# TRIPLE A · PC판 이식용 검증 도구
+
+게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../DOCS/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
+
+## 재현 방법
+
+저장소에서 `npm ci`를 마친 뒤 `TripleAmeat-Native` 폴더에서 실행한다. 코스 변환기만 상위 저장소의 웹판 데이터와 모듈을 읽는다.
+
+```sh
+mkdir -p Generated
+node Tools/Import/export_tracks.mjs Generated/Tracks
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -ISource/TripleVehiclePhysics/Public Tests/Physics/OffTrackPhysicsTests.cpp -o Generated/physics
+./Generated/physics
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -ISource/TripleRendering/Public -ISource/TripleWeather/Public Tests/Rendering/RuntimeTests.cpp -o Generated/runtime
+./Generated/runtime
+```
+
+변환기는 매 1m에서 중심선·양쪽 경계의 `100 × (−z, x, y)` 좌표(cm), 경사, DRS와 입체교차로, 세 점의 강수 노출 비율을 기록한다. 계측선과 출발 위치, 피트, DRS 경계는 별도 JSON에 있다. `pitEntry`, `pitBox`, `timingLine`은 코스를 따른 거리다. 스파·모나코·야스 마리나·스즈카·실버스톤 총 27,320개 지점의 최대 반올림 오차는 0.863mm였다. 이는 원본 코스의 측량 정확도가 아니다. [원본 좌표 고지](../public/circuit-license.txt).
+
+### 계산 결과와 범위
+
+| 독립 검사 | 결과 |
+| --- | --- |
+| 800kg, 300Hz, 시속 200km, 네 바퀴 자갈, 무제동 직진 | 104.933m, 3.7992초 |
+| 오른쪽 두 바퀴 잔디, 일정 하중·속도, 회전 관성 1200kg·m² | 339.504N·m, 0.1초 후 0.028292rad/s |
+| 같은 조건에서 오른쪽 자갈 | 2079.78N·m, 0.1초 후 0.173315rad/s |
+| 시속 300km에서 콘크리트·흡수 블록·타이어·강철 가드레일 | 재질별 90개 각도 × 100개 충돌 시점, 평면 통과 0건 |
+| 프레임 비용 입력 16개로 단계별 품질 조절 | 과부하 시 해상도를 마지막에 낮추고 여유가 생기면 복원 |
+| 터널·교량 아래 차폐, 노면 배수, 터널 노출 적응 | 진입·복귀와 시간 간격 독립성 검사 통과 |
+
+침하 계수는 목표 정지 거리에 맞춰 보정했다. 실제 토양이나 충돌 장벽의 실측 계수가 아니다. 평면 충돌 검사는 한 접점의 충격량과 남은 이동 시간을 검증한다. 다중 접촉, 회전하는 삼각형 차체, 파편·스파크 생성 지연이나 Chaos 엔진은 이 검사 범위 밖이다.
+
+## Blender 5.3.1
+
+```sh
+uv run --no-project --python 3.13 --with bpy==5.3.1 python Tools/Blender/generate_catch_fence.py
+uv run --no-project --python 3.13 --with bpy==5.3.1 python Tools/Blender/generate_yas_hotel_gridshell.py
+uv run --no-project --python 3.13 --with bpy==5.3.1 python Tools/Blender/bake_crowd_vat.py
+```
+
+기본 출력은 `Generated/`이며 `TRIPLE_EXPORT`로 바꿀 수 있다. 세 GLB 모두 미터 단위, Y축이 위다. 첫 두 모델은 지역별 배치 전의 독립 부품이다. 실제 건축 측량본이나 시설 인증 도면은 아니다.
+
+- `catch_fence.glb`: 폭 3.5m의 콘크리트 하부, 볼트, 굽힌 H형 지주, 와이어, 클램프와 문. `Gate_leaf` 원점은 경첩에 있다.
+- `yas_hotel_gridshell.glb`: 호텔 외피의 두 곡면과 격자를 근사했다. `Addressable_panes`의 각 패널이 96×32 색상표의 서로 다른 칸 중앙을 가리킨다. 색상표는 선형 보간 없이 읽는다.
+- `crowd.glb`는 관중 10명의 기본 자세다. `crowd_offsets.exr`와 `crowd_vat.json`은 관람, 시선 이동, 응원, 놀람 동작을 각각 32프레임, 초당 24프레임으로 저장한다. 일반 모델 뷰어에는 기본 자세만 보인다. 정점의 UV를 유지해야 한다. 실제로 다시 불러온 10,382개 정점 주소와 응원 자세를 확인했다.
+
+정점 애니메이션을 재생할 때는 부호 있는 선형 EXR, 밉맵 끔, 원본 정밀도 UV를 사용한다. glTF 기준 `TEXCOORD_0`는 좌상단 원점이다. 텍스처를 아래부터 읽는 환경에서는 행을 한 번 뒤집는다. 모션 번호 `clip`, 클립 내 프레임 `f`에 대한 정점 오프셋은 아래와 같이 구한다. 다음 프레임도 같은 클립 안에서 순환시켜 두 오프셋을 보간한다. UE에 적용할 때 방향과 단위는 메시와 동일하게 한 번만 변환한다.
+
+```hlsl
+int2 at = int2(floor(uv * float2(width, height)));
+at.y += (clip * framesPerClip + f) * rowsPerFrame;
+float3 deltaMetres = offsets.Load(int3(at, 0)).xyz;
+```
+
+## 실측 자료 판정
+
+```sh
+python3 Tools/Benchmarks/report.py Generated/Measurements --template
+python3 Tools/Benchmarks/report.py Generated/Measurements --base 60 --present 120 > Generated/report.csv
+```
+
+첫 명령은 모나코 맑음·폭우와 야스 마리나 황혼·야간별로 20대 출발, 터널 또는 호텔 통과, 헤어핀, 백미러, 충돌의 빈 CSV 20개를 만든다. 기존 파일은 보존한다. 각 시나리오에서 워밍업 후 60초 이상, 실제 렌더 1,000개 이상의 측정치를 같은 구간에서 수집해 넣는다. 표시된 프레임당 한 줄이며 `PresentMs`는 표시 간격, `BaseMs`는 실제 렌더 간격(생성 프레임에서는 빈 칸), `VRAMMiB`는 사용량, `PSOHitches`는 해당 프레임의 신규 지연 횟수다. 측정되지 않은 값을 0으로 채우지 않는다.
+
+두 번째 명령은 평균·하위 1%·하위 0.1% FPS를 렌더와 표시로 나눠 계산하고 최대 메모리와 지연 합계를 낸다. 지정한 기준 미달, 지연 발생, 누락 또는 불완전 자료가 하나라도 있으면 실패로 종료한다. 가상 입력으로 누락·정상·지연 판정을 검증했다. 대상 GPU와 엔진에서 직접 수집한 자료는 아직 없다.

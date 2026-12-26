@@ -7,23 +7,35 @@ let effects,engine,updateEngine,crash,lastCrash=-1,tools
 let ctx,master,road,intake,scrub,shift,previousGear,overrun,tunnelSend
 let shoulder,wetTyres,kerb,kerbGain,previousGas=0,lift
 export const audible=()=>ctx?.state==='running'
-export async function unlock(){
-  try{
+export async function unlock(gesture=true){
+  if(audible())return
+  if(!ctx||ctx.state==='closed'){
+    if(!gesture)return
     try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
-    if(!ctx||ctx.state==='closed')init()
-    if(!ctx)return
-    // Unlock on the input event itself, before any asynchronous graphics or network work.
-    if(!audible()){
-      const silence=ctx.createBufferSource()
-      silence.buffer=ctx.createBuffer(1,16,ctx.sampleRate);silence.connect(ctx.destination);silence.start()
-      await ctx.resume()
+    try{init()}catch{
+      // Never leave a half-built graph connected to the speakers.
+      ctx?.close().catch(()=>{});ctx=null;return
     }
-  }catch{ctx=null}
+  }
+  if(!ctx||audible())return
+  // Some mobile browsers grant playback on release, not press. Retry on
+  // both edges even if a previous resume is still waiting for permission.
+  const audio=ctx
+  if(gesture)try{
+    const silence=audio.createBufferSource()
+    silence.buffer=audio.createBuffer(1,16,audio.sampleRate);silence.connect(audio.destination);silence.start()
+  }catch{}
+  // A transient interruption (e.g. an incoming call) doesn't invalidate
+  // the graph. In particular an old rejected resume must not clear a new one.
+  try{await audio.resume()}catch{}
 }
 function init(){
   const Audio=window.AudioContext||window.webkitAudioContext
   if(!Audio)return
-  ctx=new Audio({latencyHint:'interactive'})
+  try{ctx=new Audio({latencyHint:'interactive'})}catch{ctx=new Audio()}
+  ctx.addEventListener('statechange',()=>{
+    if(ctx?.state==='interrupted'&&!document.hidden)unlock(false)
+  })
   tunnelSend=null;playing=false;previousGear=undefined;lastCrash=-1
   master=ctx.createGain();master.gain.value=0
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-11;comp.knee.value=13;comp.ratio.value=5;comp.attack.value=.003;comp.release.value=.16
@@ -143,27 +155,6 @@ export function rival(lateral,along,speed,relative){
   spatial.positionX.setTargetAtTime(lateral,t,.04)
   spatial.positionZ.setTargetAtTime(-along,t,.04)
 }
-// A close strike cracks before it rolls; a distant one is only the roll. Late
-// echoes come back from the clouds at uneven intervals.
-export function thunder(metres,cover=0){
-  if(!audible()||!foamNoise)return
-  const now=ctx.currentTime,close=Math.max(0,Math.min(1,1-(metres-900)/4300))
-  const pan=ctx.createStereoPanner(),dull=ctx.createBiquadFilter()
-  pan.pan.value=Math.random()*1.1-.55;dull.type='lowpass';dull.frequency.value=(340+2600*close*close)*(1-.7*cover)
-  dull.connect(pan).connect(effects)
-  let pending=0
-  const roll=(start,length,hz,gain)=>{
-    const src=ctx.createBufferSource(),band=ctx.createBiquadFilter(),amp=ctx.createGain(),t=now+start
-    src.buffer=foamNoise;src.loop=true;band.type='lowpass';band.Q.value=.7;band.frequency.value=hz
-    amp.gain.setValueAtTime(0,t);amp.gain.linearRampToValueAtTime(gain,t+Math.min(.16,length*.18))
-    amp.gain.exponentialRampToValueAtTime(.0005,t+length)
-    src.connect(band).connect(amp).connect(dull);src.start(t,Math.random()*2);src.stop(t+length+.02)
-    pending++
-    src.onended=()=>{if(!--pending)pan.disconnect()}
-  }
-  if(close>.45)roll(0,.24,3600,.85*close)
-  for(let i=0,t=.03;i<6;i++){roll(t,1.5+Math.random()*1.7,150-i*13,(.95+.75*close)*(1-.12*i));t+=.22+Math.random()*.55}
-}
 // A hollow slap, several short fibre snaps, then a thin trailing air sound.
 export function foamSound({speed,side}){
   if(!audible()||!foamNoise)return
@@ -181,7 +172,7 @@ export function foamSound({speed,side}){
   }
 }
 export function motor(car,env,tunnel=0,mix={},revving=false){
-  if(car.service||!revving&&(car.release||Math.abs(car.speed)<.05)){quiet();return}
+  if(car.service||document.hidden){quiet();return}
   if(!audible())return
   const t=ctx.currentTime,v=Math.abs(car.speed),pedal=car.gas
   const set=(param,value,time=.024)=>param.setTargetAtTime(value,t,time)
@@ -192,11 +183,13 @@ export function motor(car,env,tunnel=0,mix={},revving=false){
     previousGas=pedal
   }
   set(master.gain,mix.muted?0:.83*(mix.volume??1),.012)
-  set(effects.gain,revving?0:mix.sfx??1)
-  set(engine.gain,(mix.engine??1)*(revving?.78:1))
-  const change=previousGear===undefined?0:Math.sign(car.gear-previousGear)
+  // The clutch opens at rest, the engine doesn't stop. Ease smoothly from
+  // the quieter idle into free revs, then bring in the road as we launch.
+  const idle=1-Math.min(1,Math.max(pedal*2,v/3,(car.rpm-3800)/1800))
+  set(effects.gain,mix.sfx??1)
+  set(engine.gain,(mix.engine??1)*(revving?.78:1)*(1-.56*idle),.032)
+  const change=revving||previousGear===undefined?0:Math.sign(car.gear-previousGear)
   updateEngine(car,mix.camera,change,fresh)
-  if(revving){previousGas=pedal;previousGear=undefined;return}
   if(car.hit&&t-lastCrash>.3){
     lastCrash=t
     set(crash.pitch,car.wall===1?640:car.wall===2?85:162)
@@ -219,7 +212,7 @@ export function motor(car,env,tunnel=0,mix={},revving=false){
     set(shift.level,down?.68:.92,.002)
     shift.level.setTargetAtTime(0,t+.012,.024)
   }
-  previousGear=car.gear
+  previousGear=revving?undefined:car.gear
 
   // A short release of boost when lifting at speed, and an induction
   // rasp that follows the air flow instead of a constant noise floor.
@@ -241,7 +234,7 @@ export function motor(car,env,tunnel=0,mix={},revving=false){
   const rolling=car.air&&!car.air.settling?0:1
   const onKerb=shoulder.update(car,v*rolling,env?.wet||0,set,inside)
   set(road.pitch,112+v*.3)
-  set(road.level,(.016+fast*.071+car.impact*.6)*rolling,.028)
+  set(road.level,(.016*Math.min(1,v/3)+fast*.071+car.impact*.6)*rolling,.028)
   set(kerb.frequency,Math.max(22,v*1.55),.01)
   set(kerbGain.gain,onKerb*.22*Math.min(1,v/22),.009)
   set(scrub.pitch,460+v*4.9)

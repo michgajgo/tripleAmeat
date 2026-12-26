@@ -17,6 +17,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
+import {roadAttitude} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -29,7 +30,7 @@ import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
 import {tyres} from './tyres.js'
-import {foamSound,thunder,motor,quiet,rival,pitSounds} from './engine.js'
+import {foamSound,motor,quiet,rival,pitSounds} from './engine.js'
 import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -94,7 +95,7 @@ export async function createGame(view,options,events){
   ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
-  atmosphere=makeAtmosphere(scene,{thunder,gentle:reduced})
+  atmosphere=makeAtmosphere(scene)
   // Extra passes keep the same lights, so materials never switch programs.
   for(const light of [hemi,sun])light.layers.enableAll()
   live=liveReflections(renderer,scene,chunks.uniforms,atmosphere.sky)
@@ -317,6 +318,7 @@ export async function createGame(view,options,events){
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
   const cockpit=makeCockpit(options.team)
+  const roadPose={grade:0,preview:0}
   car.add(cockpit.mesh);reflective(car)
   car.traverse(o=>{
     if(o.isLight)o.layers.enableAll()
@@ -625,15 +627,14 @@ export async function createGame(view,options,events){
     renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*adapt):1)
     const exitLight=monaco&&!reduced?clamp(renderer.toneMappingExposure-exposure,-.33,.48)*env.day*(1-.6*env.rain):0
     const p=at(s,x,.028,carPoint),yaw=heading(s)+headingOffset
-    const lit=atmosphere.lightning.update(delta,env,camera.position,yaw,tunnel)
     // The cloud over the road is over the car too: less sun, nearly the same sky.
     moveClouds(env,delta,reduced)
     const overhead=cloudShade(p.x,p.z)
     sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)*(1-.72*overhead)
-    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)*(1-.1*overhead)+.92*tunnel+1.5*lit
+    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)*(1-.1*overhead)+.92*tunnel
     scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)*(1-.14*overhead)
-    const grade=(at(s+3,0,0,samplePoint).y-at(s-3,0,0,samplePoint).y)/6
-    front.set(Math.cos(yaw),grade*Math.cos(headingOffset),Math.sin(yaw)).normalize()
+    roadAttitude(s,x,headingOffset,reduced||c.air?0:c.speed,roadPose)
+    front.set(Math.cos(yaw),roadPose.grade,Math.sin(yaw)).normalize()
     side.crossVectors(front,up).normalize()
     sun.target.position.copy(p).addScaledVector(front,9)
     sun.position.copy(sun.target.position).add(lightVector)
@@ -660,9 +661,14 @@ export async function createGame(view,options,events){
     // heading rather than a point down the circuit prevents hairpin snaps.
     const settle=viewMode===drivingView
     const dt=repair?0:Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(inside?.047:.099)):1
-    const lean=reduced?0:clamp(c.load*.022,-.026,.026)
+    const lean=reduced?0:clamp(c.load*.014+c.bodyRoll*.68,-.032,.032)
     aim.copy(front)
-    if(c.air&&viewMode==='chase')aim.set(Math.cos(heading(s)+c.yaw),grade,Math.sin(heading(s)+c.yaw)).normalize()
+    if(c.air&&viewMode==='chase'){
+      roadAttitude(s,x,c.yaw,0,roadPose)
+      aim.set(Math.cos(heading(s)+c.yaw),roadPose.grade,Math.sin(heading(s)+c.yaw)).normalize()
+    }else if(!inside){
+      aim.y+=roadPose.preview*(viewMode==='chase'?.36:.86);aim.normalize()
+    }
     lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
     roll+=(lean-roll)*amount
     const spread=reduced?0:9*Math.pow(clamp(v/99,0,1),1.32)
@@ -696,6 +702,7 @@ export async function createGame(view,options,events){
     if(debris.update(c,delta))dirty=true
     if(fragments.update(c,delta))dirty=true
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
+    const suspension=motion&&!c.air?motion*c.pitch:0
     if(wheel&&!reduced)wheel.rotation.z=performance.now()*.000014
     // The powertrain is paused on the grid and on jacks, rain lights aren't.
     if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
@@ -704,23 +711,23 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.052-seat*.039).addScaledVector(bank,.876+shake-seat*.005).addScaledVector(side,roll*.32)
+      camera.position.copy(p).addScaledVector(front,-.052-seat*.039).addScaledVector(bank,.876+shake-seat*.005+motion*c.heave*.25).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
       const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
-      camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
+      camera.rotateX(eyePitch+roadPose.preview+suspension*.87+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
       camera.lookAt(focus.copy(p).addScaledVector(direction,22).addScaledVector(up,.78))
-      camera.rotateZ(roll*.3);camera.rotateX(jolt*.6+shake*.08)
+      camera.rotateZ(roll*.3);camera.rotateX(jolt*.6+shake*.08+suspension*.67)
     }else if(viewMode==='hood'){
       // Mount the front-nose camera at the tip of the nose, above the front
       // wing and clear of the halo and bodywork.
-      camera.position.copy(p).addScaledVector(front,2.5-.14*pull).addScaledVector(up,.6+shake*.5+jolt*.45).addScaledVector(side,roll*.16)
+      camera.position.copy(p).addScaledVector(front,2.5-.14*pull).addScaledVector(bank,.6+shake*.5+jolt*.45+2.5*suspension).addScaledVector(side,roll*.16)
       camera.lookAt(focus.copy(p).addScaledVector(direction,24).addScaledVector(up,.52))
-      camera.rotateZ(roll*.36);camera.rotateX(jolt*.6+shake*.08)
+      camera.rotateZ(roll*.36);camera.rotateX(jolt*.6+shake*.08+suspension)
     }else{
       const distance=8.65+Math.max(0,1.52-camera.aspect)*1.72+zoom*.087+pull*.84
       camera.position.copy(p).addScaledVector(direction,-distance).addScaledVector(up,2.68+shake*1.7+jolt)
@@ -744,7 +751,7 @@ export async function createGame(view,options,events){
     const glassWasActive=atmosphere.glass.active
     scene.fog.color.setRGB(...env.fogColor,T.SRGBColorSpace)
     scene.fog.density=env.rainFog*(1-.93*tunnel)
-    chunks.setConditions(env,delta,lit,exitLight)
+    chunks.setConditions(env,delta,exitLight)
     const wet=env.wet*(.04+.96*rainExposure(s,x))
     spray.update(delta,env,front,c.speed)
     if(running&&!c.air){
@@ -806,7 +813,7 @@ export async function createGame(view,options,events){
       if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false,eased?66:undefined)
       // One face of the surroundings per frame feeds paint, mirrors and glass.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
-      live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined)
+      live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined,tunnel)
       // Sunlit glow leaves gradually on the third step; floodlights keep theirs.
       const shine=eased>2?env.lamp:Math.max(env.lamp,.34*env.sunPower)
       glow=running&&eased?glow+clamp(shine-glow,-delta*.25,delta*.25):shine
@@ -1061,7 +1068,7 @@ export async function createGame(view,options,events){
       if(running){scheduleSignal();raf=requestAnimationFrame(tick)}
     },
     stop(){if(running)pausedAt=performance.now();running=false;clearTimeout(signalTimer);cancelAnimationFrame(raf);reset();quiet();showWeather(false)},
-    blur(){if(running){if(c.release&&!c.timed)reset();else events.pause()}},
+    blur(){if(running){if(c.release&&!c.timed&&!repair){reset();if(document.hidden)quiet()}else events.pause()}},
     setTyre(index){
       if(!running||!c||!tyres[index])return false
       const ok=changeTyres(c,tyres[index])
