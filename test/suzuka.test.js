@@ -32,8 +32,14 @@ test('Spectators stream across the start seam, simplify at distance and clean up
   update(length-1,false)
   const first=scene.children[0]
   assert.ok(first.visible)
+  assert.ok(first.geometry.getAttribute('joint').count>0)
+  const shadeCount=()=>scene.children.filter(m=>m.visible&&m.geometry.type==='ConeGeometry').length
+  assert.equal(shadeCount(),0)
+  update(length-1,false,{x:0},{rain:.85},.02)
+  assert.ok(shadeCount()>0)
   const full=first.geometry.index.count
-  update(98,true)
+  update(98,true,{x:0},{rain:1},.01)
+  assert.equal(shadeCount(),0)
   assert.ok(first.visible&&first.geometry.index.count<full)
   update(900,false)
   assert.equal(first.visible,false)

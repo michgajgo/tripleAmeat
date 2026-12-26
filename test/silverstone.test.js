@@ -4,7 +4,7 @@ import {gridGap} from '../standings.js'
 
 globalThis.localStorage={getItem:key=>key==='triple-track'?'silverstone':null}
 const {circuit,courseName}=await import('../circuit.js')
-const {grid,at,trackside,wrap,length,hill,heading,roadHalf,inZone,pitEntry,teamBox,pitWall,pitWallEnd,
+const {grid,at,trackside,wrap,length,hill,heading,roadHalf,inZone,pitEntry,teamBox,inPitBox,pitWall,pitWallEnd,
   pitWallStart,chunkCount,drsZones,barrierX,angleDelta,timingLine}=await import('../track.js')
 const {chunk,markerPlan,hasStand}=await import('../scenery.js')
 const {newCar,advance,fitTyres}=await import('../drive.js')
@@ -97,10 +97,12 @@ test('The pit divider and each assigned stall stay on the paved side',()=>{
     const c=newCar()
     Object.assign(c,{box:teamBox(slot),pit:true,s:teamBox(slot)-3.61,x:17.6,release:false,speed:23,boost:true})
     advance(c,{gas:1,brake:0,steer:0},{},()=>{},()=>{})
-    assert.ok(c.service&&!c.boost&&c.limiter)
+    assert.ok(!c.service&&!c.boost&&c.limiter)
+    for(let n=0;n<100&&!c.service;n++)advance(c,{gas:1,brake:0,steer:0},{},()=>{},()=>{})
+    assert.ok(c.service&&inPitBox(c.s,c.x,c.box))
     fitTyres(c,c.tyre,2.6)
     assert.ok(!c.service&&c.boxServed)
-    assert.ok(Math.abs(c.s-c.box)<=3.6&&wrap(c.s)<timingLine)
+    assert.ok(inPitBox(c.s,c.x,c.box)&&wrap(c.s)<timingLine)
   }
 })
 

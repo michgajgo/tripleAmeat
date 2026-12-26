@@ -4,6 +4,15 @@ export function summary(values){
  const q=p=>a[Math.ceil(n*p)-1],fps=b=>1000*b.length/b.reduce((x,y)=>x+y,0)
  return {fps:fps(a),low:fps(a.slice(-Math.ceil(n*.01))),low01:fps(a.slice(-Math.ceil(n*.001))),p50:q(.5),p95:q(.95),p99:q(.99),over33:a.filter(x=>x>33.3).length,over50:a.filter(x=>x>50).length}
 }
+// Return the most recent window even when the next write crosses index 0.
+export function recentFrames(frames,count,limit=1200){
+ const n=Math.min(count,limit,frames.length),end=count%frames.length||frames.length
+ if(end>=n)return frames.subarray(end-n,end)
+ const samples=new Float32Array(n)
+ samples.set(frames.subarray(frames.length-(n-end)))
+ samples.set(frames.subarray(0,end),n-end)
+ return samples
+}
 export function diagnostics(renderer,rate,streaming,pictureScale=()=>rate.scale){
  const gl=renderer.getContext(),canvas=renderer.domElement,info=renderer.info,auto=info.autoReset
  const panel=document.createElement('pre'),pending=[],frames=new Float32Array(450000)
@@ -38,6 +47,15 @@ export function diagnostics(renderer,rate,streaming,pictureScale=()=>rate.scale)
   copy.onclick=async()=>{text.value=report();text.hidden=false;try{await navigator.clipboard.writeText(text.value);copy.textContent='복사 완료'}catch{text.focus();text.select();copy.textContent='선택한 내용을 직접 복사하세요'}}
   sync();row.after(box)
  }
+ function hotkey(event){
+  if(event.key!=='F11'||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return
+  event.preventDefault()
+  if(event.repeat)return
+  toggle(!enabled)
+  const row=document.querySelector('.raceReport')
+  if(row){row.remove();install()}
+ }
+ window.addEventListener('keydown',hotkey)
  const observer=new MutationObserver(install)
  observer.observe(document.querySelector('dialog')?.parentElement||document.body,{childList:true,subtree:true})
  function restore(){clear();if(enabled)ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')}
@@ -71,9 +89,9 @@ export function diagnostics(renderer,rate,streaming,pictureScale=()=>rate.scale)
    if(now-last<750||!count)return
    last=now
    Object.assign(stats,{cpuSubmitMs:now-start,canvas:[canvas.width,canvas.height],estimatedPicture:[Math.round(canvas.width*scale),Math.round(canvas.height*scale)],scale,level:rate.level,capped:rate.capped,calls:info.render.calls,triangles:info.render.triangles,textures:info.memory.textures,geometries:info.memory.geometries,chunks:streaming?.()})
-   const n=Math.min(count,600),s=summary(frames.subarray(Math.max(0,Math.min(count,frames.length)-n),Math.min(count,frames.length)))
-   panel.textContent=`${s.fps.toFixed(1)} FPS · 1% ${s.low.toFixed(1)}\n프레임 ${s.p50.toFixed(1)} · p99 ${s.p99.toFixed(1)} ms\n≈${stats.estimatedPicture.join('×')} · ×${scale.toFixed(2)} −${rate.level} ${rate.capped?'기기 제한':''}\n제출 ${stats.cpuSubmitMs.toFixed(1)} · GPU ${stats.gpuMs?.toFixed(1)??'—'} ms\n호출 ${stats.calls} · 삼각형 ${(stats.triangles/1000).toFixed(0)}k\n구간 ${stats.chunks?.resident??'—'} · 로딩 ${stats.chunks?.loading??'—'}`
+   const s=summary(recentFrames(frames,count))
+   panel.textContent=`${s.fps.toFixed(1)} FPS · 1% ${s.low.toFixed(1)} · 0.1% ${s.low01.toFixed(1)}\n프레임 ${s.p50.toFixed(1)} · p99 ${s.p99.toFixed(1)} ms\n≈${stats.estimatedPicture.join('×')} · ×${scale.toFixed(2)} −${rate.level} ${rate.capped?'기기 제한':''}\n제출 ${stats.cpuSubmitMs.toFixed(1)} · GPU ${stats.gpuMs?.toFixed(1)??'—'} ms\n호출 ${stats.calls} · 삼각형 ${(stats.triangles/1000).toFixed(0)}k\n구간 ${stats.chunks?.resident??'—'} · 로딩 ${stats.chunks?.loading??'—'}`
   },
-  dispose(){toggle(false);observer.disconnect();canvas.removeEventListener('webglcontextlost',clear);canvas.removeEventListener('webglcontextrestored',restore);document.removeEventListener('visibilitychange',clear)}
+  dispose(){toggle(false);observer.disconnect();window.removeEventListener('keydown',hotkey);canvas.removeEventListener('webglcontextlost',clear);canvas.removeEventListener('webglcontextrestored',restore);document.removeEventListener('visibilitychange',clear)}
  }
 }

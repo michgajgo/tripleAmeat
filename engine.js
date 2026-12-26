@@ -128,6 +128,19 @@ export function quiet(){
   master.gain.cancelScheduledValues(t);master.gain.setValueAtTime(master.gain.value,t);master.gain.linearRampToValueAtTime(0,t+.015)
   previousGear=undefined
 }
+// Route the gantry signal through the existing mute, pause and SFX gains.
+export function signalSound(light,mix){
+  if(!playing||!audible()||mix.muted||document.hidden)return
+  const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain()
+  const release=light===6?.16:.077
+  osc.frequency.value=light===6?1030:760
+  gain.gain.setValueAtTime(0,t)
+  gain.gain.linearRampToValueAtTime(.088,t+.005)
+  gain.gain.exponentialRampToValueAtTime(.0001,t+release)
+  osc.connect(gain);gain.connect(effects)
+  osc.onended=()=>{osc.disconnect();gain.disconnect()}
+  osc.start(t);osc.stop(t+release)
+}
 // Short pneumatic bursts follow the jack, wheel nuts and release. Schedule
 // on the audio clock so the ratchet cadence survives slow rendering.
 export function pitSounds(duration,progress,mix){

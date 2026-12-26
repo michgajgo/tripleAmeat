@@ -1,8 +1,17 @@
 // The gantry and HUD share a monotonic clock, independent of physics catch-up.
 export const RED_MS=5000,GREEN_MS=5000
-export function startSignal(ms){
-  if(ms<0||ms>=RED_MS+GREEN_MS)return 0
-  return ms>=RED_MS?6:1+Math.floor(ms/1000)
+// Only local AI races vary the hold after the fifth red light. Time trials
+// and shared sessions preserve the fixed five-second clock.
+export const raceRedTime=(random=Math.random)=>4200+Math.floor(2800*random())
+export function raceSignal(ms,redMs){
+  if(ms<0||ms>=redMs+GREEN_MS)return 0
+  return ms>=redMs?6:Math.min(5,1+Math.floor(ms/1000))
+}
+export const startSignal=ms=>raceSignal(ms,RED_MS)
+export function nextSignal(ms,redMs){
+  if(ms<0)return 0
+  if(ms<4000)return 1000*(1+Math.floor(ms/1000))
+  return ms<redMs?redMs:redMs+GREEN_MS
 }
 
 // Clutch open: only the sound and wheel display follow the pedal. There is

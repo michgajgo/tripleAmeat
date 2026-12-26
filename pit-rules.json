@@ -1,0 +1,7 @@
+{
+  "speedKmh": {"spa": 100, "monaco": 100, "yas": 100, "suzuka": 100, "silverstone": 100},
+  "targetWidth": 1.5,
+  "entryDeceleration": 23,
+  "stallDeceleration": 17,
+  "alignmentSpeed": 4.5
+}

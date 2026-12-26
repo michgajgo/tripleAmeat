@@ -2,6 +2,9 @@
 import json
 import math
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from geometry import bpy, export, finish, Mesh, output
 
@@ -21,10 +24,10 @@ def convert(source):
         key = kind, tint
         if key not in groups:
             name = f'surface_{kind}_{tint:06x}'
-            glass, metal = kind in (8, 19), kind in (21, 24)
+            glass, metal = kind in (8, 19, 31), kind in (21, 24)
             colour = tuple(linear((tint >> shift) & 255) for shift in (16, 8, 0))
             mat = finish(name, colour, .75 if metal else .24 if glass else 0.,
-                         .16 if glass else .34 if metal else .72, 1.5 if kind == 16 else 0.)
+                         .16 if glass else .34 if metal else .72, 1.5 if kind in (16, 32) else 0.)
             mat.use_backface_culling = False
             groups[key] = Mesh(name, mat)
         group = groups[key]
@@ -45,7 +48,6 @@ def convert(source):
 
 
 if __name__ == '__main__':
-    from pathlib import Path
     directory = Path(sys.argv[-1]) if len(sys.argv) > 1 else output / 'Tracks'
     for course in ('spa', 'monaco', 'yas', 'suzuka', 'silverstone'):
         convert(directory / (course + '-landmarks.json'))

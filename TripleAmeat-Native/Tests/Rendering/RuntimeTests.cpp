@@ -18,9 +18,12 @@ int main() {
     assert(governor.current().level==0);
     using W=WeatherMaskManager;
     assert(W::exposure(Circuit::Suzuka,2321.)==0 && W::exposure(Circuit::Suzuka,4691.)==1.);
-    assert(W::exposure(Circuit::Monaco,1479.)==.5 && W::exposure(Circuit::Monaco,2620.)==0.);
+    assert(W::exposure(Circuit::Monaco,1477.)==.5 && W::exposure(Circuit::Monaco,2620.)==0.);
     assert(W::exposure(Circuit::Yas,4221.)==0. && W::exposure(Circuit::Yas,4240.)==1.);
     assert(W::exposure(Circuit::Yas,5260.,12.6)==0. && W::exposure(Circuit::Yas,5260.,0.)==1.);
+    assert(W::exposure(Circuit::Monaco,1480.)==0. && W::exposure(Circuit::Monaco,1900.)==0.);
+    assert(W::exposure(Circuit::Yas,5280.,12.)==0. && W::exposure(Circuit::Yas,0.,12.)==.25);
+    assert(W::exposure(Circuit::Yas,3.,12.)==1.);
     W road,covered;
     road.advance(60,60,1,120);
     for(int i=0;i<600;i++) covered.advance(.1,60,1,120);

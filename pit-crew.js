@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {at,pitBox,ease} from './track.js'
+import {at,pitBox,pitCentre,targetHalf,ease} from './track.js'
 import {paintedTexture,wordmark,type} from './apx-livery.js'
 import {teams} from './teams.js'
 import {reskin} from './team-paint.js'
@@ -14,23 +14,44 @@ export function serviceStage(t){
 
 // An individual pit stall is drawn in the same local coordinates as the car.
 export function makeStall(scene){
-  const g=new T.Group(),yellow=new T.MeshBasicMaterial({color:0xffd939})
-  const bar=(x,z,w,d)=>{
-    const m=new T.Mesh(new T.BoxGeometry(w,.012,d),yellow)
-    m.position.set(x,0,z);g.add(m)
+  // Project the paint onto the same two-metre road segments as the apron,
+  // including on sloped or curved grid slots. A single batched overlay.
+  const points=[],colors=[],indices=[]
+  function stripe(l,r,back,front,ink){
+    const base=points.length,color=new T.Color(ink)
+    for(const pair of [[l,back],[r,back],[r,front],[l,front]]){
+      points.push(pair);colors.push(color.r,color.g,color.b)
+    }
+    indices.push(base,base+1,base+2,base,base+2,base+3)
   }
-  for(const k of [-1,1]){
-    bar(k*2.39,0,.15,8);bar(0,k*3.93,4.9,.14)
-    bar(k*1.42,-1.54,.69,.12);bar(k*1.42,1.58,.69,.12)
-    const chevron=new T.Mesh(new T.BoxGeometry(.14,.012,1.04),yellow)
-    chevron.position.set(.37*k,0,3.14);chevron.rotation.y=-k*.84;g.add(chevron)
+  const gold=0xffd337,white=0xfff9d2,w=(pitBox.right-pitBox.left)/2,h=targetHalf
+  for(const sign of [-1,1]){
+    for(let j=-4;j<4;j++)stripe(sign*(w-.14),sign*w,j,j+1,gold)
+    stripe(-w+.14,w-.14,sign*3.86,4*sign,gold)
+    for(const axle of [-1.58,1.54])stripe(sign*1.06,sign*1.82,axle-.06,axle+.06,gold)
+    stripe(sign*h,sign*(h+.105),-h,h,white)
+    stripe(-h-.105,h+.105,sign*h,sign*(h+.105),white)
+    stripe(-.065,.065,sign*.13,sign*.52,white)
+    for(let i=0;i<3;i++)stripe(-.11,.11,sign*(1.3+.89*i),sign*(1.77+.89*i),gold)
   }
-  const pad=new T.Mesh(new T.PlaneGeometry(4.9,8),new T.MeshBasicMaterial({color:0x483d1e,transparent:true,opacity:.61,depthWrite:false}))
-  pad.rotation.x=-Math.PI/2;pad.position.y=-.008;g.add(pad);scene.add(g)
+  stripe(-.52,.52,-.065,.065,white)
+  for(let i=-3;i<=3;i++)stripe(i*.63-.19,i*.63+.19,-3.47,-3.29,gold)
+  const geo=new T.BufferGeometry(),position=new T.Float32BufferAttribute(new Float32Array(points.length*3),3)
+  geo.setAttribute('position',position);geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(indices)
+  const paint=new T.Mesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,toneMapped:false}))
+  const pad=new T.Mesh(new T.PlaneGeometry(w*2,8,1,8),new T.MeshBasicMaterial({color:0x6c5417,transparent:true,opacity:.52,depthWrite:false,side:T.DoubleSide}))
+  const g=new T.Group();g.add(paint,pad);scene.add(g)
   function set(s){
-    const x=(pitBox.left+pitBox.right)/2
-    g.position.copy(at(s,x,.054))
-    g.lookAt(at(s-2,x,.054))
+    function project(object,coords,y){
+      const attr=object.geometry.attributes.position
+      coords.forEach(([x,z],i)=>{
+        const pt=at(s+z,pitCentre+x,y)
+        attr.setXYZ(i,pt.x,pt.y,pt.z)
+      })
+      attr.needsUpdate=true;object.geometry.computeBoundingSphere()
+    }
+    project(paint,points,.052)
+    project(pad,Array.from({length:18},(_,i)=>[i%2?w:-w,4-(i>>1)]),.037)
   }
   return {set,group:g}
 }
