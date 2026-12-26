@@ -1,8 +1,10 @@
+import {lampState,lampHue} from './steering-lights.js'
+
 // Touch steering wheel. A drag turns it by the angle swept around the hub, so
 // the grip point never matters and a second finger is free for the pedals.
 const LOCK=Math.PI*.6
 
-export function bindWheel(element,onChange){
+export function bindWheel(element,onChange,reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
   const rim=element.querySelector('svg')
   let pointer=null,turn=0,previous=0,hub={x:0,y:0,r:1}
   const bearing=e=>Math.atan2(e.clientY-hub.y,e.clientX-hub.x)
@@ -44,17 +46,33 @@ export function bindWheel(element,onChange){
   }
   element.onkeyup=e=>{if(Object.hasOwn(arrows,e.key)&&pointer===null)release(true)}
   element.onblur=()=>{if(pointer===null)release(true)}
-  const display=['#rimGear','#rimSpeed','#rimCharge','#rimBar','#rimRev'].map(id=>element.querySelector(id))
-  let refresh=0
+  const [g,v,b,bar,rpm]=['#rimGear','#rimSpeed','#rimCharge','#rimBar','#rimRPM'].map(id=>element.querySelector(id))
+  const lights=element.querySelector('#rimLamps').children
+  let refresh=0,previousState=-1
   return {get value(){return turn/LOCK},update(now,c,gear,charge){
-    if(element.hidden||now<refresh)return
+    if(element.hidden)return
+    // Use the cockpit's timing, including side warnings, even between LCD refreshes.
+    const state=lampState(c,now*.001,reduced)
+    if(state!==previousState){
+      for(let i=0;i<lights.length;i++){
+        const hue=lampHue(state,i)
+        if(previousState<0||hue!==lampHue(previousState,i))lights[i].setAttribute('fill','#'+hue.toString(16).padStart(6,'0'))
+      }
+      previousState=state
+    }
+    if(now<refresh&&g.textContent===gear)return
     refresh=now+65
-    const [g,v,b,bar,rev]=display
-    const speed=String(Math.round(Math.abs(c.speed)*3.6))
-    if(g.textContent!==gear)g.textContent=gear
+    const speed=String(Math.round(Math.abs(c.speed)*3.6)),revs=String(Math.round(c.rpm))
+    if(g.textContent!==gear){
+      g.textContent=gear;g.setAttribute('fill',gear==='R'?'#ff4147':'#f3f6ff')
+    }
     if(v.textContent!==speed)v.textContent=speed
-    if(b.textContent!==String(charge)){b.textContent=charge;bar.setAttribute('d',`M-40 12h${charge*.8}`)}
-    rev.setAttribute('d',`M-43 -49l${Math.max(0,Math.min(87,(c.rpm-6200)/72))} .01`)
+    if(rpm.textContent!==revs)rpm.textContent=revs
+    if(b.textContent!==String(charge)){
+      const color=charge>10?'#35f477':'#ff4147'
+      b.textContent=String(charge);b.setAttribute('fill',color)
+      bar.setAttribute('stroke',color);bar.setAttribute('d',`M-40 12h${charge*.8}`)
+    }
   },clear(){
     if(pointer!==null&&element.hasPointerCapture(pointer))element.releasePointerCapture(pointer)
     release(false)

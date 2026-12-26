@@ -127,19 +127,24 @@
               <g stroke="url(#machined)" stroke-width="3"><circle cx="75" cy="-42" r="9" fill="currentColor"/><circle cx="58" cy="-26" r="7" fill="#f4b82c"/><circle cx="58" cy="-6" r="7" fill="#18bd97"/><circle cx="58" cy="14" r="7" fill="#9327ec"/></g>
               <path d="M69-22v45" stroke="#b5c2cd" stroke-width="3" stroke-dasharray="2 3"/>
             </g>
-            <linearGradient id="rev"><stop stop-color="#22ee84"/><stop offset=".35" stop-color="#22ee84"/><stop offset=".36" stop-color="#fb3434"/><stop offset=".7" stop-color="#f33438"/><stop offset=".71" stop-color="#67cfff"/></linearGradient>
           </defs>
           <use href="#wheelSide" color="#ff3637"/><use href="#wheelSide" color="#176fff" transform="scale(-1 1)"/>
           <rect x="-49" y="-59" width="98" height="85" rx="8" fill="#0d1016" stroke="#434752" stroke-width="2"/>
-          <path d="M-43-49H44" stroke="#41424a" stroke-dasharray="4 2" stroke-width="5"/>
-          <path id="rimRev" d="M-43-49H44" stroke="url(#rev)" stroke-dasharray="4 2" stroke-width="5"/>
-          <rect x="-43" y="-39" width="86" height="58" rx="3" fill="#050811" stroke="#52606b"/>
-          <path d="M-42-25H42M-15-38V9M15-38V9" stroke="#3c4d62"/>
-          <g fill="white" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="700">
-            <g font-size="10"><text x="-75" y="-39">DRS</text><text x="75" y="-39">PIT</text><text x="-29" y="-28">KM/H</text><text y="-28">GEAR</text><text x="29" y="-28">ERS</text></g>
-            <text id="rimSpeed" x="-29" y="0" font-size="18">0</text><text id="rimGear" y="4" font-size="32">N</text><text id="rimCharge" x="29" y="0" font-size="17" fill="#5ce5ff">100</text>
+          <g id="rimLamps" fill="#17191b" stroke="#4b4e55" stroke-width=".7">
+            <circle cx="-12" cy="-49" r="3.6"/><circle cy="-49" r="3.6"/><circle cx="12" cy="-49" r="3.6"/>
+            <circle cx="-22" cy="-49" r="2.6"/><circle cx="22" cy="-49" r="2.6"/>
+            <circle cx="-29" cy="-49" r="2.6"/><circle cx="29" cy="-49" r="2.6"/>
+            <circle cx="-36" cy="-49" r="2.6"/><circle cx="36" cy="-49" r="2.6"/>
+            <circle cx="-43" cy="-49" r="2.6"/><circle cx="43" cy="-49" r="2.6"/>
+            <circle cx="-55" cy="-43" r="3.6"/><circle cx="55" cy="-43" r="3.6"/>
           </g>
-          <path d="M-40 12H40" stroke="#27313a" stroke-width="6"/><path id="rimBar" d="M-40 12H40" stroke="#55e9a2" stroke-width="6"/>
+          <rect x="-43" y="-39" width="86" height="58" rx="3" fill="#050811" stroke="#52606b"/>
+          <path d="M-42-25H42M-15-38V9M15-38V9" stroke="#a6b0bd"/>
+          <g fill="#f3f6ff" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800">
+            <g font-size="10"><text x="-75" y="-39">DRS</text><text x="75" y="-39">PIT</text><text x="-29" y="-28">KM/H</text><text id="rimRPM" y="-28" fill="#ff4147">3800</text><text x="29" y="-28">ERS</text></g>
+            <text id="rimSpeed" x="-29" y="0" font-size="18">0</text><text id="rimGear" y="4" font-size="32">N</text><text id="rimCharge" x="29" y="0" font-size="17" fill="#35f477">100</text>
+          </g>
+          <path d="M-40 12H40" stroke="#27313a" stroke-width="6"/><path id="rimBar" d="M-40 12H40" stroke="#35f477" stroke-width="6"/>
           <use href="#controlDial" transform="translate(-42 39) rotate(-37)" color="#1553bd"/><use href="#controlDial" transform="translate(0 43) rotate(20)" color="#eabc27"/><use href="#controlDial" transform="translate(42 39) rotate(-8)" color="#0ab582"/>
         </svg>
       </div><div class="steer"><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>

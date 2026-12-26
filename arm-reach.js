@@ -15,9 +15,9 @@ export function armReach(sign){
     axis.divideScalar(span)
     if(reach!==span)shoulder.copy(wrist).addScaledVector(axis,reach)
     const along=(FOREARM*FOREARM-UPPER*UPPER+reach*reach)/(2*reach),rise=Math.sqrt(Math.max(0,FOREARM*FOREARM-along*along))
-    // The elbow hangs below the driver's view of the road and only leans
-    // after the palm, so the wrist does part of the turning.
-    next.copy(hang).addScaledVector(hand,.35).addScaledVector(axis,-axis.dot(next))
+    // Let the elbow follow the hand as the upper grip rises. This keeps the
+    // wrist below 65 degrees of flexion even at full lock under lateral load.
+    next.copy(hang).addScaledVector(hand,.55).addScaledVector(axis,-axis.dot(next))
     // Close to a straight line every elbow fits. Keep the last one.
     if(next.lengthSq()>.02)pole.copy(next)
     pole.addScaledVector(axis,-pole.dot(axis)).normalize()

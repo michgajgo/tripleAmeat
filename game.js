@@ -15,6 +15,7 @@ import {landscape,markerPlan} from './scenery.js'
 import {at,trackside,clamp,heading,wrap,pitStart,teamBox,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
 import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
+import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
@@ -422,7 +423,7 @@ export async function createGame(view,options,events){
     view.dot.setAttribute('transform',`translate(${project(at(s,x,0,samplePoint))})`)
   }
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
-  let ghostRoster=[],solid=false,gridSlot=0,local=null
+  let ghostRoster=[],ownId=null,solid=false,gridSlot=0,local=null
   const respond=raceResponse(scene,view.root.querySelector('#flagNotice'),()=>{dirty=true},reduced)
   let remote=null,sharedFlags=false,cleared=new Set(),receivedAt=0
   function setFlags(enabled){
@@ -463,6 +464,8 @@ export async function createGame(view,options,events){
     g.marker.setAttribute('fill',g.color)
   }
   function setGhosts(players=[],selfId=null,physical=false){
+    ownId=selfId
+    if(c&&!local&&selfId==null)c.rank=null
     gridSlot=players.find(p=>p.id===selfId)?.slot??0
     if(solid!==physical){
       for(const id of ghosts.keys())dropGhost(id)
@@ -709,13 +712,14 @@ export async function createGame(view,options,events){
     // The powertrain is paused on the grid and on jacks, rain lights aren't.
     if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
     animateCar(c,delta,inside,env)
+    lapDelta.sample(c,repair?.elapsed||0)
     cockpit.mesh.visible=inside
     if(inside){
-      if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced)&&!v)dirty=true
+      if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
       camera.position.copy(p).addScaledVector(front,-.052-seat*.039).addScaledVector(bank,.876+shake-seat*.005).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
-      const eyePitch=-.084-.019*clamp(camera.aspect-1.4,0,1)
+      const eyePitch=-.129-.019*clamp(camera.aspect-1.4,0,1)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
@@ -888,10 +892,14 @@ export async function createGame(view,options,events){
     telemetry.repaired(duration);pulse(.4,45)
   }
   let prevS,prevX,prevYaw
+  const lapDelta=makeLapDelta(length)
+  function finishLap(seconds){
+    lapDelta.finish(seconds);events.lap(seconds)
+  }
   function simulate(duration){
     acc+=duration
     while(acc>=step){
-      prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,events.lap,pulse)
+      prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,finishLap,pulse)
       if(env.field&&!c.air&&!c.service)env.field.pass(c.s-1.58,c.x,c.speed,step)
       if(debris.hit(c)){foamSound(c.foam);pulse(.12,24)}
       const wheelHit=debris.hitWheel(c)
@@ -1077,7 +1085,14 @@ export async function createGame(view,options,events){
     conditionsState(){return conditions.snapshot()},
     syncConditions(state){conditions.applySnapshot(state);if(c)updateSurface(c,conditions.env);return conditions.env},
     contact(hit){if(solid&&running&&!gridLocked&&!c.service){rivalImpact(c,hit);pulse(clamp(hit?.force||0,0,1),85);dirty=true}},
-    ranks(rows){rows.forEach((row,i)=>{const ghost=ghosts.get(row?.id);if(ghost)ghost.rank=i+1})},
+    ranks(rows){
+      if(c&&ownId!=null)c.rank=null
+      rows.forEach((row,i)=>{
+        if(c&&ownId!=null&&row?.id===ownId)c.rank=i+1
+        const ghost=ghosts.get(row?.id)
+        if(ghost)ghost.rank=i+1
+      })
+    },
     setGhosts,
     peerState,
     get running(){return running}

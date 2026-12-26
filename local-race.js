@@ -55,6 +55,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
   function paint(){
     const rows=field.slice().sort(order)
     rows.forEach((r,i)=>{r.rank=i+1})
+    car.rank=me.rank
     report(rows,Math.min(laps,car.lap),time,finished)
     displayAt=time+.12
   }
