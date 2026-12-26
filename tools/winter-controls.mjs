@@ -38,21 +38,23 @@ try{
   })
   await page.goto(url)
   await page.waitForSelector('#loading',{state:'hidden'})
-  assert.ok(await page.locator('#steeringWheel').isVisible())
+  assert.ok(await page.locator('[data-input=left]').isVisible())
+  assert.equal(await page.locator('#steeringWheel,#stick').count(),0)
+  assert.equal(await page.evaluate(()=>Object.hasOwn(JSON.parse(localStorage.getItem('triple-settings')),'stick')),false)
   const cdp=await page.context().newCDPSession(page)
-  const point=async(selector,id,dx=0,dy=0)=>{
+  const point=async(selector,id)=>{
     const {x,y,width,height}=await page.locator(selector).boundingBox()
-    return {id,x:x+width*(.5+dx),y:y+height*(.5+dy)}
+    return {id,x:x+width/2,y:y+height/2}
   }
-  const gas=await point('[data-input=gas]',2),start=await point('#steeringWheel',1,-.32,0),end=await point('#steeringWheel',1,-.2,-.29)
+  const gas=await point('[data-input=gas]',2),left=await point('[data-input=left]',1)
   const send=(type,touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints})
-  await send('touchStart',[start,gas]);await send('touchMove',[end,gas])
+  await send('touchStart',[left,gas])
+  await page.waitForSelector('[data-input=left].held')
   await page.waitForSelector('[data-input=gas].held')
-  await page.waitForFunction(()=>+document.querySelector('#steeringWheel').getAttribute('aria-valuenow')>10)
   await snap('turn');await send('touchEnd',[])
-  assert.equal(await page.getAttribute('#steeringWheel','aria-valuenow'),'0')
-  await page.keyboard.down('ArrowUp');await page.waitForFunction(()=>+document.querySelector('#rimSpeed').textContent>4)
-  await page.keyboard.up('ArrowUp');await snap('wheel')
+  await page.waitForSelector('.pads .held',{state:'detached'})
+  await page.keyboard.down('ArrowUp');await page.waitForFunction(()=>+document.querySelector('#velocity .speed').textContent>4)
+  await page.keyboard.up('ArrowUp');await snap('buttons')
   for(const [key,label] of [['snowLight','적은 눈'],['snowMedium','중간 눈'],['snowHeavy','많은 눈']]){
     await page.tap('#weather');await page.waitForSelector('#weatherMenu')
     if(key==='snowLight')await snap('picker')

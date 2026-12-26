@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {makeVisor} from './visor.js'
+import {makeLightning} from './lightning.js'
 import {snowfall} from './snow-effects.js'
 import {cloudUniforms,cloudPattern,cloudHeight,cloudSpread} from './clouds.js'
 
@@ -7,7 +8,8 @@ const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uDetail,probe;
+uniform float daylight,dusk,cloud,rain,night,uDetail,probe,flash;
+uniform vec3 flashDir;
 varying vec3 vDir;
 ${cloudPattern}
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -82,6 +84,12 @@ void main(){
     col=mix(col,cloudCol,mask*mix(.88,1.,cloud));
   }
   col=mix(col,fogColor,(1.-smoothstep(-.035,.14,dir.y))*(.30+rain*.48));
+  if(flash>.001&&probe<.5){
+    // The strike lights the cloud base from inside, strongest around the bolt.
+    float near=max(dot(dir,flashDir),0.);
+    float lump=.55+.6*fbmLow(dir.xz/(max(dir.y,0.)+.22)*2.3+7.);
+    col+=flash*vec3(.62,.70,.95)*lump*(.10+.34*pow(near,3.)+.55*pow(near,22.))*smoothstep(-.03,.12,dir.y);
+  }
   if(probe>.5){
     // Captured for reflections in linear light, where the sun outshines white.
     col=sRGBTransferEOTF(vec4(max(col,vec3(0.)),1.)).rgb;
@@ -206,12 +214,12 @@ function skyLighting(){
   return map
 }
 
-export function makeAtmosphere(scene){
+export function makeAtmosphere(scene,{thunder,gentle}={}){
   scene.environment=skyLighting()
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
       fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
-      uDetail:{value:1},probe:{value:0},...cloudUniforms},
+      uDetail:{value:1},probe:{value:0},flash:{value:0},flashDir:{value:new T.Vector3(1,0,0)},...cloudUniforms},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
   // Draw at far depth after opaque scenery, so hidden sky pixels cost no cloud shading.
@@ -221,6 +229,8 @@ export function makeAtmosphere(scene){
     makeRainLayer(scene,2200,{box:33,width:.016,len:.83,near:false,alpha:.62},1337),
     makeRainLayer(scene,840,{box:12.5,width:.026,len:.91,near:true,alpha:.66},4243)
   ]
+  const lightning=makeLightning(scene,{thunder,gentle})
+  skyMat.uniforms.flash=lightning.flash;skyMat.uniforms.flashDir=lightning.direction
   const glass=makeVisor()
   const snow=snowfall(scene)
   const tint=new T.Vector3()
@@ -252,5 +262,5 @@ export function makeAtmosphere(scene){
     snow(env,cameraPosition,visible?cover:1,elapsed,drift,Math.abs(car?.speed||0),detail)
     glass.update(env,dt,visible&&inside,cover,car?.speed??0,car?.load??0,reduced,wake,car?.accel||0)
   }
-  return {update,sky,rain:rainLayers[0].mesh,glass,clear:glass.clear}
+  return {update,sky,rain:rainLayers[0].mesh,glass,lightning,clear(){glass.clear();lightning.clear()}}
 }

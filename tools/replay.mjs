@@ -129,8 +129,8 @@ async function open(course,quality,night=false,rain=false,ai=false,mobile=false)
     window.setup=data
     let seed=47291
     Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-    localStorage.setItem('triple-settings',JSON.stringify({quality:data.quality,version:9,fixTime:false,fixWeather:false,stick:data.wheel?'wheel':'buttons'}))
-  },{quality,night,rain,ai,wheel:mode==='winter'})
+    localStorage.setItem('triple-settings',JSON.stringify({quality:data.quality,version:11,fixTime:false,fixWeather:false}))
+  },{quality,night,rain,ai})
   if(mode==='fallback'){
     await page.route('**/*.glb',route=>route.fulfill({status:200,body:'invalid model for fallback test'}))
   }

@@ -68,6 +68,32 @@ export function trackFragments(scene,small,dust){
     }
     owner.stoneCarry=carry
   }
+  // Torn grass and clods. Wet ground comes up as mud, dry ground as dust.
+  const turf=[0x4f6b2a,0x3c5522,0x6a7a3a,0x5a4128,0x47321f,0x6e5233]
+  function clods(c,dt){
+    const speed=Math.abs(c.speed)
+    if(speed<3||dt<=0)return
+    const yaw=c.yaw+(c.condition.rotation||0),cs=Math.cos(yaw),sn=Math.sin(yaw)
+    const slip=clamp(c.wheelSlip+c.skid+(c.condition.slide||0),0,1.4)
+    for(let i=0;i<4;i++){
+      const share=c.ground.grass[i]
+      if(!share)continue
+      c.turfCarry=(c.turfCarry||0)+dt*share*Math.min(74,speed*.62*(1+2.1*slip))*(small?.5:1)
+      const side=i%2?1:-1,z=i<2?1.54:-1.58,wx=c.x+side*.84*cs+z*sn,station=c.s+z*cs-side*.84*sn
+      while(c.turfCarry>=1){
+        c.turfCarry--
+        const back=-c.speed*(.03+.24*rnd()),out=side*(.3+rnd()*1.7)+(rnd()-.5)*(2+7*slip),up=.5+speed*(.012+.06*rnd()**2)
+        at(station-c.speed*Math.min(dt,.045)*rnd(),wx+(rnd()-.5)*.36,0,point)
+        const earth=rnd()<.34+.3*c.wet
+        emit('turf',station,.05,cs*back-sn*out,sn*back+cs*out,up,.008+.032*rnd()**2,turf[earth?3+cursor%3:cursor%3])
+        if(c.wet<.3&&cursor%4===0){
+          const a=heading(station)+yaw
+          dust?.spawn(point.x,point.y+.12,point.z,-Math.sin(a)*out*.5,up*.5,Math.cos(a)*out*.5,
+            .7+rnd()*.5,.5+slip*.5,Math.min(.62,speed/80)*(1-c.wet/.3))
+        }
+      }
+    }
+  }
   // Project the actual landing onto the local branch (also at Suzuka's
   // crossover). Require several sizable stones in the same patch of road.
   function landed(f){
@@ -93,6 +119,7 @@ export function trackFragments(scene,small,dust){
     clock+=dt
     if(!c.pit&&(!c.air||c.air.settling))gravel(c,dt,c.s,c.x,c.yaw+(c.condition.rotation||0),c.speed,
       c.condition.broken,c.wet,c.wheelSlip+c.skid,c.yaw-c.slipAngle)
+    if(!c.pit&&(!c.air||c.air.settling))clods(c,dt)
     let n=0
     if(!cursor)return false
     for(const f of pool){
@@ -189,45 +216,4 @@ export function makeSmoke(scene,max=88,dust=false){
     points.visible=any
   }
   return {spawn,update,clear(){age.set(life);alpha.fill(0);points.visible=false},get active(){return points.visible}}
-}
-
-// One dynamic line buffer for a contact burst, shared across restarts.
-export function makeSparks(scene){
-  const count=48,points=new Float32Array(count*6),speed=new Float32Array(count*3)
-  const geometry=new T.BufferGeometry()
-  const attr=new T.BufferAttribute(points,3).setUsage(T.DynamicDrawUsage)
-  geometry.setAttribute('position',attr)
-  const mat=new T.LineBasicMaterial({color:0xffb441,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
-  const lines=new T.LineSegments(geometry,mat)
-  lines.frustumCulled=false;lines.visible=false;scene.add(lines)
-  let age=1
-  return function update(dt,p,side,front,car){
-    if(car.spark){
-      age=0
-      const edge=car.strikeSide??Math.sign(car.x)
-      geometry.setDrawRange(0,2*Math.ceil(count*car.spark))
-      for(let i=0;i<count;i++){
-        const along=(car.strikeAlong??0)*2.08+Math.random()*.52-.26,drift=Math.random()*7,forward=car.speed*Math.random()*.44
-        points[i*6]=p.x+side.x*edge+front.x*along
-        points[i*6+1]=p.y+.24
-        points[i*6+2]=p.z+side.z*edge+front.z*along
-        speed[i*3]=front.x*forward-side.x*edge*drift
-        speed[i*3+1]=Math.random()*4
-        speed[i*3+2]=front.z*forward-side.z*edge*drift
-      }
-      car.spark=0
-    }
-    age+=dt
-    lines.visible=age<.32
-    if(!lines.visible)return
-    mat.opacity=1-age/.32
-    for(let i=0;i<count;i++){
-      speed[i*3+1]-=dt*12
-      for(let j=0;j<3;j++){
-        const k=i*6+j,v=speed[i*3+j]
-        points[k]+=dt*v;points[k+3]=points[k]-.012*v
-      }
-    }
-    attr.needsUpdate=true
-  }
 }

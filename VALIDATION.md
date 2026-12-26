@@ -66,7 +66,7 @@ iPad Air M3 Safari에서 주소 뒤에 `?diagnostics=1`을 붙이고 고화질�
 
 - `conditions.js`가 강설과 물막·얼음·적설·슬러시를 따로 적분한다. 기본 자동 날씨는 기존 다섯 가지이다. 눈을 직접 선택하면 자동 선택에도 눈이 포함되고, 다른 날씨 직접 선택이나 맑음 고정으로 해제된다.
 - `snow-field.js`에서 코스 거리·횡위치로 노출과 통행 흔적을 조회한다. `drive.js`와 `local-race.js`가 같은 접지 함수를 쓰고 `tyre-heat.js`는 표면과 내부를 냉각한다. `race-pits.js`와 `race-control.js`에 타이어 선택과 폭설 통제 속도를 반영했다. `multiplayer.js`는 방장 날씨를 전달하고 온라인에서 지연된 바퀴 자국은 외관만 바꾼다.
-- `scenery.js`, `snow-effects.js`, `atmosphere.js`, `visor.js`, `spray.js`는 적설과 입자, 차폐, 안개, 서리, 타이어 분진을 표시한다. `engine.js`와 `surface-audio.js`에서 바람과 타이어 소리를 합성한다. `index.html`, `wheel.js`, `driving.css`, `cockpit.js`에서 터치 핸들과 콕핏을 갱신한다. `FORMULA.md`에 Blender와 Meshopt 재생성 순서 및 라이선스를 적었다.
+- `scenery.js`, `snow-effects.js`, `atmosphere.js`, `visor.js`, `spray.js`는 적설과 입자, 차폐, 안개, 서리, 타이어 분진을 표시한다. `engine.js`와 `surface-audio.js`에서 바람과 타이어 소리를 합성한다. `touch.js`에서 화면 버튼과 페달을 처리하고, `cockpit.js`에서 3D 운전대를 갱신한다. `FORMULA.md`에 Blender와 Meshopt 재생성 순서 및 라이선스를 적었다.
 - Three.js r180 WebGL 2 + GLSL. 고화질은 그림자·반사·광원 번짐과 고밀도 눈, 중간은 제한된 반사와 기기별 그림자, 성능 우선은 접지 그림자와 적은 입자를 사용한다. 자동은 부하가 크면 보조 패스와 디테일을 줄이고 내부 크기를 조정한다. 저사양에서도 접지와 서리 규칙은 같다. `tools/gpu-lab.html?webgpu=1`은 개발용 재질 실험이며 게임은 WebGPU로 구동되지 않는다.
 - 기본 139개 → 154개 통과, 실패 0. `npm ci`, `npm test`, `npm run build` 사용. 상대 주소 `./` 및 `/tripleAmeat/` 경로로 검사했다. 큰 번들 경고가 남는다. 디코더·GLB·지형 작업 경로는 같은 출처에서 제공된다. 지형 캐시의 구버전·누락·손상 검사는 `test/apex.test.js`, 방장과 늦은 참가자는 모의 통신 `test/multiplayer.test.js`에서 확인했다. 실제 공개 랭킹에 테스트 기록을 올리지 않았다.
 

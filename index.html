@@ -17,6 +17,12 @@
   <meta property="og:locale" content="ko_KR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/home-180.png">
+  <link rel="manifest" href="/game.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TRIPLE A">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" as="image" href="/road.webp" crossorigin>
   <link rel="stylesheet" href="/race.css">
   <script type="module" src="/touch.js"></script>
@@ -111,43 +117,7 @@
       </button>
     </div>
     <div class="touch pads">
-      <div id="stick" hidden><i></i></div><div id="steeringWheel" role="slider" tabindex="0" aria-label="핸들" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" hidden>
-        <svg viewBox="-132 -132 264 264" aria-hidden="true">
-          <defs>
-            <linearGradient id="alcantara"><stop stop-color="#090a0d"/><stop offset=".38" stop-color="#373941"/><stop offset=".7" stop-color="#18191e"/><stop offset="1" stop-color="#040508"/></linearGradient>
-            <linearGradient id="machined" x2=".3" y2="1"><stop stop-color="#faf9ef"/><stop offset=".42" stop-color="#777c84"/><stop offset=".64" stop-color="#262b39"/><stop offset="1" stop-color="#a8aeb5"/></linearGradient>
-            <pattern id="cloth" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><rect width="6" height="6" fill="#101116"/><path d="M0 0h3v3H0zm3 3h3v3H3z" fill="#202228"/></pattern>
-            <g id="controlDial"><circle r="18" fill="#070811" stroke="#6a7283"/><circle r="15" fill="none" stroke="#f3f5f6" stroke-width="3" stroke-dasharray="1.1 3.61"/><path d="M-13 6A14 14 0 0 1 0-14" fill="none" stroke="#38ccfc" stroke-width="4"/><path d="M4-13A14 14 0 0 1 14 0" fill="none" stroke="#fa573a" stroke-width="4"/><circle r="10" fill="currentColor"/><rect x="-4" y="-12" width="8" height="22" rx="3" fill="url(#alcantara)" stroke="#050606"/><path d="M0-12v6" stroke="#fff" stroke-width="2"/></g>
-            <g id="wheelSide">
-              <path d="M75-47L106-47 109 33 86 47Z" fill="url(#machined)"/>
-              <path d="M65-55Q102-73 111-47C120-20 108-19 111 1S114 57 68 51L63 38Q92 41 89 21L87-20Q91-43 70-38Z" fill="url(#alcantara)" stroke="#050609" stroke-width="4"/>
-              <path d="M74-55Q102-63 106-45C114-18 103-16 108 8Q113 52 67 46" fill="none" stroke="#b39966" stroke-width="1.5" stroke-dasharray="3 2"/>
-              <path d="M42-54 74-58Q96-59 88-37L75-13 69 35Q65 60 41 62H0V-58Z" fill="url(#cloth)" stroke="#08090c" stroke-width="3"/>
-              <path d="M23-55 76-57Q96-57 85-32L74-17" fill="none" stroke="#e1be79" stroke-width="2"/>
-              <g stroke="url(#machined)" stroke-width="3"><circle cx="75" cy="-42" r="9" fill="currentColor"/><circle cx="58" cy="-26" r="7" fill="#f4b82c"/><circle cx="58" cy="-6" r="7" fill="#18bd97"/><circle cx="58" cy="14" r="7" fill="#9327ec"/></g>
-              <path d="M69-22v45" stroke="#b5c2cd" stroke-width="3" stroke-dasharray="2 3"/>
-            </g>
-          </defs>
-          <use href="#wheelSide" color="#ff3637"/><use href="#wheelSide" color="#176fff" transform="scale(-1 1)"/>
-          <rect x="-49" y="-59" width="98" height="85" rx="8" fill="#0d1016" stroke="#434752" stroke-width="2"/>
-          <g id="rimLamps" fill="#17191b" stroke="#4b4e55" stroke-width=".7">
-            <circle cx="-12" cy="-49" r="3.6"/><circle cy="-49" r="3.6"/><circle cx="12" cy="-49" r="3.6"/>
-            <circle cx="-22" cy="-49" r="2.6"/><circle cx="22" cy="-49" r="2.6"/>
-            <circle cx="-29" cy="-49" r="2.6"/><circle cx="29" cy="-49" r="2.6"/>
-            <circle cx="-36" cy="-49" r="2.6"/><circle cx="36" cy="-49" r="2.6"/>
-            <circle cx="-43" cy="-49" r="2.6"/><circle cx="43" cy="-49" r="2.6"/>
-            <circle cx="-55" cy="-43" r="3.6"/><circle cx="55" cy="-43" r="3.6"/>
-          </g>
-          <rect x="-43" y="-39" width="86" height="58" rx="3" fill="#050811" stroke="#52606b"/>
-          <path d="M-42-25H42M-15-38V9M15-38V9" stroke="#a6b0bd"/>
-          <g fill="#f3f6ff" text-anchor="middle" font-family="Barlow Condensed,sans-serif" font-weight="800">
-            <g font-size="10"><text x="-75" y="-39">DRS</text><text x="75" y="-39">PIT</text><text x="-29" y="-28">KM/H</text><text id="rimRPM" y="-28" fill="#ff4147">3800</text><text x="29" y="-28">ERS</text></g>
-            <text id="rimSpeed" x="-29" y="0" font-size="18">0</text><text id="rimGear" y="4" font-size="32">N</text><text id="rimCharge" x="29" y="0" font-size="17" fill="#35f477">100</text>
-          </g>
-          <path d="M-40 12H40" stroke="#27313a" stroke-width="6"/><path id="rimBar" d="M-40 12H40" stroke="#35f477" stroke-width="6"/>
-          <use href="#controlDial" transform="translate(-42 39) rotate(-37)" color="#1553bd"/><use href="#controlDial" transform="translate(0 43) rotate(20)" color="#eabc27"/><use href="#controlDial" transform="translate(42 39) rotate(-8)" color="#0ab582"/>
-        </svg>
-      </div><div class="steer"><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
+      <div class="steer"><button data-input="left" aria-label="왼쪽 조향"><i data-lucide="chevron-left"></i></button><button data-input="right" aria-label="오른쪽 조향"><i data-lucide="chevron-right"></i></button></div>
       <div><button data-input="brake" aria-label="제동, 정차 후 길게 누르면 후진"><span aria-hidden="true"></span><b id="brakeLabel">제동</b></button><button data-input="gas"><span aria-hidden="true"></span>가속</button></div>
     </div>
   </main>

@@ -143,6 +143,27 @@ export function rival(lateral,along,speed,relative){
   spatial.positionX.setTargetAtTime(lateral,t,.04)
   spatial.positionZ.setTargetAtTime(-along,t,.04)
 }
+// A close strike cracks before it rolls; a distant one is only the roll. Late
+// echoes come back from the clouds at uneven intervals.
+export function thunder(metres,cover=0){
+  if(!audible()||!foamNoise)return
+  const now=ctx.currentTime,close=Math.max(0,Math.min(1,1-(metres-900)/4300))
+  const pan=ctx.createStereoPanner(),dull=ctx.createBiquadFilter()
+  pan.pan.value=Math.random()*1.1-.55;dull.type='lowpass';dull.frequency.value=(340+2600*close*close)*(1-.7*cover)
+  dull.connect(pan).connect(effects)
+  let pending=0
+  const roll=(start,length,hz,gain)=>{
+    const src=ctx.createBufferSource(),band=ctx.createBiquadFilter(),amp=ctx.createGain(),t=now+start
+    src.buffer=foamNoise;src.loop=true;band.type='lowpass';band.Q.value=.7;band.frequency.value=hz
+    amp.gain.setValueAtTime(0,t);amp.gain.linearRampToValueAtTime(gain,t+Math.min(.16,length*.18))
+    amp.gain.exponentialRampToValueAtTime(.0005,t+length)
+    src.connect(band).connect(amp).connect(dull);src.start(t,Math.random()*2);src.stop(t+length+.02)
+    pending++
+    src.onended=()=>{if(!--pending)pan.disconnect()}
+  }
+  if(close>.45)roll(0,.24,3600,.85*close)
+  for(let i=0,t=.03;i<6;i++){roll(t,1.5+Math.random()*1.7,150-i*13,(.95+.75*close)*(1-.12*i));t+=.22+Math.random()*.55}
+}
 // A hollow slap, several short fibre snaps, then a thin trailing air sound.
 export function foamSound({speed,side}){
   if(!audible()||!foamNoise)return

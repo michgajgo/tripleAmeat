@@ -19,7 +19,9 @@ import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
-import {makeSparks,makeSmoke,trackFragments} from './effects.js'
+import {makeSmoke,trackFragments} from './effects.js'
+import {makeSparks,plankContact} from './underbody.js'
+import {heatDiscs} from './brakes.js'
 import {makeSpray} from './spray.js'
 import {rivalImpact,advance,step,newCar,toggleDRS,fitTyres,changeTyres,updateSurface,toggleBoost,boostAvailable,energyPercent,towToBox} from './drive.js'
 import {packCondition,servicePlan,serviceClock,setDurability,limping} from './damage.js'
@@ -27,7 +29,7 @@ import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
 import {tyres} from './tyres.js'
-import {foamSound,motor,quiet,rival,pitSounds} from './engine.js'
+import {foamSound,thunder,motor,quiet,rival,pitSounds} from './engine.js'
 import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -40,7 +42,6 @@ import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate,HIGH_FLOOR} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
 import {makePicture} from './picture.js'
-import {bindWheel} from './wheel.js'
 import {diagnostics} from './diagnostics.js'
 
 // Three normally descends into hidden nodes even when they aren't drawn.
@@ -93,7 +94,7 @@ export async function createGame(view,options,events){
   ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
-  atmosphere=makeAtmosphere(scene)
+  atmosphere=makeAtmosphere(scene,{thunder,gentle:reduced})
   // Extra passes keep the same lights, so materials never switch programs.
   for(const light of [hemi,sun])light.layers.enableAll()
   live=liveReflections(renderer,scene,chunks.uniforms,atmosphere.sky)
@@ -114,7 +115,7 @@ export async function createGame(view,options,events){
   let repair=null,inspection=null
   const telemetry=makeTelemetry(view.root),health=view.root.querySelector('#health')
   car.traverse(m=>{if(m.isMesh&&!m.material.transparent){m.castShadow=true;m.receiveShadow=true}})
-  const sparks=makeSparks(scene)
+  const sparks=makeSparks(scene,coarse||software)
   const tilt=new T.Quaternion(),mount=new T.Quaternion(),inverse=new T.Quaternion(),pivot=new T.Vector3(),flightAngles=new T.Euler()
   const smoke=makeSmoke(scene,software||options.quality==='low'?56:108)
   const spray=makeSpray(scene,software||coarse)
@@ -204,8 +205,6 @@ export async function createGame(view,options,events){
   const action={KeyA:'left',KeyD:'right',ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake'}
   function reset(){
     keys.clear()
-    if(pointer!==null&&stick.hasPointerCapture(pointer))stick.releasePointerCapture(pointer)
-    pointer=null;analog=0;stick.firstChild.style.transform='';steering.clear()
     touches.clear();changes.length=0
   }
   const pictureScale=()=>options.quality==='auto'||options.quality==='high'?frameRate.scale:1
@@ -245,32 +244,10 @@ export async function createGame(view,options,events){
     if(gamepad.buttons[4]?.pressed&&!buttons[4])pressBoost()
     for(let i=0;i<gamepad.buttons.length;i++)buttons[i]=gamepad.buttons[i].pressed
   }
-  const stick=document.querySelector('#stick')
-  let pointer=null,center=0,analog=0
-  function moveStick(e){
-    if(pointer!==e.pointerId)return
-    analog=clamp((e.clientX-center)/48,-1,1)
-    stick.firstChild.style.transform='translateX('+(center-stick.getBoundingClientRect().left+analog*48-22)+'px)'
-    recordInput()
-  }
-  stick.onpointerdown=e=>{
-    if(pointer!==null)return
-    pointer=e.pointerId;stick.setPointerCapture(pointer)
-    const r=stick.getBoundingClientRect()
-    center=options.stick==='fixed'?r.left+r.width/2:e.clientX
-    moveStick(e)
-  }
-  stick.onpointermove=moveStick
-  stick.onlostpointercapture=e=>{
-    if(e.pointerId!==pointer)return
-    pointer=null;analog=0;stick.firstChild.style.transform='';recordInput()
-  }
-  const steering=bindWheel(document.querySelector('#steeringWheel'),recordInput)
   function readInput(target){
     function pressed(id){return Number(keys.has(id)||touches.pressed(id))}
-    const axis=steering.value||analog||gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
+    const axis=gamepad?.axes[0]||0,rawSens=clamp(Number(options.sensitivity)||1,.5,2)
     const btnSteer=pressed('right')-pressed('left')
-    // Stick input gets the same fine/quick response curve as touch steering.
     const d=options.deadzone,u=clamp((Math.abs(axis)-d)/(1-d),0,1)
     const padSteer=Math.sign(axis)*Math.pow(u*(1-options.curve+options.curve*u*u),1/rawSens)
     target.steer=btnSteer||padSteer
@@ -587,7 +564,8 @@ export async function createGame(view,options,events){
         g.rig.group.translateY(-.36);g.rig.group.position.y+=elevation
       }
       g.rig.group.visible=true
-      g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out)
+      g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out,g.bot?.discs)
+      if(!elevation&&!service&&!motion.pit&&gap<150)sparks.scrape(g,delta,ghostAt,ghostSide,ghostFront,v,plankContact(s,v,false,env.wet))
       if(!elevation&&gap<64&&Math.max(env.wet,env.snowCover)>.012){
         const wet=Math.max(env.wet,env.snowCover*.78)*(.04+.96*rainExposure(s,x))
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
@@ -639,32 +617,43 @@ export async function createGame(view,options,events){
     hemi.groundColor.setRGB(env.hemiGround[0],env.hemiGround[1],env.hemiGround[2],T.SRGBColorSpace)
     const tunnel=tunnelDepth(s)
     // Gradual eye adaptation confined to the physical scene, never the HUD.
-    const exposure=1.008+.095*env.night+.04*env.cloud+.17*tunnel
-    renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*3.9):1)
+    // Pupils open slowly in the dark and close fast, so daylight at the exit
+    // glares for a moment before the picture settles.
+    const openExposure=1.008+.095*env.night+.04*env.cloud
+    const exposure=openExposure+tunnel*(.17+.4*env.day*(1-.5*env.cloud))
+    const adapt=exposure>renderer.toneMappingExposure?1.7:3.4
+    renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*adapt):1)
+    const exitLight=monaco&&!reduced?clamp(renderer.toneMappingExposure-exposure,-.33,.48)*env.day*(1-.6*env.rain):0
     const p=at(s,x,.028,carPoint),yaw=heading(s)+headingOffset
+    const lit=atmosphere.lightning.update(delta,env,camera.position,yaw,tunnel)
     // The cloud over the road is over the car too: less sun, nearly the same sky.
     moveClouds(env,delta,reduced)
     const overhead=cloudShade(p.x,p.z)
     sun.intensity=env.sunIntensity*(1-.504*shade)*(1-.97*tunnel)*(1-.72*overhead)
-    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)*(1-.1*overhead)+.92*tunnel
+    hemi.intensity=env.hemiIntensity*(1-.45*shade)*(1-.7*tunnel)*(1-.1*overhead)+.92*tunnel+1.5*lit
     scene.environmentIntensity=env.envIntensity*(1-.589*shade)*(1-.79*tunnel)*(1-.14*overhead)
     const grade=(at(s+3,0,0,samplePoint).y-at(s-3,0,0,samplePoint).y)/6
     front.set(Math.cos(yaw),grade*Math.cos(headingOffset),Math.sin(yaw)).normalize()
     side.crossVectors(front,up).normalize()
     sun.target.position.copy(p).addScaledVector(front,9)
     sun.position.copy(sun.target.position).add(lightVector)
-    const lampBase=Math.floor(wrap(s)/lampSpacing)*lampSpacing
+    // Reuse the four light slots for the two closest ceiling fixtures.
+    // Their reach fades at each end of the interval so a moving car never
+    // catches a reflection jumping from the rail behind it to the one ahead.
+    const gallery=tunnel>0,interval=gallery?6:lampSpacing
+    const lampBase=gallery?Math.floor((s-3)/6)*6+3:Math.floor(wrap(s)/lampSpacing)*lampSpacing
     const rainSoftness=1-.25*clamp(env.rain/.55,0,1)
     const lampGain=(env.lamp*rainSoftness*(1-tunnel)+tunnel)*(options.quality==='low'?0:1)*(coarse?42:60)
     if(!lampGain)for(const lamp of lampLights)lamp.intensity=0
     else for(let k=0;k<2;k++){
-      const station=lampBase+k*lampSpacing>=length?0:lampBase+k*lampSpacing
+      const station=lampBase+k*interval>=length?0:lampBase+k*interval
       const along=wrap(s-station+length*.5)-length*.5
-      const falloff=Math.exp(-.5*(along/24)**2)
+      const falloff=gallery?1-(along/6)**2:Math.exp(-.5*(along/24)**2)
       for(let side=0;side<2;side++){
-        const i=k*2+side
-        trackside(station,(side?1:-1)*(lampX-5),11.2-tunnel*5.7,lampLights[i].position)
-        lampLights[i].intensity=lampGain*falloff
+        const light=lampLights[k*2+side]
+        if(monaco)light.color.setHex(gallery?(station%12<6?0xffd298:0xc1dfff):0xffe6c8)
+        trackside(station,(side?1:-1)*(gallery?2.91:lampX-5),gallery?5.54:11.2,light.position)
+        light.intensity=lampGain*falloff
       }
     }
     // Two low-pass stages on a unit boom. Looking along the car's actual
@@ -707,7 +696,6 @@ export async function createGame(view,options,events){
     if(debris.update(c,delta))dirty=true
     if(fragments.update(c,delta))dirty=true
     const gear=c.gear<0?'R':Math.abs(v)<.3?'N':String(c.gear)
-    if(options.stick==='wheel')steering.update(now,c,gear,energyPercent(c))
     if(wheel&&!reduced)wheel.rotation.z=performance.now()*.000014
     // The powertrain is paused on the grid and on jacks, rain lights aren't.
     if(gridLocked||repair||c.release)updateRear(c.rear,delta,0,false,false,0,0,c.raining)
@@ -719,7 +707,9 @@ export async function createGame(view,options,events){
       camera.position.copy(p).addScaledVector(front,-.052-seat*.039).addScaledVector(bank,.876+shake-seat*.005).addScaledVector(side,roll*.32)
       camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
-      const eyePitch=-.129-.019*clamp(camera.aspect-1.4,0,1)
+      // In landscape, frame the opening between the halo and the cowl. The
+      // top of the wheel stays visible without filling the middle of the view.
+      const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
       camera.rotateX(eyePitch+motion*clamp(c.accel*.00052,-.017,.006)+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
@@ -754,7 +744,7 @@ export async function createGame(view,options,events){
     const glassWasActive=atmosphere.glass.active
     scene.fog.color.setRGB(...env.fogColor,T.SRGBColorSpace)
     scene.fog.density=env.rainFog*(1-.93*tunnel)
-    chunks.setConditions(env,delta)
+    chunks.setConditions(env,delta,lit,exitLight)
     const wet=env.wet*(.04+.96*rainExposure(s,x))
     spray.update(delta,env,front,c.speed)
     if(running&&!c.air){
@@ -792,11 +782,16 @@ export async function createGame(view,options,events){
       }
     }else smokeAcc=1
     dust.update(delta,.35+.65*env.lightLevel)
-    sparks(delta,p,side,front,c)
+    const grounded=running&&!c.pit&&!repair&&!c.release&&(!c.air||c.air.settling)
+    sparks.scrape(c,delta,p,side,front,v,grounded?plankContact(s,v,c.kerb,wet):0)
+    if(c.spark)sparks.strike(p,side,front,c)
     const smokeWasActive=smoke.active
     smoke.update(delta,.3+.68*clamp(env.lightLevel,0,1)+.09*env.lamp)
     const envKey=`${env.lamp>.04?Math.floor(performance.now()/1000):0}/${Math.round(env.time*4800)}/${env.weather}/${Math.round(env.cloud*40)}/${Math.round(env.rain*40)}/${Math.round(env.wet*40)}/${Math.round(env.lamp*20)}/${env.fixedTime?1:0}/${env.fixedWeather?1:0}`
     const {wake,changed}=updateGhosts(now,Math.min(delta,.05),economical)
+    const hadSparks=sparks.active
+    sparks.update(delta)
+    if(hadSparks||sparks.active||Math.abs(exitLight)>.005)dirty=true
     atmosphere.update(env,camera.position,delta,true,options.quality==='high'?eased>1?.75:1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside||env.snowRate>.005)dirty=true
     // Only drifting clouds change while parked on a dry grid. Input, lights
@@ -929,6 +924,7 @@ export async function createGame(view,options,events){
     if(repair){
       previous=t;changes.length=0
       const active=Math.min(elapsed,.15)
+      if(active)heatDiscs(c,0,active,0,env.airTemp)
       local?.advance(Math.min(active,repair.duration-repair.elapsed))
       serviceClock(repair,repair.elapsed+active)
       if(repair.progress>=1)finishRepair()
@@ -991,12 +987,9 @@ export async function createGame(view,options,events){
     start(fresh,conditionState,config){
       if(running)return
       if(inspection){inspection.close();inspection=null}
-      stick.hidden=!['fixed','floating'].includes(options.stick)
-      document.querySelector('#steeringWheel').hidden=options.stick!=='wheel'
-      document.querySelector('.steer').style.display=options.stick==='buttons'?'':'none'
       if(conditionState)conditions.applySnapshot(conditionState)
       if(fresh){
-        repair=null;awaitBrakeRelease=false;debris.clear();fragments.clear();crew.hide();telemetry.reset()
+        repair=null;awaitBrakeRelease=false;debris.clear();fragments.clear();sparks.clear();crew.hide();telemetry.reset()
         sharedGrid=Number.isFinite(conditionState?.startAt)
         gridLocked=true
         spray.clear();atmosphere.clear();chunks.field.clear()
