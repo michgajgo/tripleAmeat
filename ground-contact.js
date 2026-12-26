@@ -1,5 +1,5 @@
 import {monaco,yas,silverstone} from './circuit.js'
-import {onDeck,apronEnd,pitEntry,roadHalf,runoff,steeringCurve,wrap,clamp,tracksideX} from './track.js'
+import {onDeck,inGallery,apronEnd,pitEntry,roadHalf,runoff,steeringCurve,wrap,clamp,tracksideX} from './track.js'
 import {pool,rainExposure} from './wet-grip.js'
 
 const G=9.81,trackWidth=1.68,inertia=1.5
@@ -27,7 +27,7 @@ export function wheelPatch(car,i,yaw=car.yaw,out={}){
   out.edge=clamp((distance+.15)/width,0,1)
   if(!out.edge)return out
   const overlap=clamp(distance/width,0,1),bend=steeringCurve[s],turn=Math.abs(bend)>.00165
-  out.kerb=turn&&!onDeck(s)?overlap*clamp((1.16-distance)/width,0,1):0
+  out.kerb=turn&&!onDeck(s)&&!inGallery(s)?overlap*clamp((1.16-distance)/width,0,1):0
   let loose=0
   if(!monaco&&!yas&&!onDeck(s)){
     const start=silverstone&&turn&&bend*x<0&&!runoff(s)?Math.abs(tracksideX(s,Math.sign(x)*10.72))-roadHalf:

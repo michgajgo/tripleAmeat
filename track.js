@@ -1,4 +1,5 @@
-import {route as points,length,timingLine,suzuka,monaco,yas,silverstone} from './circuit.js'
+import pitRules from './pit-rules.json' with {type:'json'}
+import {circuit,route as points,length,timingLine,suzuka,monaco,yas,silverstone} from './circuit.js'
 import silverstoneHeight from './silverstone-height.json' with {type:'json'}
 import suzukaHeight from './suzuka-height.json' with {type:'json'}
 import profile from './profile.json' with {type:'json'}
@@ -21,6 +22,10 @@ export const lampSpacing = monaco?32:yas?40:silverstone?48:52
 export const lampX = monaco?7.66:14.7 + WIDEN
 export const lampHeight = 15.2
 export const piscineBridge=2620
+export const inGallery=s=>monaco&&s>=1480&&s<1900
+export function galleryCover(s){
+  return monaco?clamp(Math.min(s-1474,1906-s)/6,0,1):0
+}
 export const wrap = s => (s%length+length)%length
 export const clamp = (n,a,b)=>Math.max(a,Math.min(b,n))
 // Projected centreline: Tomislav Bacinger, f1-circuits, MIT. Keep the long straights straight.
@@ -87,7 +92,7 @@ export function pitDip(s){
 export function pitCover(s,x){
   if(!yas||x<9.13||x>20.3)return 0
   const u=wrap(s+120)-120
-  return clamp(Math.min(u+44,-u)/5,0,1)
+  return clamp(Math.min(u+47,3-u)/4,0,1)
 }
 export function at(s,lateral=0,up=0,out=new Vector3()){
   if(yas&&lateral>=9.13&&lateral<=20.3)up+=pitDip(s)
@@ -124,7 +129,18 @@ export const pitEntry=silverstone?5058:suzuka?5490:monaco?3032:yas?4970:6668,pit
 export const apronEnd=silverstone?210:monaco?128:yas?146:370
 export const pitWall=s=>s>=pitWallStart||s<pitWallEnd
 export const teamBox=slot=>pitStart-9*slot
-export const inPitBox=(s,x,box=pitStart)=>Math.abs(s-box)<=3.6&&x>=pitBox.left+.6&&x<=pitBox.right-.6
+export const pitCentre=(pitBox.left+pitBox.right)/2
+export const targetHalf=pitRules.targetWidth/2
+export const pitLimitKmh=pitRules.speedKmh[circuit]
+export const inPitBox=(s,x,box=pitStart)=>Math.abs(s-box)<=targetHalf&&Math.abs(x-pitCentre)<=targetHalf
+
+export function pitGuidance(s,x,box){
+  const ds=box-s,dx=pitCentre-x
+  if(ds>26)return `내 피트 박스까지 ${Math.ceil(ds)} m · 오른쪽 노란 네모`
+  const along=ds>targetHalf?`앞으로 ${ds.toFixed(1)} m`:ds< -targetHalf?`후진 ${(-ds).toFixed(1)} m`:'앞뒤 정렬 완료'
+  const side=Math.abs(dx)<=targetHalf?'중앙 정렬':`${dx>0?'오른쪽':'왼쪽'} ${Math.abs(dx).toFixed(1)} m`
+  return `${along} · ${side}`
+}
 export const drsZones=silverstone?[{start:984,end:1598},{start:3960,end:4620}]:suzuka?[{start:5660,end:270}]:yas?[{start:1500,end:2370},{start:2673,end:3400}]:monaco?[{start:3003,end:105}]:[{start:1131+305,end:2171},{start:6657+30,end:124}]
 export const inZone=s=>drsZones.some(z=>z.start<z.end?s>=z.start&&s<z.end:s>=z.start||s<z.end)
 export function ease(t){const x=clamp(t,0,1);return x*x*(3-2*x)}
@@ -156,10 +172,14 @@ const escapeLanes=silverstone&&[
   for(const [from,to,w] of ranges)width=Math.max(width,w*ease(Math.min(s-from,to-s)/Math.min(95,(to-from)*.45)))
   return width
 }))
-const tapered=suzuka||silverstone
-const leftMargin=tapered&&insideMargin(-1),rightMargin=tapered&&insideMargin(1)
+const leftMargin=insideMargin(-1),rightMargin=insideMargin(1)
 export function tracksideX(s,x){
-  if(tapered&&Math.abs(x)>roadHalf){
+  if(Math.abs(x)>roadHalf){
+    if(yas){
+      const distance=x<0?Math.abs(s-2446):Math.min(Math.abs(s-2508),Math.abs(s-4159))
+      const factor=.22+.78*ease((distance-12)/28)
+      x=Math.sign(x)*(roadHalf+(Math.abs(x)-roadHalf)*factor)
+    }
     const limits=x<0?leftMargin:rightMargin
     const i=Math.floor(s),a=limits[wrap(i)],b=limits[wrap(i+1)]
     const margin=a+(b-a)*(s-i)
@@ -177,18 +197,14 @@ export function tracksideX(s,x){
     const knee=.42*margin
     return Math.sign(x)*(roadHalf+(w<=knee?w:knee+(margin-knee)*Math.tanh((w-knee)/(margin-knee))))
   }
-  if(!yas||Math.abs(x)<=roadHalf)return x
-  const distance=x<0?Math.abs(s-2446):Math.min(Math.abs(s-2508),Math.abs(s-4159))
-  if(distance>=40)return x
-  const factor=.22+.78*ease((distance-12)/28)
-  return Math.sign(x)*(roadHalf+(Math.abs(x)-roadHalf)*factor)
+  return x
 }
 export const trackside=(s,x=0,y=0,out)=>terrainPoint(s,tracksideX(s,x),y,out)
 export function pitX(s){
   const u=s>=pitEntry?s-length:s
   if(silverstone&&s<apronEnd)return 12.6-8.6*ease((s-52)/158)
   if((monaco||yas)&&s<apronEnd)return 12.6-9*ease((s-20)/108)
-  return 12+WIDEN+3.5*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
+  return 12+WIDEN+(pitCentre-12-WIDEN)*ease((s-pitStart+43)/43)*(1-ease((s-pitStart)/40))-4.3*ease((u-80)/134)-2.9*ease((u-271)/102)
 }
 // Smoothly taper the apron. Keep pavement beyond the full steered body, not just the lane centre.
 export function pitOuter(s){return s>=pitEntry?19.7+WIDEN:Math.max(10.6+WIDEN,pitX(s)+2.9,19.7+WIDEN-9.1*ease((s-pitWallEnd)/85))}

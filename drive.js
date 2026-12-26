@@ -2,13 +2,14 @@ import {rearSignals,updateRear} from './rear-signals.js'
 import {waterLift,surfaceGrip} from './wet-grip.js'
 import {snowGrip} from './snow-field.js'
 import {monaco} from './circuit.js'
-import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
+import {onDeck,inGallery,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {regulatedDistance} from './race-control.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
 import {speedPlan,lateralGrip} from './trajectory.js'
 import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './damage.js'
-import {pitStart} from './track.js'
+import pitRules from './pit-rules.json' with {type:'json'}
+import {pitStart,pitWallStart,pitCentre,pitLimitKmh,targetHalf} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 import {launch,flightStep} from './flight.js'
 import {freshGround,groundForces} from './ground-contact.js'
@@ -33,7 +34,7 @@ export function motorAssist(c,v,grip,fraction,dt){
   if(c.energy<.001)c.energy=0
   return .92*c.ersPower/(mass*shaftSpeed)
 }
-export const pitSpeed=100/3.6
+export const pitSpeed=pitLimitKmh/3.6
 const reverseSpeed=11.2
 const ratios=[0,31.5,43,54,65.5,75,85,92,101]
 const approach=(value,target,time)=>value+(target-value)*step/time
@@ -49,7 +50,7 @@ export function rivalImpact(c,hit){
   if(severe>.12){c.drs=false;c.eligible=false}
   if(hit.dv>.1&&c.release)c.release=false
   const sign=c.speed<0?-1:1
-  c.speed=sign*clamp(sign*(c.speed+clamp(hit.dv,-104,26)),0,c.limiter?pitSpeed:Math.abs(c.speed)+6)
+  c.speed=sign*clamp(sign*(c.speed+clamp(hit.dv,-104,26)),0,c.limiter?Math.max(Math.abs(c.speed),pitSpeed):Math.abs(c.speed)+6)
   c.push=clamp(c.push+hit.dx,-.8,.8)
   c.rebound=clamp(c.rebound+c.push*.07,-.16,.16)
   c.hit=force;c.spark=force;c.wall=1;c.impact=Math.max(c.impact,.24*force)
@@ -181,6 +182,19 @@ function selectDirection(c,input){
   }else c.reverseHold=0
 }
 
+// Brake on a distance curve once the driver has actually chosen the lane.
+// A late entry may still be above the limiter at the stripe. Keep applying
+// the brakes instead of deleting the remaining kinetic energy in one tick.
+function pitBrake(c,v,reverse){
+  const room=c.s>=pitEntry?Math.max(0,pitWallStart-c.s-5):0
+  let target=reverse?reverseSpeed:Math.sqrt(pitSpeed**2+2*pitRules.entryDeceleration*room)
+  const gap=(c.box-c.s)*(reverse?-1:1)
+  if(!c.boxServed&&gap>0&&gap<42&&Math.abs(c.x-pitCentre)<1.65){
+    target=Math.min(target,Math.sqrt(pitRules.alignmentSpeed**2+2*pitRules.stallDeceleration*Math.max(0,gap-targetHalf-2)))
+  }
+  return clamp((v-target+1.2)/3.2,0,1)
+}
+
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
   const lead=Math.max(3,Math.round(v*(.25+.21*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
@@ -231,7 +245,7 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   c.manualBrake=approach(c.manualBrake,brake,brake>c.manualBrake?.017:.04)
   c.lockSmoke=Math.max(smoke,c.lockSmoke-.0085)
   const rule=!reverse&&!c.pit?c.control:null
-  const auto=Math.max(autoBrake&&!reverse&&!c.pit&&!off?assistedBrake(c,i,v):0,rule?clamp((v-rule.cap+.3)/5,0,1):0)
+  const auto=c.pit?pitBrake(c,v,reverse):Math.max(autoBrake&&!reverse&&!off?assistedBrake(c,i,v):0,rule?clamp((v-rule.cap+.3)/5,0,1):0)
   c.brake=approach(c.brake,Math.max(brake,auto),brake>.1?.062:.129)
   c.braking=c.brake>.045
   c.gas=approach(c.gas,throttle*(1-clamp(c.brake*5,0,1)),.076)
@@ -254,7 +268,7 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const brakeMargin=clamp(1-Math.max(auto,c.brake)/.045,0,1)
   const cap=reverse?reverseSpeed:c.limiter?pitSpeed:rule?rule.cap:speedLimit(c.drs,deploy)
   // Coast down from boost or DRS without an instantaneous speed cut.
-  const maxSpeed=limp?Math.max(v,limpSpeed):reverse||c.limiter?cap:Math.max(v,cap)
+  const maxSpeed=limp?Math.max(v,limpSpeed):reverse?cap:Math.max(v,cap)
   c.ersPower=0
   let assist=0
   if(deploy&&brakeMargin>0&&v<=cap){
@@ -295,9 +309,10 @@ function pitLane(c){
   // heading changes or snapping to a pit path are applied here.
   c.pit=(c.s>=pitEntry||c.s<pitWallEnd)&&c.x>=9.65+WIDEN
   c.limiter=c.pit&&pitWall(c.s)
-  if(c.limiter)c.speed=Math.min(c.speed,pitSpeed)
   if(c.pit){c.boost=false;c.drs=false;c.eligible=false;c.ersPower=0;c.rear.flame=0}
-  if(!c.pit||c.air||!inPitBox(c.s,c.x,c.box)){c.boxServed=false;return}
+  // Don't offer a second repair for nudging across the small target after release.
+  if(!c.pit||Math.abs(c.s-c.box)>4)c.boxServed=false
+  if(!c.pit||c.air||!inPitBox(c.s,c.x,c.box))return
   if(!c.boxServed){
     Object.assign(c,{service:true,speed:0,accel:0,gas:0,brake:0,braking:false,gear:1,reverseHold:0})
   }
@@ -343,7 +358,7 @@ export function advance(c,input,options,lapCompleted,pulse){
     c.spin-=c.speed*step/.364;c.frontSpin-=c.speed*step/.364
   }else powertrain(c,input,i,Math.abs(c.speed),off,pulse,options.autoBrake!==false)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&!onDeck(i)&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&!onDeck(i)&&!inGallery(i)&&Math.abs(steeringCurve[i])>.00165
   c.rough=off||c.kerb
   suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))
@@ -364,7 +379,7 @@ export function advance(c,input,options,lapCompleted,pulse){
 // The unfinished lap is forfeited and the ordinary damage service is owed.
 export function towToBox(c){
   c.repairBudget=Math.max(.01,c.control?.budget??0)
-  c.s=c.box;c.x=17.5;c.pit=c.limiter=c.service=true;c.boxServed=false
+  c.s=c.box;c.x=pitCentre;c.pit=c.limiter=c.service=true;c.boxServed=false
   c.air=null;c.speed=c.yaw=c.accel=c.gas=c.steer=c.slip=c.slipAngle=c.turnRate=0
   c.drs=c.eligible=c.boost=c.timed=c.launch=false;c.control=null
   c.progress=c.elapsed=0;c.condition.rotation=0;c.recovery=(c.recovery||0)+1

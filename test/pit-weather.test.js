@@ -197,3 +197,28 @@ test('Gravel texture rolls continuously at mobile sample rates with independent 
     }
   }
 })
+
+test('Standing water still matters while a fast medium-tyre pass remains controllable',()=>{
+  for(const dt of [step,.01]){
+    const car={}
+    let peak=0,side=0
+    for(let i=0;i<5/dt;i++){
+      waterLift(car,1200+83*dt*i,1,83,1,1,'M',.25,dt)
+      slideStep(car,dt,1)
+      peak=Math.max(peak,Math.abs(car.rotation||0)*180/Math.PI)
+      side=Math.max(side,Math.abs(car.drift||0))
+    }
+    assert.ok(peak>1&&peak<2.5&&side<.7,JSON.stringify({dt,peak,side}))
+  }
+})
+test('Wet emergency stops reward rain tyres and retain the dry braking distance',()=>{
+  function stop(wet,code){
+    const c=Object.assign(newCar(),{s:1450,x:0,release:false,speed:65,wet,rain:wet,tyre:tyres.find(t=>t.code===code)})
+    for(let tick=0;tick<3000&&c.speed>1;tick++)advance(c,{gas:0,brake:1,steer:0},{autoBrake:false},()=>{},()=>{})
+    assert.ok(c.speed<=1)
+    return c.progress
+  }
+  const dry=stop(0,'M'),wet=stop(1,'M'),intermediate=stop(1,'I'),full=stop(1,'W')
+  assert.ok(Math.abs(dry-58.616)<.08)
+  assert.ok(dry<full&&full<intermediate&&intermediate<wet&&wet<76)
+})

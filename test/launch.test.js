@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {startSignal,seatLoad,gridRev} from '../launch.js'
+import {startSignal,raceSignal,raceRedTime,nextSignal,seatLoad,gridRev} from '../launch.js'
 import {newCar} from '../drive.js'
 
 test('Red lights allow progressive free revs but isolate the wheels, energy and timing',()=>{
@@ -32,5 +32,21 @@ test('The cockpit eases back under power and returns at the same rate on slow an
     assert.ok(seatLoad(load,brake,1/fps)>.7)
     for(let i=0;i<fps*2;i++)load=seatLoad(load,brake,1/fps)
     assert.ok(load<.002)
+  }
+})
+
+test('Variable AI hold advances all five lights without an early release or a busy timer',()=>{
+  for(const random of [0,.1,.5,.999999]){
+    const end=raceRedTime(()=>random)
+    assert.ok(end>=4200&&end<7000)
+    let t=-1
+    for(let i=1;i<=6;i++){
+      t=nextSignal(t,end)
+      assert.equal(raceSignal(t,end),i)
+    }
+    assert.equal(t,end)
+    assert.equal(raceSignal(end-1,end),5)
+    assert.equal(raceSignal(end+4999,end),6)
+    assert.equal(raceSignal(nextSignal(t,end),end),0)
   }
 })

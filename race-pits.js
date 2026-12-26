@@ -1,11 +1,11 @@
-import {clamp,ease,length,wrap,apronEnd,pitEntry,pitWallStart,pitWallEnd,pitWall,teamBox,roadHalf,inPitBox} from './track.js'
+import {clamp,ease,length,wrap,apronEnd,pitEntry,pitWallStart,pitWallEnd,pitWall,teamBox,roadHalf,inPitBox,pitCentre} from './track.js'
 import {servicePlan,serviceClock,newCondition,limping} from './damage.js'
 import {capacity,pitSpeed} from './drive.js'
 import {tyres} from './tyres.js'
 import {freshHeat} from './tyre-heat.js'
 import {updateRear} from './rear-signals.js'
 
-const lane=12.55,bay=17.5
+const lane=12.55,bay=pitCentre
 const gap=(s,from)=>wrap(s-from+length/2)-length/2
 const boxes=Math.min(9,Math.floor((teamBox(0)-pitWallStart-26)/9))
 export const serviceBox=slot=>teamBox(1+(slot%boxes))
@@ -74,7 +74,7 @@ export function pitDrive(r,field,dt,weather){
   }
   const max=limping(r.condition)?60/3.6:pitSpeed
   const target=wait?0:Math.min(max,Math.sqrt(38*room))
-  r.v=clamp(v+clamp(target-v,-23*dt,(limping(r.condition)?4:10)*dt),0,divided?pitSpeed:Math.max(max,v))
+  r.v=clamp(v+clamp(target-v,-23*dt,(limping(r.condition)?4:10)*dt),0,Math.max(max,v))
   const ds=Math.min(room,r.v*dt)
   r.br=r.v<v||wait;r.lateral=clamp((x-r.x)/dt,-8,8)
   r.x+=r.lateral*dt;r.travel=Math.atan2(r.lateral,Math.max(6,r.v));r.yaw=r.travel;r.st=clamp(r.travel,-1,1)

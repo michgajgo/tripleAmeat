@@ -4,7 +4,11 @@ import {at,heading,piscineBridge as crossing} from './track.js'
 // Local elevations and footprints are fitted to the game's projected streets.
 // Emit into the same section buffers as the road, including the shadow pass.
 export function reservedLot(p){
-  return p.x>67&&p.x<166&&p.z>276&&p.z<334 ||
+  // The uphill road looks down onto the harbour quay. Lots assigned by
+  // that road must not extend into the berths of the parallel waterfront.
+  return p.x>180&&p.x<635&&p.z>348&&p.z<795 ||
+    p.x>440&&p.z>308&&p.z<420 ||
+    p.x>67&&p.x<166&&p.z>276&&p.z<334 ||
     p.x>731&&p.x<815&&p.z>-58&&p.z<13 ||
     p.x>167&&p.x<216&&p.z>591&&p.z<641
 }

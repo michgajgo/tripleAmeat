@@ -10,17 +10,18 @@ struct WeatherMaskManager {
     static double ramp(double distance,double width) {
         return std::clamp(distance/width,0.,1.);
     }
-    static double tunnel(double s,double fade=16.) {
-        return ramp(std::min(s-1472.,1908.-s),fade);
+    static double tunnel(double s,double fade=6.) {
+        return ramp(std::min(s-1474.,1906.-s),fade);
     }
     static double exposure(Circuit track,double s,double x=0) {
         switch (track) {
             case Circuit::Monaco:
-                return std::min(1.-tunnel(s,14.),ramp(std::abs(s-2620.)-1.6,1.4));
+                return std::min(1.-tunnel(s),ramp(std::abs(s-2620.)-1.6,1.4));
             case Circuit::Suzuka:
                 return ramp(std::abs(s-2321.5+.70*x)-11.,4.);
             case Circuit::Yas: {
-                const double pit=(x>=9.13&&x<=20.3)?ramp(std::min(s-5237.,5281.-s),5.):0.;
+                const double u=s>=5281.-120.?s-5281.:s;
+                const double pit=(x>=9.13&&x<=20.3)?ramp(std::min(u+47.,3.-u),4.):0.;
                 return std::min(1.-pit,ramp(std::abs(s-4221.)-9.,4.));
             }
             case Circuit::Silverstone:

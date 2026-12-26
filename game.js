@@ -11,10 +11,10 @@ import {createContacts} from './contacts.js'
 import * as T from 'three'
 import {landmarks} from './landmarks.js'
 import {suzuka,monaco,yas} from './circuit.js'
-import {pitCover} from './track.js'
+import {pitCover,galleryCover} from './track.js'
 import {recenter,tiltAxis} from './tilt-input.js'
 import {landscape,markerPlan} from './scenery.js'
-import {at,trackside,clamp,heading,wrap,pitStart,teamBox,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
+import {at,trackside,clamp,heading,wrap,pitStart,pitGuidance,pitLimitKmh,teamBox,timingLine,length,lampSpacing,lampX,WIDEN} from './track.js'
 import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
@@ -32,7 +32,7 @@ import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
 import {tyres} from './tyres.js'
-import {audible,unlock,foamSound,motor,quiet,rival,pitSounds} from './engine.js'
+import {audible,unlock,foamSound,motor,quiet,rival,pitSounds,signalSound} from './engine.js'
 import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -41,7 +41,7 @@ import {makeAtmosphere} from './atmosphere.js'
 import {moveClouds,cloudShade} from './clouds.js'
 import {rainExposure} from './wet-grip.js'
 import {wakeWater} from './visor.js'
-import {RED_MS,GREEN_MS,startSignal,seatLoad,gridRev} from './launch.js'
+import {RED_MS,GREEN_MS,raceRedTime,raceSignal,nextSignal,seatLoad,gridRev} from './launch.js'
 import {createFrameRate,HIGH_FLOOR} from './frame-rate.js'
 import {liveReflections,reflective} from './reflections.js'
 import {makePicture} from './picture.js'
@@ -94,7 +94,7 @@ export async function createGame(view,options,events){
   let dirty=true
   let slicks
   const filtering=options.quality==='high'?16:coarse||limited?2:4
-  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1))),loadSlicks()])
+  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)),renderer.capabilities.getMaxAnisotropy()),loadSlicks()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   atmosphere=makeAtmosphere(scene)
@@ -177,6 +177,7 @@ export async function createGame(view,options,events){
   weatherEl.onclick=()=>{if(!options.fixWeather&&!events.isGuest())showWeather(weatherMenu.hidden)}
   document.addEventListener('pointerdown',e=>{if(!weatherMenu.hidden&&!weatherMenu.contains(e.target)&&e.target!==weatherEl)showWeather(false)},true)
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!weatherMenu.hidden){showWeather(false);weatherEl.focus();e.stopImmediatePropagation()}},true)
+  pitLimit.textContent=`피트 ${pitLimitKmh} km/h`
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
   const tyreCode=fitted.querySelector('#tyreCode')
   const frameRate=createFrameRate()
@@ -340,14 +341,16 @@ export async function createGame(view,options,events){
   })
   for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
   let drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
+  let redMs=RED_MS
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
   const gridSignal=view.root.querySelector('#gridSignal')
   // The DOM signal also runs between animation frames. A slow GPU or a
   // background frame cap must not make the multiplayer start clock drift.
   function updateSignal(){
     const elapsed=performance.now()-gridEpoch
-    const next=warming?1:startSignal(elapsed)
+    const next=warming?1:raceSignal(elapsed,redMs)
     if(next!==lights){
+      if(!warming&&running&&next>0&&next>lights)signalSound(next,options)
       dirty=true;lights=next
       gridSignal.hidden=!lights
       for(let i=0;i<5;i++)gridSignal.children[i].className=lights===6?'go':i<lights?'red':''
@@ -358,8 +361,8 @@ export async function createGame(view,options,events){
     clearTimeout(signalTimer)
     if(!running)return
     const elapsed=updateSignal()
-    if(elapsed<RED_MS+GREEN_MS){
-      const boundary=elapsed<0?0:elapsed<RED_MS?1000*lights:RED_MS+GREEN_MS
+    if(elapsed<redMs+GREEN_MS){
+      const boundary=nextSignal(elapsed,redMs)
       signalTimer=setTimeout(scheduleSignal,Math.max(1,boundary-elapsed))
     }
   }
@@ -583,7 +586,7 @@ export async function createGame(view,options,events){
       g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out,g.bot?.discs)
       if(!elevation&&!service&&!motion.pit&&gap<150)sparks.scrape(g,delta,ghostAt,ghostSide,ghostFront,v,plankContact(s,v,false,env.wet))
       if(!elevation&&gap<64&&Math.max(env.wet,env.snowCover)>.012){
-        const wet=Math.max(chunks.field.film(s,x,env.wet),env.snowCover*.78)*(.04+.96*rainExposure(s,x))
+        const wet=Math.max(chunks.field.film(s,x,env.wet),env.snowCover*.78)*rainExposure(s,x)
         if(!service)wake+=fade*wakeWater(wrap(s-c.s+length/2)-length/2,x-c.x,v,wet)
         spray.emit(ghostAt,ghostFront,s,x,yaw,v,steer,wet,env.rain,fade*(1-gap/64)*(.38+1.17*env.rain+.59*env.snowCover),economical,true,env.snowCover)
       }
@@ -591,7 +594,7 @@ export async function createGame(view,options,events){
     rival(across,along,speed,speed-c.speed)
     return {wake,changed}
   }
-  function tunnelDepth(s){return monaco?clamp(Math.min(s-1472,1908-s)/16,0,1):pitCover(s,c.x)}
+  function tunnelDepth(s){return monaco?galleryCover(s):pitCover(s,c.x)}
   function draw(delta=0){
     env=conditions.advance(delta,events.isGuest())
     chunks.field.advance(delta,env.snowRate,env.rain)
@@ -615,13 +618,13 @@ export async function createGame(view,options,events){
     // green locally before releasing the car, without a second countdown.
     // Closing the viewer repaints the paused track, not the race clock.
     if(!pausedAt){
-      if(gridLocked&&!warming&&now>=gridEpoch+RED_MS+GREEN_MS)gridEpoch=now-RED_MS
-      if(gridLocked||lights!==0||now<gridEpoch+RED_MS)updateSignal()
+      if(gridLocked&&!warming&&now>=gridEpoch+redMs+GREEN_MS)gridEpoch=now-redMs
+      if(gridLocked||lights!==0||now<gridEpoch+redMs)updateSignal()
     }
     const busy=options.quality==='auto'&&frameRate.pressure>0
     const economical=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
     const eased=options.quality==='high'?frameRate.level:0
-    crowd(s,economical||busy||eased>1||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95))
+    crowd(s,economical||busy||eased>1||options.quality==='auto'&&(coarse||ghosts.size>5||frameRate.scale<.95),c,env,delta,lights===6,reduced)
     chunks(s,economical?3:5,serviceApron||c.speed<-.1||Math.abs(headingOffset)>.42,lights===6?0:lights,lights===6?5:0,c.speed)
     guide(c,!repair&&options.line)
     garage.visible=s>pitStart-108&&s<pitStart+42
@@ -663,7 +666,7 @@ export async function createGame(view,options,events){
     else for(let k=0;k<2;k++){
       const station=lampBase+k*interval>=length?0:lampBase+k*interval
       const along=wrap(s-station+length*.5)-length*.5
-      const falloff=gallery?1-(along/6)**2:Math.exp(-.5*(along/24)**2)
+      const falloff=gallery?Math.max(0,1-(along/6)**2):Math.exp(-.5*(along/24)**2)
       for(let side=0;side<2;side++){
         const light=lampLights[k*2+side]
         if(monaco)light.color.setHex(gallery?(station%12<6?0xffd298:0xc1dfff):0xffe6c8)
@@ -771,7 +774,7 @@ export async function createGame(view,options,events){
     scene.fog.color.setRGB(...env.fogColor,T.SRGBColorSpace)
     scene.fog.density=env.rainFog*(1-.93*tunnel)
     chunks.setConditions(env,delta,exitLight,c,flags)
-    const wet=chunks.field.film(s,x,env.wet)*(.04+.96*rainExposure(s,x))
+    const wet=chunks.field.film(s,x,env.wet)*rainExposure(s,x)
     spray.update(delta,env,front,c.speed)
     if(running&&!c.air){
       spray.emit(p,front,s,x,c.yaw,c.speed,c.wheelAngle,Math.max(wet,(c.powder||0)*.78),env.rain,1+.2*c.skid,economical,false,c.powder||0)
@@ -884,9 +887,9 @@ export async function createGame(view,options,events){
     }
     if(fitted.disabled!==!!repair)fitted.disabled=!!repair
     telemetry.update(c,repair,now)
-    const hidePit=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+4)
+    const hidePit=!!repair||!(c.pit&&!c.boxServed&&s>=c.box-130&&s<c.box+22)
     if(pitHint.hidden!==hidePit)pitHint.hidden=hidePit
-    if(!pitHint.hidden)pitHint.textContent=s<c.box-3.6?`내 피트 박스까지 ${Math.ceil(c.box-s)} m · 오른쪽 노란 구역`:'노란 구역에서 수리하고 배터리를 교체해요'
+    if(!pitHint.hidden)pitHint.textContent=pitGuidance(s,x,c.box)
     if(pitLimit.hidden===c.limiter)pitLimit.hidden=!c.limiter
     if(drs.disabled===c.eligible)drs.disabled=!c.eligible
     energyHud()
@@ -964,7 +967,7 @@ export async function createGame(view,options,events){
     // A long stall is capped so physics cannot spiral after a tab switch.
     const frameStart=t-delta*1000
     // Pre-held pedals launch on green. Don't integrate even one red-frame step.
-    let cursor=Math.max(frameStart,t-85,Math.min(t,gridEpoch+RED_MS))
+    let cursor=Math.max(frameStart,t-85,Math.min(t,gridEpoch+redMs))
     for(const change of changes){
       const end=clamp(change.time,cursor,t)
       simulate((end-cursor)/1000);cursor=end
@@ -973,7 +976,7 @@ export async function createGame(view,options,events){
     changes.length=0;previous=t
     readInput(input);simulate((t-cursor)/1000)
     if(c.release&&c.rpm>3800&&input.gas<=.05){c.rpm=3800;dirty=true}
-    local?.advance((t-Math.max(frameStart,Math.min(t,gridEpoch+RED_MS)))/1000)
+    local?.advance((t-Math.max(frameStart,Math.min(t,gridEpoch+redMs)))/1000)
     if(local?.finished)return
     if(c.control?.recover&&!c.service&&!c.pit){
       towToBox(c);prevS=c.s;prevX=c.x;prevYaw=0;seat=0;drivingView=null
@@ -1022,6 +1025,7 @@ export async function createGame(view,options,events){
         repair=null;awaitBrakeRelease=false;debris.clear();fragments.clear();sparks.clear();crew.hide();telemetry.reset()
         sharedGrid=Number.isFinite(conditionState?.startAt)
         gridLocked=true
+        redMs=config&&!sharedGrid?raceRedTime():RED_MS
         spray.clear();atmosphere.clear();chunks.field.clear()
         dust.clear();smoke.clear();smokeAcc=1
         gridEpoch=performance.now()+(sharedGrid?conditionState.startAt-Date.now():0)

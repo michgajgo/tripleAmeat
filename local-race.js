@@ -1,6 +1,6 @@
-import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve,pitEntry,ease,heading,angleDelta} from './track.js'
+import {wrap,length,grid,roadHalf,clamp,timingLine,inZone,steeringCurve,pitCentre,pitEntry,ease,heading,angleDelta} from './track.js'
 import {line} from './trajectory.js'
-import {waterLift,pool,surfaceGrip} from './wet-grip.js'
+import {waterLift,pool,surfaceGrip,rainExposure} from './wet-grip.js'
 import {snowGrip} from './snow-field.js'
 import {tyres} from './tyres.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
@@ -99,7 +99,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
         const box=serviceBox(r.slot)
         r.stop={tyre:r.tyre,box,reason:'repair',startX:roadHalf};r.repair=servicePlan(r.condition,Math.max(.01,r.control.budget??0))
         r.distance=Math.max(0,Math.floor(r.distance/length))*length+box-timingLine
-        r.s=box;r.x=17.5;r.yaw=r.lateral=0;r.pit=r.service=r.divided=true;r.control=null
+        r.s=box;r.x=pitCentre;r.yaw=r.lateral=0;r.pit=r.service=r.divided=true;r.control=null
         Object.assign(r.prev,{s:box,x:r.x,v:0,yaw:0})
       }
       return
@@ -154,7 +154,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     if(car.rain>.28&&wet>.25&&v>40){
       // Avoid a deeper stream of water when a neighbouring line is clear.
       const probe=wrap(i+Math.round(v*.64))
-      const water=pool(probe,target)
+      const water=pool(probe,target)*rainExposure(probe,target)
       if(water>.4){
         const shift=1.45*wet
         const drier=pool(probe,target-shift)<pool(probe,target+shift)?-shift:shift

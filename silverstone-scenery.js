@@ -128,20 +128,7 @@ export function silverstoneScenery({quad,strip,wall,across,rand}){
     strip(s,t,20.3,26,0,.24,10,0x7a7f82)
     strip(s,t,26,42,.24,.25,10,0x858785)
     wall(s,t,42,-6,.25,10,0x868685)
-    if(s%20||s>5240&&s<5340||s>5440||occupiedByBuilding(at(s+8,28),3))return
-    const color=[0x2c405b,0xe9ece9,0xa02335][s/20%3]
-    for(const x of [26.6,29.2]){
-      wall(s,s+13,x,.78,4.35,0,color)
-      wall(s,s+13,x-.015,2.9,3.14,0,0x9da8b3)
-      wall(s+13.3,s+16,x,.55,3.56,0,color)
-      wall(s+14,s+15.96,x-.02,2.16,3.32,8,0x434854)
-      for(const u of [1,2.3,11.8,14.7])wall(s+u,s+u+1,x-.03,.22,1.12,0,0x23272a)
-    }
-    for(const u of [s,s+13])across(u,26.6,29.2,.78,4.35,0,color)
-    across(s+16,26.6,29.2,.55,3.56,0,color)
-    across(s+16.02,26.7,29.1,2.16,3.27,8,0x394149)
-    strip(s,s+13,26.6,29.2,4.35,4.35,0,0xbfc3c6)
-    strip(s+13.3,s+16,26.6,29.2,3.56,3.56,0,color)
+
   }
 
   return function outfield(s,t,a,stand,pit=false){

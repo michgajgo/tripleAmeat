@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {advance,capacity,changeTyres,fitTyres,newCar,step,toggleDRS,toggleBoost,updateSurface,rivalImpact} from '../drive.js'
 import {applyDamage,updateCondition,limping,limpSpeed} from '../damage.js'
-import {teamBox} from '../track.js'
+import {teamBox,pitCentre,targetHalf,inPitBox} from '../track.js'
 import {grid,timingLine,pitStart,pitWallStart,pitWallEnd,angleDelta,heading,wrap,clamp,at,ease,steeringCurve,length} from '../track.js'
 import {gridLine,line} from '../trajectory.js'
 import {tyres} from '../tyres.js'
@@ -275,12 +275,12 @@ test('Manual controls reach 270 on approach and about 350 on a long straight, wi
 
 test('Driving into the team box stops the car once, service counts time and the exit is limited',()=>{
   const {car,drive,laps}=session({precision:false})
-  car.release=false;car.timed=true;car.pit=true;car.x=16.5;car.s=pitStart-2;car.speed=0
+  car.release=false;car.timed=true;car.pit=true;car.x=pitCentre;car.s=pitStart;car.speed=0
   drive(coast,.5,c=>c.service)
-  assert.deepEqual([car.s,car.speed,car.tyre.code,car.limiter],[pitStart-2,0,'M',true])
+  assert.deepEqual([car.s,car.speed,car.tyre.code,car.limiter],[pitStart,0,'M',true])
   const elapsed=car.elapsed
   fitTyres(car,tyres[4],3.5);drive(brake,.25);drive(coast,1.75)
-  assert.equal(car.s,pitStart-2);assert.equal(car.gear,1)
+  assert.equal(car.s,pitStart);assert.equal(car.gear,1)
   assert.equal(car.tyre.code,'W');assert.equal(car.speed,0)
   assert.ok(Math.abs(car.elapsed-elapsed-5.5)<.001)
   let max=0
@@ -332,7 +332,7 @@ test('An overshot box can be reached in reverse, with the same position and lap 
   applyDamage(c,34,1,1)
   drive(brake,3,c=>c.service);assert.ok(c.service)
   const {s,x,yaw,elapsed}=c
-  assert.ok(Math.abs(s-c.box)<=3.6&&x>16&&x<19);assert.equal(c.speed,0)
+  assert.ok(inPitBox(s,x,c.box));assert.equal(c.speed,0)
   fitTyres(c,c.tyre,2);assert.deepEqual([c.s,c.x,c.yaw,c.elapsed],[s,x,yaw,elapsed+2])
   assert.ok(c.timed&&!limping(c.condition));drive(gas,2,c=>c.speed>2)
 })
@@ -341,7 +341,9 @@ test('The pit limiter applies on entry and the brake can select reverse while me
   const {car,drive}=session()
   Object.assign(car,{s:pitWallStart-.01,x:12,speed:55,pit:true,release:false})
   drive(gas,step)
-  assert.ok(car.limiter&&car.speed<=100/3.6)
+  assert.ok(car.limiter&&car.speed>54.9&&car.speed<=55.1)
+  drive(gas,2,c=>c.speed<=100/3.6)
+  assert.ok(car.limiter&&car.speed<=100/3.6&&car.speed>27)
   Object.assign(car,{s:pitWallEnd+1,speed:0,pit:false,limiter:false,accel:0})
   drive(brake,1)
   assert.equal(car.gear,-1)
@@ -355,11 +357,13 @@ test('Passing the team box on the track does not offer tyre service',()=>{
   assert.equal(car.service,false)
 })
 
-test('Entering the yellow stall at the pit limit with throttle held starts service immediately',()=>{
+test('The outer paint never triggers service. Holding throttle through the central square does',()=>{
   const {car,drive}=session()
   Object.assign(car,{release:false,pit:true,x:17,s:pitStart-4,speed:100/3.6})
-  drive(gas,.04,c=>c.service)
-  assert.ok(car.service&&car.speed===0&&car.s<pitStart-3.5)
+  drive(gas,.04)
+  assert.ok(!car.service&&car.speed>0&&car.s<pitStart-targetHalf)
+  drive(gas,.25,c=>c.service)
+  assert.ok(car.service&&car.speed===0&&inPitBox(car.s,car.x,car.box))
   fitTyres(car,car.tyre,2);drive(gas,.5);assert.ok(car.speed>0&&!car.service)
 })
 
@@ -397,4 +401,32 @@ test('Service outside the assigned stall cannot replace a battery',()=>{
   Object.assign(c,{service:true,pit:true,energy:0,s:c.box-9,x:17})
   fitTyres(c,c.tyre,2)
   assert.equal(c.energy,0)
+})
+
+test('Only the central square is live. An edge pass or adjacent box cannot spend service or restore energy',()=>{
+  for(let slot=0;slot<10;slot++){
+    const box=teamBox(slot)
+    for(const [ds,dx] of [[-2,0],[2,0],[0,-.76],[0,.76],[-9,0],[0,1.68]]){
+      const {car,drive}=session()
+      Object.assign(car,{s:box+ds,x:pitCentre+dx,box,pit:true,release:false,energy:0})
+      drive(coast,.02)
+      assert.ok(!car.service)
+      fitTyres(car,tyres[4],2.6)
+      assert.equal(car.energy,0)
+      assert.equal(car.tyre.code,'M')
+    }
+    assert.ok(inPitBox(box+targetHalf,pitCentre-targetHalf,box))
+  }
+})
+
+test('The entry approach slows a car smoothly before the pit speed stripe',()=>{
+  const {car,drive}=session()
+  Object.assign(car,{s:pitWallStart-35,x:12.6,pit:true,speed:42,release:false})
+  let previous=car.speed
+  drive(gas,2,c=>{
+    assert.ok(Math.abs(c.speed-previous)<.105)
+    previous=c.speed
+    return c.limiter
+  })
+  assert.ok(car.limiter&&car.speed<=100/3.6)
 })

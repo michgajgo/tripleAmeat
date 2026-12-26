@@ -1,0 +1,15 @@
+{
+  "filmLoss": 0.24,
+  "wetPaintLoss": 0.065,
+  "liftThreshold": 71,
+  "standingWaterThreshold": 0.47,
+  "wetThresholdDrop": 13,
+  "maxLift": 0.68,
+  "riseTime": 0.09,
+  "recoveryTime": 0.21,
+  "lateralAcceleration": 6.5,
+  "yawAcceleration": 2.6,
+  "intermediate": {"drainage": 10, "speedLoss": 0.036, "treadGain": 0.109},
+  "wet": {"drainage": 16, "speedLoss": 0.018, "treadGain": 0.153},
+  "slickSpeedLoss": 0.074
+}
