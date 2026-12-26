@@ -77,13 +77,13 @@ test('A failed pass between two rivals can hook a wheel, cause damage and end in
 test('Drivers vary their early defense by skill and keep a lane open once alongside',()=>{
   const covers=[0,1,2].map(level=>{
     let n=0
-    for(let i=0;i<21;i++){
+    for(let i=0;i<19;i++){
       const {bot,run}=duel(level,i,-27,67,2.2)
       run(70);if(bot.x>1.4)n++
     }
     return n
   })
-  assert.ok(covers[0]>0&&covers[0]<covers[1]&&covers[1]<covers[2]&&covers[2]<21)
+  assert.ok(covers[0]>0&&covers[0]<covers[1]&&covers[1]<covers[2]&&covers[2]<19)
   const {bot,run}=duel(2,0,-3,67,2.5)
   run(65);assert.ok(bot.x<.3)
 })
@@ -96,19 +96,31 @@ test('An overtaking driver selects the free side and clears the slower player',(
   }
 })
 
-test('The field can pass a stationary driver and pro pace beats normal over a complete race',()=>{
+test('Unopposed drivers have identical launch, straight and corner speeds across levels',()=>{
+  const speeds=level=>{
+    const race=localRace(newCar(),{laps:1,level},()=>{},()=>{})
+    const [leader,...rest]=race.bots
+    for(const bot of rest)bot.retired=true
+    return Array.from({length:400},()=>{race.advance(.1);return leader.v})
+  }
+  const baseline=speeds(0)
+  assert.ok(Math.max(...baseline)>65)
+  assert.deepEqual(speeds(1),baseline);assert.deepEqual(speeds(2),baseline)
+})
+
+test('The whole field can pass a stationary driver and finish at every level',()=>{
   function run(level){
     const c=newCar();let rows,contacts=0
     const race=localRace(c,{laps:1,level},r=>rows=r,()=>{contacts++})
-    assert.equal(rows.length,22);assert.equal(rows[10].self,true)
-    assert.equal(new Set(rows.map(r=>r.color)).size,22)
+    assert.equal(rows.length,20);assert.equal(rows[10].self,true)
+    assert.equal(new Set(rows.map(r=>r.color)).size,20)
     for(let i=0;i<165;i++)race.advance(1)
     assert.equal(rows.at(-1).self,true)
     assert.equal(contacts,0)
     assert.ok(race.bots.every(r=>Number.isFinite(r.finish)))
-    return rows[10].finish
+    assert.ok(rows[10].finish>0)
   }
-  assert.ok(run(2)<run(0))
+  for(const level of [0,1,2])run(level)
 })
 
 test('Lap targets count full circuits, with signed progress and no extra result after finishing',()=>{

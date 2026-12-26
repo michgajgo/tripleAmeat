@@ -1,4 +1,5 @@
 export const gridGap=8
+export const localGridSize=20
 export const raceLaps=[1,3,5,10,20,25]
 // Only the host advances checkpoints. Unwrap centreline samples across the
 // start seam, including reverse travel, and interpolate crossing timestamps.
@@ -56,12 +57,17 @@ export class Standings {
   table(players){
     const rows=players.map(({id,slot=0})=>this.entries.get(id)??{id,d:this.initial(slot),next:0,splits:[]})
     rows.sort((a,b)=>(a.finish||Infinity)-(b.finish||Infinity)||b.d-a.d)
-    return rows.map(({id,d,next,finish,best,splits},i)=>({
-      id,lap:Math.min(this.laps,1+Math.floor(Math.max(0,next-1)/3)),
-      interval:i&&d>=0&&rows[0].marks?.has(Math.floor(d/25))?
-        Math.max(0,Math.round(rows[i].marks.get(Math.floor(d/25))-rows[0].marks.get(Math.floor(d/25)))):null,
-      gap:finish?finish-rows[0].finish:Math.round(rows[0].d-d),
-      finish,best,splits
-    }))
+    return rows.map(({id,d,next,finish,best,splits,marks},i)=>{
+      const mark=Math.floor(d/25),ahead=rows[i-1]
+      const elapsed=car=>{
+        if(!car)return null
+        if(finish&&car.finish)return finish-car.finish
+        const gap=marks?.get(mark)-car.marks?.get(mark)
+        return gap>=0?Math.round(gap):null
+      }
+      return {id,lap:Math.min(this.laps,1+Math.floor(Math.max(0,next-1)/3)),
+        interval:i?elapsed(rows[0]):null,ahead:elapsed(ahead),
+        gap:finish?finish-rows[0].finish:Math.round(rows[0].d-d),finish,best,splits}
+    })
   }
 }

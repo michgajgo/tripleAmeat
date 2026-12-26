@@ -4,7 +4,7 @@ import {waterLift,pool,surfaceGrip} from './wet-grip.js'
 import {snowGrip} from './snow-field.js'
 import {tyres} from './tyres.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
-import {gridGap} from './standings.js'
+import {gridGap,localGridSize} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
 import {capacity,powertrain,step,newCar,pitSpeed} from './drive.js'
@@ -15,8 +15,8 @@ import {planStop,pitDrive,serviceBox} from './race-pits.js'
 import {applyDamage,updateCondition,packCondition,limping,servicePlan} from './damage.js'
 import {raceControl,regulatedDistance} from './race-control.js'
 
-const names='KAI SOL RIO LEO JIN NOA TEA REN VIC ARI YUN ZEN IAN TOM LUZ MAX SAM BEN LEE ROY ELI'.split(' ')
-const colors=['#ff3038','#2275ff','#ffaf07','#932fff','#24da63','#ff5baf','#00bbef','#dfef16','#e05d28','#8874ff','#26cfbd','#cc194b','#84baff','#fa7431','#8fea32','#c446e7','#f0ce8e','#055f46','#ec91a9','#3547cc','#b3cbdb']
+const names='KAI SOL RIO LEO JIN NOA TEA REN VIC ARI YUN ZEN IAN TOM LUZ MAX SAM BEN LEE'.split(' ')
+const colors=['#ff3038','#2275ff','#ffaf07','#932fff','#24da63','#ff5baf','#00bbef','#dfef16','#e05d28','#8874ff','#26cfbd','#cc194b','#84baff','#fa7431','#8fea32','#c446e7','#f0ce8e','#055f46','#ec91a9']
 function separation(a,b){
   const gap=a-b
   return gap>length/2?gap-length:gap< -length/2?gap+length:gap
@@ -31,13 +31,15 @@ export function localRace(car,{laps,level,flags=false},report,impact){
   const plan=car.limit
   const field=[],bots=[],contacts=new Map(),goal=laps*length
   let time=0,displayAt=0,finished=false,carry=0
-  for(let slot=0;slot<22;slot++){
+  for(let slot=0;slot<localGridSize;slot++){
     const self=slot===10,i=bots.length,distance=grid.s-timingLine-gridGap*slot
     const r={...newCar(),slot,self,trackLength:length,id:self?'me':'cpu'+slot,name:self?'나':names[i],color:self?'#ffffff':colors[i],
       distance,s:wrap(timingLine+distance),x:slot%2?-grid.x:grid.x,v:0,yaw:0,st:0,br:false,tyre:1,damage:0,lift:0,out:0,
       startX:slot%2?-grid.x:grid.x,style:slot%4,pedals:{gas:0,brake:0},contacts:0,divided:false,
-      reaction:.09+.044*(2-level)+.11*((slot*7)%13)/13,lateral:0,pass:0,stops:0,risk:((slot*17+3)%23)/22,
+      reaction:.13+.11*((slot*7)%13)/13,lateral:0,pass:0,stops:0,risk:((slot*17+3)%23)/22,
       energy:capacity,ersPower:0,coverUntil:0,nextCover:0,coverX:0}
+    r.marks=new Float64Array(Math.ceil(goal/10)+1)
+    r.lastSample=distance
     field.push(r)
     if(!self){
       r.prev={s:r.s,x:r.x,yaw:0,st:0,v:0}
@@ -54,9 +56,24 @@ export function localRace(car,{laps,level,flags=false},report,impact){
   }
   const byId=new Map(field.map(r=>[r.id,r])),packets=field.map(r=>[r.id,r,0]),nearby=[]
   car.s=me.s;car.x=me.x
+  let lastPaint=0
   function paint(){
     const rows=field.slice().sort(order)
-    rows.forEach((r,i)=>{r.rank=i+1})
+    me.tyre=tyres.indexOf(car.tyre)
+    // Interpolate both cars at the same 10 m timing line. An overtake
+    // invalidates the previous split until the new order crosses a line.
+    rows.forEach((r,i)=>{
+      r.rank=i+1
+      const from=r.lastSample,to=r.distance,mark=Math.floor(to/10)
+      for(let k=Math.max(0,Math.floor(from/10)+1);k<=mark&&k<r.marks.length;k++){
+        r.marks[k]=lastPaint+(time-lastPaint)*(10*k-from)/(to-from)
+      }
+      r.lastSample=to
+      const ahead=rows[i-1]
+      const gap=r.finish!=null?r.finish-ahead?.finish:r.marks[mark]-ahead?.marks[mark]
+      r.ahead=gap>=0&&ahead&&(r.finish!=null||ahead.marks[mark]>0)?Math.round(gap*1000):null
+    })
+    lastPaint=time
     car.rank=me.rank
     report(rows,Math.min(laps,car.lap),time,finished)
     displayAt=time+.12
@@ -125,10 +142,10 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const lift=waterLift(r,r.s,r.x,v,car.rain,wet,code,load,dt)
     const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*winter*(1-r.condition.gripLoss)*groundForces(r,Math.abs(v),dt).grip
     slideStep(r,dt,Math.max(wet,r.powder,r.ice),clamp(-(r.omega||0)*(.34+.26*level),-1,1))
-    // Skill changes the decision point, not acceleration or the speed limit.
-    const margin=(2-level)*.195+.09*(1-r.risk)+risk*.48
+    // Same free-air pace, racing line and steering limits on every difficulty.
+    const margin=.195+.09*(1-r.risk)+risk*.48
     const look=wrap(i+Math.round(v*(.21+margin))),launch=clamp((r.distance+18)/135,0,1)
-    const apex=wrap(i+Math.round(Math.max(0,v)*(.26+.038*level)))
+    const apex=wrap(i+Math.round(Math.max(0,v)*.298))
     let target=r.startX*(1-launch)+line[apex]*launch
     if(rule?.lane!=null)target=rule.lane
     const scale=Math.sqrt(grip)
@@ -141,7 +158,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
         const shift=1.45*wet
         const drier=pool(probe,target-shift)<pool(probe,target+shift)?-shift:shift
         if(pool(probe,target+drier)<water-.075)target+=drier*(.45+.25*level)
-        speedCap*=1-(water-.4)*wet*(.22-.035*level)
+        speedCap*=1-(water-.4)*wet*.185
       }
     }
     speedCap*=1-.46*lift
@@ -150,7 +167,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     let challenger=null,backGap=44,alongside=false,duel=false,evade=false
     const horizon=1.24+.21*level+.35*wet,clearance=2.16+Math.min(1,v/15)*(.41+.23*wet-.08*r.risk)
     const curve=steeringCurve[i],rate=v/clamp(1-curve*r.x,.76,1.25)
-    const lateralBrake=Math.max(5,grip*(15+level)*(1-.28*Math.abs(load)))
+    const lateralBrake=Math.max(5,grip*16*(1-.28*Math.abs(load)))
     const stopX=r.x+r.lateral*Math.abs(r.lateral)/(2*lateralBrake)
     // Reserve space for cars already alongside and for those closing from
     // behind. Estimate overlap at arrival, not just at the current station.
@@ -329,8 +346,8 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     if(!duel||r.stop||evade||r.chosenX<lo||r.chosenX>hi||time>=(r.reactAt||0)){
       r.chosenX=target;r.reactAt=duel?time+.065+.035*r.risk+.015*(2-level):0
     }
-    const lateral=clamp((r.chosenX-(evade?stopX:r.x))*(3.4+.25*level)-.48*(r.drift||0),-5.9,5.9)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
-    const response=dt*(17+1.55*level)*traction*(1-.32*r.brake-.18*Math.abs(load))
+    const lateral=clamp((r.chosenX-(evade?stopX:r.x))*3.65-.48*(r.drift||0),-5.9,5.9)*Math.min(1,Math.max(r.v,time<r.pass||r.x<lo||r.x>hi?4:0)/9)
+    const response=dt*18.55*traction*(1-.32*r.brake-.18*Math.abs(load))
     r.lateral+=clamp(lateral-r.lateral,-response,response)
     // When two cars turn in side by side, trail braking can run the inside
     // car wide: it cannot instantly move back to the reserved corridor.
@@ -362,6 +379,8 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     if(me.recovery!==(car.recovery||0)){
       me.recovery=car.recovery||0
       me.distance=(car.lap-1)*length+car.s-timingLine
+      me.lastSample=me.distance
+      me.marks.fill(0,Math.max(0,Math.ceil(me.distance/10)))
     }else me.distance+=separation(car.s,me.s)
     Object.assign(me,{s:car.s,x:car.x,v:car.speed,br:car.braking,brake:car.brake,yaw:car.yaw+(car.condition.rotation||0),travel:car.yaw-car.slipAngle,lateral:car.slip||car.speed*Math.sin(car.yaw-car.slipAngle),pit:car.pit,service:car.service,air:car.air})
     carry+=dt
@@ -401,5 +420,5 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     return o
   }
   paint()
-  return {bots,advance,sample,setFlags,get flags(){return director?.state},get finished(){return finished}}
+  return {bots,advance,sample,setFlags,paint,get flags(){return director?.state},get finished(){return finished}}
 }

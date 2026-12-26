@@ -203,6 +203,10 @@ export function createMultiplayer(cb={},connect=openLinks){
     if(!r.lastBoard||Date.now()-r.lastBoard>=250){
       r.lastBoard=Date.now()
       const rows=r.board.table(r.players)
+      for(const row of rows){
+        const car=row.id===r.id?r.state:r.peers.get(row.id)?.state
+        row.tyre=car?.tyre??1;row.pit=!!car?.pit
+      }
       cb.onBoard?.(rows,r.env,null)
       broadcast(r,{type:'board',race:r.race,rows})
     }
