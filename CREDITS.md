@@ -1,0 +1,28 @@
+# 출처
+
+모델, 텍스처, 코스 자료의 출처와 이용 조건은 [README](README.md)에 있다. 이 문서는 그 뒤에 추가한 에셋을 적는다.
+
+## 서킷 광고판 (`public/sponsors-*.webp`)
+
+`tools/sponsors.mjs`로 직접 그렸다. 영상이나 방송 화면에서 가져온 그림은 없다.
+
+- DHL, Lenovo, Qatar Airways, Etihad Airways, AWS 도형: [Simple Icons](https://simpleicons.org/) (CC0 1.0)
+- 글꼴: Cinzel, Jost, Montserrat, Bitter, Libre Bodoni, [Fontsource](https://fontsource.org/) 배포본 (SIL OFL 1.1)
+- 나머지 로고는 도형과 글꼴로 비슷하게 그렸다.
+
+**상표 주의.** 위 라이선스는 도형과 글꼴 파일에만 적용된다. Pirelli, Omega, MSC, Moët & Chandon, Louis Vuitton, TAG Heuer, Aramco, Heineken과 위 회사들의 이름과 로고는 각 회사의 상표이고 사용 허락을 받지 않았다. 이 게임은 이 회사들이나 Formula 1과 관련이 없다.
+
+기존 광고판에 사용한 이름은 다음과 같다. 실제 대회 후원사 목록이나 후원 관계를 나타내지 않는다.
+
+| 코스 | 기존 디자인 5종 |
+| --- | --- |
+| 스파 | DHL, Pirelli, Omega, MSC, Moët & Chandon |
+| 모나코 | Louis Vuitton, Pirelli, Omega, MSC, TAG Heuer |
+| 야스 마리나 | Aramco, Pirelli, Omega, DHL, Etihad Airways |
+| 스즈카 | Aramco, Pirelli, Omega, DHL, Lenovo |
+| 실버스톤 | AWS, Pirelli, Omega, Heineken, Qatar Airways |
+
+## 새 시계·전광판·구조물
+
+- 출발선, 계측 브리지와 피트 벽의 새 디자인은 가상 브랜드 AURVEX(날개 달린 모래시계)와 VLT Chrono(육각 문장)다. 참고 사진의 색과 배치만 참고해 문자·도형으로 그렸다. 시각·랩·순위는 주행 중 계산한다.
+- 건물, 지붕, 터널 팬, 격납고와 놀이시설은 `circuit-architecture.js`에서 직접 구성한 근사 형상이다. PC용 변환 도구도 이 형상을 읽는다. 참고 사진이나 다른 게임에서 추출한 모델은 포함하지 않는다.

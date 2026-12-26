@@ -104,7 +104,8 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       }
       return
     }
-    const i=Math.floor(r.s),v=r.v,wet=car.wet||0
+    const i=Math.floor(r.s),v=r.v,water=car.weather?.wet??car.wet??0
+    const wet=car.weather?.field?.film(r.s,r.x,water)??water
     const rule=r.control
     if(rule)r.pass=r.coverUntil=r.backUntil=0
     if(!r.launched){
@@ -398,7 +399,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
         const p=r.prev
         p.s=r.s;p.x=r.x;p.yaw=r.yaw;p.st=r.st;p.v=r.v
         drive(r,.01)
-        if(car.weather?.field&&!r.air&&!r.service&&!r.retired)car.weather.field.pass(r.s-1.58,r.x,r.v,.01)
+        car.weather?.field?.wheels(r,r.s-1.58,r.x,r.v,.01,car.weather)
       }
       const now=time*1000
       nearby.length=0

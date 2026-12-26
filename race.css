@@ -290,20 +290,20 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #goRace{background:#e21731;font-size:17px;height:52px}#goRace svg{width:17px}
 .resultHead{justify-content:space-between;text-align:right;font-variant-numeric:tabular-nums}
 .resultHead strong{font-size:36px;color:#60efdf}.finishOrder{overflow:auto;max-height:38dvh;touch-action:pan-y}
-#race{--tower-left:max(2.6vw,env(safe-area-inset-left));--tower-top:max(10dvh,calc(3dvh + 53px),calc(env(safe-area-inset-top) + 52px));--tower-bottom:10dvh;--tower-width:11.4em}
+#race{--tower-left:max(2.6vw,env(safe-area-inset-left));--tower-top:max(10dvh,calc(3dvh + 53px),calc(env(safe-area-inset-top) + 52px));--tower-bottom:10dvh;--tower-width:11.8em}
 #raceTower{--available:calc(100dvh - var(--tower-top) - var(--tower-bottom));--row:min(1.92em,calc((var(--available) - 4.45em) / 20));position:absolute;z-index:3;pointer-events:none;left:var(--tower-left);top:var(--tower-top);width:var(--tower-width);background:linear-gradient(90deg,#060609f2,#09090ce8 62%,#09090ccb);color:white;overflow:hidden;font-size:clamp(9px,min(1.95dvh,1.47vw,var(--available) / 32),19px);font-weight:720;font-variant-numeric:tabular-nums;box-shadow:0 3px 14px #0002;line-height:1}
 .towerTop{height:4.3em;display:grid;place-content:center;justify-items:center;gap:.52em;background:#0c0c10e8}
 .towerMark{display:flex;align-items:center;gap:.45em;font:900 .94em/1 Orbitron,sans-serif;transform:skew(-16deg);letter-spacing:-.03em}
 .towerMark:before{content:'';width:1.72em;height:1.05em;background:repeating-linear-gradient(90deg,#fff 0 24%,transparent 24% 38%);transform:skew(-11deg)}
 .towerLap{display:flex;align-items:baseline;gap:.52em;font-size:.94em;font-weight:600;letter-spacing:.02em}
 .towerLap b{font:800 1.45em/1 'Barlow Condensed',sans-serif}.towerLap span{color:#cacacf}
-.timingRow{display:grid;align-items:center;grid-template-columns:1.66em 1.5em 3em 1fr 1.33em;height:var(--row);font-weight:680}
+.timingRow{display:grid;align-items:center;grid-template-columns:1.66em 1.42em 3.28em minmax(0,1fr) 1.24em;padding-right:.2em;height:var(--row);font-weight:680;overflow:hidden}
 .timingRow b{display:grid;place-items:center;font-weight:800;background:#060609;height:83%;border-radius:2px;font-size:.93em}
-.timingRow:first-child b{background:#ef0019}.timingRow:first-child span{font-size:.82em;letter-spacing:0;color:#cacacf}
+.timingRow:first-child b{background:#ef0019}.timingRow:first-child span{font-size:.78em;letter-spacing:0;color:#cacacf}
 .timingRow i{width:.86em;height:.8em;background:currentColor;justify-self:center;transform:skew(-18deg);clip-path:polygon(0 0,100% 0,100% 34%,0 34%,0 54%,74% 54%,74% 100%,0 100%)}
-.timingRow strong{line-height:1.23;letter-spacing:.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:820}
+.timingRow strong{line-height:1.23;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:820}
 .timingRow.isMe strong{background:#fff;color:#08080b;text-align:center;border-radius:2px}.timingRow.isMe span{font-weight:800;color:white}
-.timingRow span{text-align:right;font-size:.96em;letter-spacing:-.025em;white-space:nowrap;color:#f2f2f6;font-weight:550}
+.timingRow span{min-width:0;overflow:hidden;text-align:right;font-size:.96em;letter-spacing:-.025em;white-space:nowrap;color:#f2f2f6;font-weight:550}
 .timingRow small{font:850 .93em/1 Pretendard,sans-serif;text-align:center}.timingRow .pitTag{color:#ffcf68;font-weight:800}
 .towerDetail{white-space:pre-line;border-top:1px solid #ffffff33;font-size:.9em;line-height:1.5;padding:.4em .6em;color:#e6e7ed}
 .resetDialog,.resetGroup{word-break:keep-all}.resetDialog p{color:#d7dce6;line-height:1.75}
@@ -322,7 +322,7 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 @media(orientation:landscape) and (max-height:545px){
   #race{--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:max(3dvh,env(safe-area-inset-bottom))}
   #raceTower{font-size:clamp(8px,2.55dvh,11px)}
-  #race:has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,29.1dvh,126px) + 6px)}
+  #race:has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
   #standings:not([hidden])~#powerPair{margin-left:80px}
 }
 @media(max-aspect-ratio:3/4){

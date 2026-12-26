@@ -1,6 +1,6 @@
 # TRIPLE A · PC판 이식용 검증 도구
 
-게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../DOCS/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
+게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../docs/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
 
 ## 재현 방법
 
@@ -16,6 +16,16 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror -ISource/TripleRendering/Public -ISourc
 ```
 
 변환기는 매 1m에서 중심선·양쪽 경계의 `100 × (−z, x, y)` 좌표(cm), 경사, DRS와 입체교차로, 세 점의 강수 노출 비율을 기록한다. 계측선과 출발 위치, 피트, DRS 경계는 별도 JSON에 있다. `pitEntry`, `pitBox`, `timingLine`은 코스를 따른 거리다. 스파·모나코·야스 마리나·스즈카·실버스톤 총 27,320개 지점의 최대 반올림 오차는 0.863mm였다. 이는 원본 코스의 측량 정확도가 아니다. [원본 좌표 고지](../public/circuit-license.txt).
+
+`*-pit.csv`는 피트 경로를 진입 지점부터 합류 지점까지 순서대로 나열한다. 계측 기준 거리와 별도로 경로 시작 기준 거리, 도로와의 높이 차이, 강우 노출, 속도 제한 여부를 기록한다. `*-landmarks.json`은 웹 지형과 같은 좌표에서 추출한 미터 단위 Z축 위쪽의 면 목록이다. 모나코는 터널 팬을 포함한다.
+
+다섯 코스의 랜드마크를 변환한 뒤 다시 읽어 삼각형 수를 확인하려면 코스 변환 후 다음을 실행한다. 이 경로는 Python 3.11과 Blender 4.3.0에서 확인했다.
+
+```sh
+uv run --no-project --python 3.11 --with bpy==4.3.0 --with 'numpy<2' python Tools/Blender/import_landmarks.py Generated/Tracks
+```
+
+산출물은 원래 위치에 놓인 부품이며 셰이더나 완성된 게임이 아니다. 재가져오기 검사 결과는 스파 652, 모나코 3,061, 야스 4,044, 스즈카 2,488, 실버스톤 2,358 삼각형이다.
 
 ### 계산 결과와 범위
 

@@ -38,6 +38,27 @@ if(!id){
   assert.ok(error<.00087)
   const meta={course:id,units:'cm',timingLine:t.timingLine*100,grid:asCm(t.at(t.grid.s,t.grid.x)),
     pitEntry:t.pitEntry*100,pitBox:t.pitStart*100,drs:t.drsZones.map(({start,end})=>[start*100,end*100])}
+  // Separate pit centreline with continuous distance through the lap seam.
+  const pit=['Name,DistanceCm,StationCm,X,Y,Z,HeightOffsetCm,Exposure,Limiter']
+  for(let i=t.pitEntry;i<=t.length+t.apronEnd;i++){
+    const station=t.wrap(i),lateral=t.pitX(station),xyz=asCm(t.at(station,lateral))
+    assert.ok(xyz.every(Number.isFinite))
+    pit.push([i-t.pitEntry,(i-t.pitEntry)*100,station*100,...xyz,Math.round(t.pitDip(station)*1000)/10,
+      rainExposure(station,lateral).toFixed(5),Number(t.pitWall(station))].join(','))
+  }
+  writeFileSync(resolve(destination,id+'-pit.csv'),pit.join('\n')+'\n')
+  const {precinct,tunnelFans}=await import('../../../circuit-architecture.js')
+  const faces=[]
+  function quad(a,b,c,d,material,colour){
+    const points=[a,b,c,d].filter((p,i,arr)=>arr.findIndex(v=>v.distanceToSquared(p)<1e-10)===i)
+    if(points.length<3)return
+    const xyz=points.map(p=>[p.x,-p.z,p.y].map(v=>Math.round(v*1000)/1000))
+    assert.ok(xyz.flat().every(Number.isFinite))
+    faces.push([material,colour,xyz])
+  }
+  precinct(quad)
+  if(id==='monaco')for(let s=1504;s<=1888;s+=64)for(const sign of [-1,1])tunnelFans(quad,s,sign)
+  writeFileSync(resolve(destination,id+'-landmarks.json'),JSON.stringify({course:id,units:'m',axis:'Z_UP',faces}))
   writeFileSync(resolve(destination,id+'.csv'),ribbon.join('\n')+'\n')
   writeFileSync(resolve(destination,id+'.json'),JSON.stringify(meta,null,2)+'\n')
   console.log(id,t.length,'stations; max error mm:',(error*1000).toFixed(3))

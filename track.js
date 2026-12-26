@@ -77,7 +77,23 @@ const radius=yas?12:suzuka?10:silverstone?9:5
 const east=smooth(path.map(p=>p.x),radius),south=smooth(path.map(p=>p.z),radius)
 for(let i=0;i<length;i++)path[i].set(east[i],altitude[i],south[i])
 const sample=s=>path[wrap(s)]
+// The pit exit dips under a service deck. Keep the pit wall, garages and the
+// racing surface at grade; only the contact ribbon follows this vertical curve.
+export function pitDip(s){
+  if(!yas)return 0
+  const u=wrap(s+120)-120
+  return -4.68*ease((u+91)/53)*ease((46-u)/47)
+}
+export function pitCover(s,x){
+  if(!yas||x<9.13||x>20.3)return 0
+  const u=wrap(s+120)-120
+  return clamp(Math.min(u+44,-u)/5,0,1)
+}
 export function at(s,lateral=0,up=0,out=new Vector3()){
+  if(yas&&lateral>=9.13&&lateral<=20.3)up+=pitDip(s)
+  return terrainPoint(s,lateral,up,out)
+}
+function terrainPoint(s,lateral,up,out=new Vector3()){
   const i=Math.floor(s), f=s-i, p=sample(i), q=sample(i+1)
   const a=sample(i-2), b=sample(i+2), c=sample(i-1), d=sample(i+3)
   const dx=(b.x-a.x)*(1-f)+(d.x-c.x)*f,dz=(b.z-a.z)*(1-f)+(d.z-c.z)*f
@@ -167,7 +183,7 @@ export function tracksideX(s,x){
   const factor=.22+.78*ease((distance-12)/28)
   return Math.sign(x)*(roadHalf+(Math.abs(x)-roadHalf)*factor)
 }
-export const trackside=(s,x=0,y=0,out)=>at(s,tracksideX(s,x),y,out)
+export const trackside=(s,x=0,y=0,out)=>terrainPoint(s,tracksideX(s,x),y,out)
 export function pitX(s){
   const u=s>=pitEntry?s-length:s
   if(silverstone&&s<apronEnd)return 12.6-8.6*ease((s-52)/158)
