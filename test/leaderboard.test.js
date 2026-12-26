@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
-import {createTable,openTable,rankLimit} from '../leaderboard.js'
+import {createTable,openTable,rankLimit,readRankRemovals} from '../leaderboard.js'
 
 test('Guest records are course-specific, sorted fastest first and deduplicated',()=>{
   const table=createTable('spa')
@@ -103,5 +103,33 @@ test('A removed record stays out of the table when the broker delivers it again'
     assert.deepEqual(await visible,[rows[1]])
   }finally{
     board.close()
+  }
+})
+
+test('A new driver sees published exclusions during a 503 and closing the table cancels fallback',async()=>{
+  const calls=[],pending=new AbortController(),expected=['spa:'+'d'.repeat(24)]
+  async function unavailable(url,{signal}){
+    assert.equal(signal,pending.signal)
+    calls.push(url)
+    if(url.startsWith('https:'))return {ok:false,status:503}
+    return {ok:true,json:async()=>expected}
+  }
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  try{
+    let saved=null
+    Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>saved}})
+    assert.deepEqual(await readRankRemovals(pending.signal,unavailable),expected)
+    assert.equal(calls.length,2)
+    assert.equal(calls[1],'./rank-removals.json')
+    saved='[]'
+    assert.deepEqual(await readRankRemovals(pending.signal,unavailable),[])
+    assert.equal(calls.length,3)
+    saved=null
+    pending.abort()
+    assert.deepEqual(await readRankRemovals(pending.signal,unavailable),[])
+    assert.equal(calls.length,4)
+  }finally{
+    if(previous)Object.defineProperty(globalThis,'localStorage',previous)
+    else delete globalThis.localStorage
   }
 })
