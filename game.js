@@ -30,7 +30,7 @@ import {makeCrew,makeStall} from './pit-crew.js'
 import {makeDebris} from './debris.js'
 import {makeTelemetry} from './telemetry.js'
 import {tyres} from './tyres.js'
-import {foamSound,motor,quiet,rival,pitSounds} from './engine.js'
+import {audible,unlock,foamSound,motor,quiet,rival,pitSounds} from './engine.js'
 import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
@@ -197,6 +197,13 @@ export async function createGame(view,options,events){
   let lastShadow=-Infinity,lastHud=-Infinity,smokeAcc=0,netClock=0,envClock=0,adjustResolution=false
   const keys=new Set(),touches=bindPads(view.root,recordInput),input={steer:0,gas:0,brake:0}
   const changes=[]
+  // Start each grid silent, even if the previous race already unlocked audio.
+  // The press and release are both user gestures on mobile browsers.
+  let ignition=false,padGas=false
+  function throttleAudio(gas){
+    if(gas>.05)ignition=true
+    if(ignition&&!audible()&&!document.hidden)unlock()
+  }
   function syncDurability(){
     const enabled=options.durability!==false
     health.hidden=!enabled
@@ -238,6 +245,8 @@ export async function createGame(view,options,events){
       const pads=navigator.getGamepads?.()
       if(pads)for(let i=0;i<pads.length;i++)if(pads[i]?.connected){gamepad=pads[i];break}
     }catch{}
+    const pressed=Math.max(gamepad?.buttons[7]?.value||0,gamepad?.buttons[0]?.value||0)>.05
+    if(pressed!==padGas){padGas=pressed;throttleAudio(+pressed)}
     if(!gamepad)return
     if(gamepad.buttons[9]?.pressed&&!buttons[9])events.pause()
     if(gamepad.buttons[3]?.pressed&&!buttons[3])events.camera()
@@ -262,6 +271,7 @@ export async function createGame(view,options,events){
   function recordInput(){
     if(!running)return
     const next={time:performance.now()};meter?.input(next.time);readInput(next);changes.push(next)
+    throttleAudio(next.gas)
   }
   let vibration=0,priority=0
   function pulse(force,duration){
@@ -318,7 +328,8 @@ export async function createGame(view,options,events){
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
   const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
   const cockpit=makeCockpit(options.team)
-  const roadPose={grade:0,preview:0}
+  const roadPose={grade:0,preview:0,gaze:0}
+  let gaze=0
   car.add(cockpit.mesh);reflective(car)
   car.traverse(o=>{
     if(o.isLight)o.layers.enableAll()
@@ -661,7 +672,8 @@ export async function createGame(view,options,events){
     // heading rather than a point down the circuit prevents hairpin snaps.
     const settle=viewMode===drivingView
     const dt=repair?0:Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(inside?.047:.099)):1
-    const lean=reduced?0:clamp(c.load*.014+c.bodyRoll*.68,-.032,.032)
+    const lean=reduced?0:inside?clamp(c.load*.042+c.bodyRoll*.85,-.061,.061):clamp(c.load*.014+c.bodyRoll*.68,-.032,.032)
+    gaze=inside?(settle?gaze+(roadPose.gaze-gaze)*-Math.expm1(-dt/.105):roadPose.gaze):0
     aim.copy(front)
     if(c.air&&viewMode==='chase'){
       roadAttitude(s,x,c.yaw,0,roadPose)
@@ -717,7 +729,8 @@ export async function createGame(view,options,events){
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
       const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
-      camera.rotateX(eyePitch+roadPose.preview+suspension*.87+jolt+shake*.11);camera.rotateZ(roll*.96)
+      camera.rotateY(-gaze)
+      camera.rotateX(eyePitch+roadPose.preview+suspension+jolt+shake*.11);camera.rotateZ(roll*.96)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
       camera.lookAt(focus.copy(p).addScaledVector(direction,22).addScaledVector(up,.78))
@@ -884,7 +897,8 @@ export async function createGame(view,options,events){
     c.turnRate=0;c.heave=0;c.bodyRoll=0;c.pitch=0
     c.steer=0;c.wheelAngle=0;c.shift=0;c.impact=0;c.condition.shake=0
     changes.length=0;acc=0;dirty=true;netClock=.04;previous=performance.now()
-    quiet();pitSounds(repair.duration,0,options);telemetry.close();events.closeTyres?.()
+    quiet();if(ignition)pitSounds(repair.duration,0,options)
+    telemetry.close();events.closeTyres?.()
   }
   function finishRepair(){
     const {duration}=repair
@@ -924,7 +938,7 @@ export async function createGame(view,options,events){
     if(gridLocked){
       changes.length=0;acc=0;previous=t;readInput(input)
       const before=c.rpm,revving=gridRev(c,input.gas,Math.min(elapsed,.15))
-      motor(c,conditions.env,0,options,revving)
+      if(ignition)motor(c,conditions.env,0,options,revving)
       if(before!==c.rpm)dirty=true
       draw(delta);raf=requestAnimationFrame(tick);return
     }
@@ -958,7 +972,7 @@ export async function createGame(view,options,events){
     }
     if(c.service){beginRepair();draw(delta);raf=requestAnimationFrame(tick);return}
     surfaceFeedback()
-    motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05)
+    if(ignition)motor(c,conditions.env,tunnelDepth(c.s),options,!c.timed&&input.gas>.05&&c.rpm>4500&&c.speed<.05)
     const work=performance.now()-began
     draw(delta)
     const {scale,level}=frameRate,moving=!!c.speed||!!local
@@ -996,6 +1010,7 @@ export async function createGame(view,options,events){
       if(inspection){inspection.close();inspection=null}
       if(conditionState)conditions.applySnapshot(conditionState)
       if(fresh){
+        ignition=padGas=false
         repair=null;awaitBrakeRelease=false;debris.clear();fragments.clear();sparks.clear();crew.hide();telemetry.reset()
         sharedGrid=Number.isFinite(conditionState?.startAt)
         gridLocked=true
@@ -1026,7 +1041,10 @@ export async function createGame(view,options,events){
       frameRate.reset(fresh);meter?.reset();if(fresh)restoreQuality()
       adjustResolution=false;view.fps.textContent=''
       reset();readInput(input);resize();draw();previous=performance.now()
-      if(repair)pitSounds(repair.duration,repair.progress,options)
+      if(ignition){
+        unlock()
+        if(repair)pitSounds(repair.duration,repair.progress,options)
+      }
       if(fresh&&!sharedGrid)gridEpoch=previous
       running=true
       if(!warming){scheduleSignal();raf=requestAnimationFrame(tick)}
@@ -1072,11 +1090,17 @@ export async function createGame(view,options,events){
     setTyre(index){
       if(!running||!c||!tyres[index])return false
       const ok=changeTyres(c,tyres[index])
-      if(ok){if(options.camera==='cockpit')cockpit?.press('tyre');dirty=true;draw(0)}
+      if(ok){if(options.camera==='cockpit')cockpit?.press('tyre');local?.paint();dirty=true;draw(0)}
       return ok
     },
     syncDurability,
     setFlags,control,
+    resetQuality(){
+      try{for(const key of ['triple-scale','triple-high'])localStorage.removeItem(key)}catch{}
+      settled=1;settledHigh=[1,0]
+      frameRate.reset(true);restoreQuality();adjustResolution=false
+      resize();dirty=true
+    },
     refreshOptions(){
       // Automatic may have gone lower than high quality ever does.
       if(tuned!==options.quality){frameRate.reset(true);restoreQuality()}

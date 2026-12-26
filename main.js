@@ -3,9 +3,10 @@ import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js
 import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName} from './circuit.js'
 import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Share} from 'lucide'
 import {active,appleTouch,enter,guide,installed,leave,supported} from './full-screen.js'
-import {unlock,audible} from './engine.js'
+import {unlock} from './engine.js'
 import {tyres} from './tyres.js'
-import {raceLaps} from './standings.js'
+import {raceLaps,localGridSize} from './standings.js'
+import {timingTower} from './timing-tower.js'
 import {createMultiplayer,driverName,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
 if(import.meta.env.PROD&&'serviceWorker' in navigator){
@@ -19,8 +20,8 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const options={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,version:11}
-options.flags=true
+const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
+const options={...defaults}
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
@@ -151,6 +152,7 @@ function show(title,body,kind='info'){
 }
 function back(){
   const kind=panel.dataset.kind
+  if(kind==='reset'){settings();$('#resetPrefs').focus();return}
   if(kind==='result'||(kind==='solo'&&solo&&tower.hidden)){startSolo(null);return}
   if(kind==='multi'){settings();return}
   if(race.hidden)panel.close()
@@ -163,6 +165,7 @@ panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect
 /* Multiplayer ---------------------------------------------------------- */
 let raceMode='attack',solid=true,solo=null
 const tower=$('#raceTower'),levels=['보통','상급','프로']
+const showTiming=timingTower(tower)
 function flagChoice(on,locked=false){
   return `<button type="button" class="prefRow prefToggle flagChoice" role="switch" data-toggle="flags" aria-checked="${on}" ${locked?'disabled':''}><span>황색기 <small>${locked?'방장 설정':'VSC · 세이프티 카'}</small></span><span class="switch" aria-hidden="true"></span></button>`
 }
@@ -174,13 +177,13 @@ function changeFlags(){
   $('.flagChoice')?.setAttribute('aria-checked',String(options.flags))
 }
 function startSolo(config){
-  closeBoard();panel.close();unlock();solo=config;tower.hidden=!solo
+  closeBoard();panel.close();solo=config;tower.hidden=!solo
   start()
 }
 function setupRace(){
   const choices=(name,values,selected)=>values.map((v,i)=>`<label><input type="radio" name="${name}" value="${v}" ${v===selected?'checked':''}><span>${name==='laps'?`<b>${v}</b>랩`:`<i class="paceBars" aria-hidden="true">${[0,1,2].map(j=>`<u class="${j<=i?'lit':''}"></u>`).join('')}</i>${v}`}</span></label>`).join('')
   show('레이싱 모드',`<div class="soloSetup">
-    <div class="soloTrack">${outline(route)}<div><strong>${courseName}</strong><small>총 22대 출전 · 11번째 출발</small></div></div>
+    <div class="soloTrack">${outline(route)}<div><strong>${courseName}</strong><small>총 ${localGridSize}대 출전 · 11번째 출발</small></div></div>
     <fieldset class="lapChoices"><legend>랩 수 <output id="raceDistance"></output></legend>${choices('laps',raceLaps,solo?.laps??3)}</fieldset>
     <fieldset><legend>AI 난이도</legend>${choices('skill',levels,levels[solo?.level??1])}</fieldset>
     ${flagChoice(options.flags)}
@@ -195,15 +198,13 @@ function setupRace(){
   if(solo)$('.soloExit').onclick=()=>startSolo(null)
 }
 function raceOrder(rows,current,time,finished){
-  const rank=rows.findIndex(r=>r.self),first=clamp(rank-2,0,rows.length-5)
-  const list=(from,to)=>rows.slice(from,to).map((r,i)=>`<div class="driverRow ${r.self?'isMe':''}" style="--livery:${r.color}"><b>${from+i+1}</b><i></i>${r.name}${finished?`<small>${r.finish!=null?format(r.finish):r.distance<0?'출발 전':`${Math.min(solo.laps,1+Math.floor(r.distance/r.trackLength))}랩`}</small>`:r.pit?`<small class="pitTag">${r.service?'정비':'피트'}</small>`:''}</div>`).join('')
-  const html=`<div class="towerTop"><strong>P${rank+1}</strong> / 22</div><div class="towerLap">${current} / ${solo.laps} 랩</div>${list(first,first+5)}`
-  if(tower.dataset.order!==html){tower.dataset.order=html;tower.innerHTML=html}
-  tower.hidden=false
-  if(!finished)return
+  const leader=rows[0]
+  if(!finished)return showTiming(rows,clamp(1+Math.floor(leader.distance/leader.trackLength),current,solo.laps),solo.laps)
+  const rank=rows.findIndex(r=>r.self)
+  const list=rows.map((r,i)=>`<div class="driverRow ${r.self?'isMe':''}" style="--livery:${r.color}"><b>${i+1}</b><i></i>${r.name}<small>${r.finish!=null?format(r.finish):r.distance<0?'출발 전':`${Math.min(solo.laps,1+Math.floor(r.distance/r.trackLength))}랩`}</small></div>`).join('')
   game.stop();tower.hidden=true
   show('레이스 결과',`<div class="soloSetup"><div class="resultHead"><strong>${rank+1}위</strong><span>${solo.laps}랩 · ${levels[solo.level]}<br>${format(time)}</span></div>
-    <div class="finishOrder">${list(0,rows.length)}</div><button id="goRace">다시 레이싱</button><button class="soloExit">타임 트라이얼로 돌아가기</button></div>`,'result')
+    <div class="finishOrder">${list}</div><button id="goRace">다시 레이싱</button><button class="soloExit">타임 트라이얼로 돌아가기</button></div>`,'result')
   $('#goRace').onclick=setupRace;$('.soloExit').onclick=()=>startSolo(null)
   $('.finishOrder .isMe').scrollIntoView({block:'nearest'})
 }
@@ -236,12 +237,27 @@ const multi=createMultiplayer({
   onStart:env=>beginRaceFresh(env),
   onEnv:env=>{game?.syncConditions?.(env)},
   onState:(id,state,stamp)=>{game?.peerState?.(id,state,stamp)},
-  onHandoff(){game?.stop();board.hidden=true;paintMulti()},
+  onHandoff(){game?.stop();board.hidden=tower.hidden=true;paintMulti()},
   onBoard(rows,env,ping,loss){
     game?.ranks(rows)
     const state=multi.getState()
     const seconds=ms=>(Number(ms)/1000).toFixed(3)
     const own=rows.find(r=>r?.id===state.selfId)
+    const complete=!!own?.finish&&rows.every(row=>row?.finish)
+    if(env.mode!=='attack'&&!complete&&own){
+      const drivers=[]
+      for(const row of rows){
+        const p=state.players.find(p=>p.id===row?.id)
+        if(p)drivers.push({id:p.id,name:p.name,color:p.color,self:row===own,tyre:row.tyre,pit:row.pit,finish:row.finish,ahead:row.ahead})
+      }
+      const info=[env.solid?'충돌':'고스트']
+      if(ping!=null)info.push(`${ping} ms · ${loss}% 손실`)
+      if(Array.isArray(own.splits))own.splits.slice(0,3).forEach((ms,i)=>info.push(`S${i+1}  ${seconds(ms)}`))
+      if(own.best)info.push('BEST  '+seconds(own.best))
+      board.hidden=true
+      return showTiming(drivers,rows[0].lap,env.laps,info.join('\n'))
+    }
+    tower.hidden=true
     const lines=[(rows[0]?.finish?'🏁 ': '')+(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(env.solid?' · 충돌':' · 고스트')+(ping===null?'':' · '+ping+' ms · '+loss+'% 손실')]
     for(const [i,row] of rows.entries()){
       const p=state.players.find(p=>p.id===row?.id)
@@ -251,7 +267,6 @@ const multi=createMultiplayer({
     }
     if(Array.isArray(own?.splits))own.splits.slice(0,3).forEach((ms,i)=>lines.push('S'+(i+1)+'  '+seconds(ms)))
     if(own?.best)lines.push('BEST '+seconds(own.best))
-    const complete=!!own?.finish&&rows.every(row=>row?.finish)
     board.classList.toggle('podium',complete)
     if(complete){
       lines.unshift('최종 결과')
@@ -260,7 +275,7 @@ const multi=createMultiplayer({
     board.textContent=lines.join('\n');board.hidden=false
   },
   onLeave(reason){
-    board.hidden=true
+    board.hidden=tower.hidden=true
     game?.setFlags(false)
     game?.setGhosts?.([],null)
     game?.setFixedConditions?.()
@@ -400,7 +415,7 @@ function beginRaceFresh(env){
   if(multi.role==='guest'&&isCircuit(env?.circuit)&&env.circuit!==circuit){
     joinCourse(env.circuit,multi.getState().code);return
   }
-  board.hidden=true
+  board.hidden=tower.hidden=true
   closeTyreMenu()
   if(panel.open)panel.close()
   $('#notice').hidden=true
@@ -437,6 +452,7 @@ function help(){
    <p>출발선을 처음 지나기 전에는 위쪽 타이어 버튼으로 바로 교체해요. 이후에는 다음 피트 정비 때 쓸 타이어를 예약해요. 다른 종류로 예약을 바꾸거나 현재 장착한 종류를 눌러 취소할 수 있어요.</p>
    <p>오른쪽 위 날씨를 눌러 맑음, 흐림, 비와 눈 세 단계씩을 고를 수 있어요. 중간 비부터 안개와 수막현상이 생길 수 있어요. 중간 비에는 인터미디어트(I), 강한 비에는 웨트(W)를 사용해 보세요.</p>
    <p>눈을 직접 고르면 자동 날씨에도 눈이 포함돼요. 맑음·흐림·비를 직접 고르면 자동으로 눈이 오지 않아요. 눈길에서는 타이어가 빨리 식고 제동거리가 길어지니 일찍 감속하세요. 중간 눈부터 바이저에 서리가 끼고, 많은 눈에서는 세이프티 카가 더 천천히 달려요. 눈이 그쳐도 잔설과 결빙이 심하면 DRS가 잠겨요. 최고 기록과 순위는 날씨 구분 없이 코스별로 집계해요.</p>
+   <p>첫 가속 입력에 엔진음이 시작되고, 가속을 놓아도 주행음은 이어져요. 새로 시작하면 다시 가속할 때까지 조용해요.</p>
    ${monaco?'<p>터널에 들어가면 엔진음과 변속음이 양쪽 벽에 반사돼 울려요. 터널을 빠져나오면 울림이 서서히 잦아들어요.</p>':''}
    <p>왼쪽은 DRS(E 또는 RB), 오른쪽 번개는 배터리 부스트(B 또는 LB)예요. 켜 두면 버튼이 금색을 유지해요. 제동·후진·대파·방전 중에는 출력이 멈춰요. 피트에 들어가면 DRS와 부스트가 모두 꺼져요.</p>
    <p>배터리는 모든 코스에서 3MJ예요. 제동하거나 랩을 마쳐도 충전되지 않고, 내 노란 피트박스에서 정비를 마치면 교체돼요.</p>
@@ -446,7 +462,8 @@ function help(){
    <p>슬릭 타이어는 zordew의 F1 TYRES PACK 2022를 게임에 맞게 수정했어요. <a href="./tyre-license.txt" target="_blank" rel="noopener">원본 출처와 이용 조건 (CC BY 4.0)</a></p>
    <p>세이프티 카는 OUTPISTON의 2019 Mercedes-Benz AMG GTR Safety Car를 게임에 맞게 수정했어요. <a href="./safety-license.txt" target="_blank" rel="noopener">원본 출처와 이용 조건 (CC BY-NC-SA 4.0)</a></p>`)
 }
-function settings(){
+function settings(reset=false){
+  const restored=reset===true
   const st=multi.getState(),guestEnv=st.role==='guest'&&st.env?st.env:null,envLocked=!!guestEnv
   const fixTime=guestEnv?!!guestEnv.fixedTime:!!options.fixTime,fixWeather=guestEnv?!!guestEnv.fixedWeather:!!options.fixWeather
   const flip=(key,label,checked,disabled=false)=>`<button type="button" class="prefRow prefToggle" role="switch" data-toggle="${key}" aria-checked="${checked}" ${disabled?'disabled':''}><span>${label}</span><span class="switch" aria-hidden="true"></span></button>`
@@ -498,7 +515,14 @@ function settings(){
       <button type="button" class="wideBtn" id="openMulti"><i data-lucide="users"></i><span id="multiSummary">${multiSummary(st)}</span><i data-lucide="chevron-right"></i></button>
       <p class="hint">다른 Wi-Fi에서도 방 코드로 최대 10명이 함께 달릴 수 있어요.</p>
     </section>
+    <section class="prefGroup resetGroup">
+      <button type="button" class="wideBtn" id="resetPrefs"><i data-lucide="rotate-ccw"></i><span>설정값 초기화</span><i data-lucide="chevron-right"></i></button>
+      <p class="hint">최고 기록, 선택한 차량과 코스는 그대로예요.</p>
+      ${restored?'<p class="resetDone" tabindex="-1">기본 설정으로 되돌렸어요.</p>':''}
+    </section>
   </div>`,'settings')
+  $('#resetPrefs').onclick=confirmReset
+  if(restored)$('.resetDone').focus()
   $('#pickMap').onclick=maps
   const keep=$('#keepAssets')
   if(keep)keep.onclick=async()=>{
@@ -549,6 +573,28 @@ function settings(){
   }
   $('#openMulti').onclick=openMulti
   if(solo){$('#openMulti').disabled=true;$('#multiSummary').textContent='타임 트라이얼에서 멀티플레이 가능'}
+}
+function confirmReset(){
+  show('설정값을 초기화할까요?',`<div class="resetDialog">
+    <p>소리, 화면, 조작, 내구성, 날씨 관련 설정을 기본값으로 되돌려요. 최고 기록과 선택한 차량·코스는 그대로예요.</p>
+    <div class="resetActions"><button type="button" id="cancelReset">취소</button><button type="button" id="applyReset">기본값으로 초기화</button></div>
+  </div>`,'reset')
+  $('#cancelReset').onclick=back
+  $('#cancelReset').focus()
+  $('#applyReset').onclick=()=>{
+    flushCamera()
+    Object.assign(options,defaults,{team:options.team})
+    save()
+    game?.resetQuality()
+    game?.syncDurability()
+    if(multi.role==='host')multi.setFlags(options.flags)
+    else if(solo)game?.setFlags(options.flags)
+    if(multi.role!=='guest'){
+      const state=game?.setFixedConditions()
+      if(state&&multi.role==='host')multi.broadcastEnv(state)
+    }
+    settings(true)
+  }
 }
 $('#help').onclick=help;$('#settings').onclick=settings
 let cameraSave=0
@@ -752,15 +798,10 @@ function pause(){
     else start()
   }
 }
-function resume(){closeBoard();panel.close();unlock();game.start(false)}
-// Capture before the on-screen controls consume a key or touch. A tap on
-// restart or a held pedal during loading also counts as the first gesture.
-function recover(){if(!document.hidden&&!audible())unlock()}
-for(const e of ['pointerdown','pointerup','touchstart','touchend','keydown','click'])document.addEventListener(e,recover,{passive:true,capture:true})
+function resume(){closeBoard();panel.close();game.start(false)}
 function restoreAudio(){if(game?.running&&!document.hidden)unlock(false)}
 window.addEventListener('focus',restoreAudio)
 window.addEventListener('pageshow',restoreAudio)
-window.addEventListener('gamepadconnected',recover)
 $('#camera').onclick=camera;$('#pause').onclick=pause
 const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
 async function prepare(){

@@ -1,5 +1,5 @@
 // Render the actual engine graph, stepped on a 60 Hz control clock.
-// No system output, microphone or third-party recordings.
+// No system output or microphone. Serve the bundle with a real asset base.
 import {build} from 'vite'
 import {createRequire} from 'node:module'
 import fs from 'node:fs'
@@ -13,14 +13,21 @@ const {output}=Array.isArray(built)?built[0]:built
 const browser=await chromium.launch({channel:process.env.BROWSER||'msedge',headless:true})
 try{
   const page=await browser.newPage()
-  await page.addScriptTag({content:output[0].code})
+  await page.route('https://mix.test/sound.js',r=>r.fulfill({contentType:'application/javascript',body:output[0].code}))
+  await page.addScriptTag({url:'https://mix.test/sound.js'})
   const data=await page.evaluate(async()=>{
     const rate=48000,duration=12,ctx=new OfflineAudioContext(2,rate*duration,rate)
     let seed=180121
     Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
     // OfflineAudioContext suspends between blocks. The graph's audible()
     // guard normally sees 'running' during these control callbacks.
+    let decoded=false
     const proxy=new Proxy(ctx,{get(target,name){
+      if(name==='decodeAudioData')return async bytes=>{
+        const pcm=await target.decodeAudioData(bytes)
+        decoded=pcm.numberOfChannels===2&&pcm.duration>2
+        return pcm
+      }
       if(name==='state')return 'running'
       const value=target[name]
       return typeof value==='function'?value.bind(target):value
@@ -70,12 +77,13 @@ try{
     let binary=''
     const bytes=new Uint8Array(pcm.buffer)
     for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
-    return {audio:btoa(binary),stats:{opens,rate,peak,idle,paused,resumed,muted,clip,stereo:stereo/buffer.length,rms:Math.sqrt(energy/pcm.length)}}
+    return {audio:btoa(binary),stats:{opens,decoded,rate,peak,idle,paused,resumed,muted,clip,stereo:stereo/buffer.length,rms:Math.sqrt(energy/pcm.length)}}
   })
   const {stats}=data
   console.log(stats)
   fs.writeFileSync(path.join(dir,'audio.json'),JSON.stringify(stats,null,2))
   assert.equal(stats.opens,1)
+  assert.ok(stats.decoded)
   assert.ok(stats.idle>.01&&stats.idle<stats.peak&&stats.resumed>.01)
   assert.ok(stats.paused<.00001&&stats.muted<.00001)
   assert.ok(stats.rms>.015&&stats.stereo>.001)

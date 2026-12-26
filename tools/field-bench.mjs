@@ -1,4 +1,4 @@
-// Independent of RAF, renderer and display frequency. Reproducible 22-car storm.
+// Independent of RAF, renderer and display frequency. Reproducible 20-car storm.
 import {newCar,updateSurface} from '../drive.js'
 import {localRace} from '../local-race.js'
 const noop=()=>{}
