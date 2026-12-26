@@ -390,3 +390,13 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 }
 #panel a[href$="tyre-license.txt"]{color:#abdbfc;text-underline-offset:3px}
 #panel a[href$="tyre-license.txt"]:is(:hover,:focus-visible){color:white}
+
+/* iPadOS keeps an exit button over the top-left corner of a full-screen page. */
+.systemExit .hud,.systemExit #menu header{left:max(92px,calc(env(safe-area-inset-left) + 72px));top:max(3vh,env(safe-area-inset-top),30px)}
+.fullGuide{max-width:33em;line-height:1.7;word-break:keep-all}
+.fullGuide p{margin:0 0 12px}
+.fullGuide ol{margin:0 0 14px;padding-left:1.5em}
+.fullGuide li{padding:3px 0}
+.fullGuide svg{width:1.15em;height:1.15em;vertical-align:-.2em}
+.fullGuide .quiet{font-size:14px;color:#b9c1cf}
+.fullActions button{width:100%;min-height:48px;border-radius:9px;border:1px solid #ffffff3d;background:#1c222d;color:#fff;font:inherit;font-weight:600}

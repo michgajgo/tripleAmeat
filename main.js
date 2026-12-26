@@ -1,7 +1,8 @@
 import {teams} from './teams.js'
 import {openTable,rankLimit,rankRemovalWorkflow,validLap} from './leaderboard.js'
 import {suzuka,silverstone,courses,isCircuit,route,yas,monaco,circuit,courseName} from './circuit.js'
-import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus} from 'lucide'
+import {createIcons, Gamepad2, Maximize, Minimize, Settings, Trophy, X, Camera, Pause, Play, RotateCcw, ChevronLeft, ChevronRight, Users, Copy, Check, ArrowLeft, LogOut, Crown, Wifi, LoaderCircle, UserPlus, DoorOpen, Plus, Share} from 'lucide'
+import {active,appleTouch,enter,guide,installed,leave,supported} from './full-screen.js'
 import {unlock,audible} from './engine.js'
 import {tyres} from './tyres.js'
 import {raceLaps} from './standings.js'
@@ -11,7 +12,7 @@ if(import.meta.env.PROD&&'serviceWorker' in navigator){
   navigator.serviceWorker.register('./asset-cache.js',{scope:'./'}).catch(()=>{})
 }
 const $=s=>document.querySelector(s)
-const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus}
+const iconSet={Gamepad2,Maximize,Minimize,Settings,Trophy,X,Camera,Pause,Play,RotateCcw,ChevronLeft,ChevronRight,Users,Copy,Check,ArrowLeft,LogOut,Crown,Wifi,LoaderCircle,UserPlus,DoorOpen,Plus,Share}
 // Lucide also matches previously rendered SVGs. Limit replacements to new markup.
 const icons=(root=document)=>createIcons({root,attrs:{'aria-hidden':'true'},icons:iconSet})
 icons()
@@ -105,22 +106,34 @@ function lap(time){
 function updateIcon(el,icon,label){
   el.setAttribute('aria-label',label);el.title=label;el.innerHTML=`<i data-lucide="${icon}"></i>`;icons(el)
 }
+const alone=installed()
 const fullscreen=()=>{
-  const full=document.fullscreenElement||document.webkitFullscreenElement
-  for(const el of [$('#expand'),$('#raceExpand')])updateIcon(el,full?'minimize':'maximize',full?'전체 화면 종료':'전체 화면')
+  const full=active()
+  document.documentElement.classList.toggle('systemExit',!!full&&appleTouch())
+  for(const el of [$('#expand'),$('#raceExpand')]){
+    el.hidden=alone
+    updateIcon(el,full?'minimize':'maximize',full?'전체 화면 종료':'전체 화면')
+  }
 }
 document.addEventListener('fullscreenchange',fullscreen)
 document.addEventListener('webkitfullscreenchange',fullscreen)
-$('#expand').onclick=$('#raceExpand').onclick=async()=>{
-  const root=document.documentElement
-  try{
-    if(document.fullscreenElement||document.webkitFullscreenElement)await (document.exitFullscreen||document.webkitExitFullscreen).call(document)
-    else await (root.requestFullscreen||root.webkitRequestFullscreen).call(root)
-  }catch{
+async function fill(){
+  try{await enter()}
+  catch{
     if(game?.running)game.stop()
     show('전체 화면','<p>이 창에서는 전체 화면을 지원하지 않아요. 게임을 별도 브라우저 창에서 열어 주세요.</p>')
   }
   fullscreen()
+}
+$('#expand').onclick=$('#raceExpand').onclick=async()=>{
+  if(active()){try{await leave()}catch{}fullscreen()}
+  else if(!appleTouch())fill()
+  else{
+    const racing=game?.running
+    if(racing)game.stop()
+    show('전체 화면',guide+`<div class="fullActions">${supported()?'<button id="fillNow" type="button">지금 브라우저에서 전체 화면</button>':''}</div>`,'full')
+    if($('#fillNow'))$('#fillNow').onclick=()=>{fill();$('#close').click()}
+  }
 }
 const heading=title=>`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" type="button" aria-label="닫기"><i data-lucide="x"></i></button></div>`
 function show(title,body,kind='info'){
