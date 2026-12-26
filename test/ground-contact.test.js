@@ -1,15 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {advance,newCar,step} from '../drive.js'
-import {groundForces,wheelPatch} from '../ground-contact.js'
-import {steeringCurve,runoff,heading,angleDelta} from '../track.js'
+import {groundForces} from '../ground-contact.js'
 
 const idle={steer:0,gas:0,brake:0}
 // Hold the car parallel to the road so only the ground slows it.
 function coast({s,x,speed,seconds=8,input=idle,straight=true,wet=0}){
   const c=Object.assign(newCar(false),{s,x,speed,release:false,gear:5,wet})
   let time=0,distance=0,worst=0
-  while(time<seconds&&(c.speed>.1||input.gas)){
+  while(time<seconds&&(c.speed>0||input.gas)){
     if(straight){c.x=x;c.yaw=0;c.turnRate=0;c.s=s}
     const v=c.speed
     advance(c,input,{autoBrake:false},()=>{},()=>{})
@@ -20,8 +19,8 @@ function coast({s,x,speed,seconds=8,input=idle,straight=true,wet=0}){
 
 test('A car entering gravel at 200 km/h without brakes stops in about 105 m and 3.8 s',()=>{
   const {time,distance,worst}=coast({s:2200,x:11.5,speed:200/3.6})
-  assert.ok(Math.abs(distance-105)<8,`${distance} m`)
-  assert.ok(Math.abs(time-3.78)<.45,`${time} s`)
+  assert.ok(Math.abs(distance-105)<4,`${distance} m`)
+  assert.ok(Math.abs(time-3.78)<.2,`${time} s`)
   assert.ok(worst<2.6*9.81,`${worst/9.81} g`)
 })
 
@@ -68,4 +67,12 @@ test('Picked-up dirt costs grip on rejoining and wears off within 200 to 400 met
   assert.ok(c.ground.dirt>.08)
   for(let i=0;i<220/50/step;i++)groundForces(c,50,step)
   assert.ok(c.ground.dirt<.03)
+})
+
+test('Standing water resists rolling wheels, not a flying car or a dry track',()=>{
+  const c=Object.assign(newCar(false),{s:1420,x:1.7,wet:1,rain:1})
+  const slow=groundForces(c,20,step).drag
+  assert.ok(slow>0&&groundForces(c,60,step).drag>slow)
+  c.air={height:1};assert.equal(groundForces(c,60,step).drag,0)
+  c.air=null;c.wet=0;assert.equal(groundForces(c,60,step).drag,0)
 })

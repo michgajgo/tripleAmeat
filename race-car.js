@@ -1,5 +1,6 @@
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {twill} from './finishes.js'
+import {discGlow} from './brakes.js'
 import {detailLevel,horizonGeometry,middleRig,loadFormula} from './formula-lod.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -96,7 +97,7 @@ function wheels(slicks){
       g.rotate(Math.PI)
     }
   })
-  const rotor=new T.MeshBasicMaterial({color:0x1c1b1c})
+  const rotor=new T.MeshBasicMaterial({color:0x1c1b1c}),rearRotor=rotor.clone()
   const band=new T.MeshBasicMaterial({map:marking,transparent:true,depthWrite:false}),chalk=new T.Color(0xdeddd8)
   for(const side of [-1,1])for(const z of [-1.54,1.58]){
     const wheel=new T.Group(),w=z>0?.211:.161
@@ -127,7 +128,7 @@ function wheels(slicks){
     const rim=new T.Mesh(new T.CylinderGeometry(.229,.229,2*w+.012,40),hub);rim.rotation.z=Math.PI/2;wheel.add(rim)
     for(const sign of z<0?[side,-side]:[side]){
       for(const [radius,material,offset] of [[.229,face,.008],[.182,rotor,.011],[.35,band,.009]]){
-        const disk=new T.Mesh(material===rotor?new T.RingGeometry(.171,.179,56):new T.CircleGeometry(radius,72),material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
+        const disk=new T.Mesh(material===rotor?new T.RingGeometry(.163,.18,56):new T.CircleGeometry(radius,72),material===rotor&&z>0?rearRotor:material);disk.rotation.y=sign*Math.PI/2;disk.position.x=sign*(w+offset);wheel.add(disk)
       }
     }
     const nut=new T.Mesh(new T.CylinderGeometry(.027,.036,.024,12),hub)
@@ -135,22 +136,23 @@ function wheels(slicks){
     wheel.name='wheel'+corner;wheel.userData.corner=corner
     wheel.position.set((1-w)*side,.365,z);wheels.push(wheel);assembly.add(wheel)
   }
-  function appearance({rotor,band,tyre,slick},compound,heat){
+  function appearance({rotor,rearRotor,band,tyre,slick},compound,front=22,rear=front){
     const print=slicks?.maps[compound.code]
     if(slick){
       slick.visible=!!print
       if(print)slick.map=print
     }
     band.visible=tyre.visible=!print
-    rotor.color.setRGB(.011+.97*heat,.01+.095*heat,.012+.006*heat)
+    discGlow(front,rotor.color);if(rearRotor)discGlow(rear,rearRotor.color)
     band.color.set(compound.color).lerp(chalk,.41).multiplyScalar(.68)
     const pattern=patterns[compound.code==='W'?2:compound.code==='I'?1:0]
     if(tyre.map!==pattern){tyre.map=pattern;tyre.bumpMap=heights[patterns.indexOf(pattern)];tyre.bumpScale=pattern===tread?.0024:.012}
   }
-  const materials={rotor,band,tyre}
+  const materials={rotor,rearRotor,band,tyre},soil=new T.Color(3.1,2.25,1.35)
   if(slicks)materials.slick=slicks.rubber
   function animate(c,frontOnly=false){
-    appearance(materials,c.tyre,Math.min(1,c.brake*Math.abs(c.speed)/52))
+    appearance(materials,c.tyre,Math.max(c.discs[0],c.discs[1]),Math.max(c.discs[2],c.discs[3]))
+    const dirt=c.ground.dirt
     tyre.roughness=.84-.09*c.wet
     for(const wheel of wheels){
       const i=wheel.userData.corner,bit=1<<i,d=c.condition
@@ -166,12 +168,12 @@ function wheels(slicks){
         casing.visible=materials.slick.visible;casing.map=materials.slick.map
         casing.roughness=.89-.17*c.wet+.045*wear
         casing.normalScale.setScalar((.83-.43*wear)/(1+.00065*c.speed*c.speed))
-        casing.color.setScalar(1.39+.32*wear)
+        casing.color.setScalar(1.39+.32*wear).lerp(soil,.62*dirt)
       }
       rubber.map=tyre.map;rubber.bumpMap=tyre.bumpMap
       rubber.bumpScale=tyre.bumpScale*(1-.46*wear)/(1+.00078*c.speed*c.speed)
       rubber.roughness=tyre.roughness-.13*wear
-      rubber.color.setScalar(1+.32*wear)
+      rubber.color.setScalar(1+.32*wear).lerp(soil,.85*dirt)
       const hop=c.kerb||c.rough?clamp(c.springs[i]-c.heave,c.ground.trap?-.034:-.009,.021):0
       wheel.position.y=.365-(flat?.083:0)+(frontOnly?c.lift||0:0)+hop
       wheel.position.x=(i%2?1:-1)*((i<2?.839:.789)+(c.wheelOut||0))
@@ -630,7 +632,7 @@ export function makeCar(initial='apex',slicks=null){
     let level=0,medium=null
     const wheelList=wheels.children.slice(),base=.42
     let spin=0
-    function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,signals={},damage=0,lift=0,out=0){
+    function animate(dt,speed,steer,braking=false,distance=0,compound,drs=false,signals={},damage=0,lift=0,out=0,discs){
       // distance is normalized to a 720 px vertical projection.
       level=detailLevel(level,1440/Math.max(.01,distance),damage&1023)
       if(level===1&&model&&solid&&!medium){
@@ -658,7 +660,7 @@ export function makeCar(initial='apex',slicks=null){
       chassis.position.y=wheels.position.y=lift
       rearWing.rotation.x+=((drs?1.43:.32)-rearWing.rotation.x)*(1-Math.exp(-dt*15))
       if(solid){
-        if(compound)wheelGroup.appearance(own,compound,braking?Math.min(1,Math.abs(speed)/52):0)
+        if(compound)wheelGroup.appearance(own,compound,discs?discs[0]:braking?470+Math.min(1,Math.abs(speed)/70)*380:22,discs?.[2])
         own.hotRim.emissiveIntensity=braking?0:Math.min(1,Math.abs(speed)/80)
       }
       if(middle){
@@ -767,7 +769,7 @@ export function makeCar(initial='apex',slicks=null){
     if(!delta)wing.rotation.x=angle
   }
   const pieces=[...wheelGroup.mesh.children].sort((a,b)=>a.userData.corner-b.userData.corner).concat(nose,tail)
-  const {band,tyre,rotor}=wheelGroup.materials
+  const {band,tyre,rotor,rearRotor}=wheelGroup.materials
   const spare={band:band.clone(),tyre:tyre.clone(),rotor:rotor.clone()}
   if(slicks)spare.slick=slicks.rubber.clone()
   function spareWheel(source){
@@ -776,9 +778,9 @@ export function makeCar(initial='apex',slicks=null){
       if(o.name==='tread')o.material=spare.tyre
       if(o.name==='slick')o.material=spare.slick
       if(o.material===band)o.material=spare.band
-      if(o.material===rotor)o.material=spare.rotor
+      if(o.material===rotor||o.material===rearRotor)o.material=spare.rotor
     })
     return wheel
   }
-  return {mesh:root,animate,setTeam,makeGhost,pieces,spares:{wheel:spareWheel,fit:t=>wheelGroup.appearance(spare,t,0)}}
+  return {mesh:root,animate,setTeam,makeGhost,pieces,spares:{wheel:spareWheel,fit:t=>wheelGroup.appearance(spare,t)}}
 }

@@ -393,6 +393,10 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 
 /* iPadOS keeps an exit button over the top-left corner of a full-screen page. */
 .systemExit .hud,.systemExit #menu header{left:max(92px,calc(env(safe-area-inset-left) + 72px));top:max(3vh,env(safe-area-inset-top),30px)}
+@media(max-width:620px){
+  .systemExit .hud,.systemExit #menu header{left:max(2.6vw,env(safe-area-inset-left));top:calc(env(safe-area-inset-top) + 62px)}
+  .systemExit #weatherMenu:not([hidden]){top:calc(env(safe-area-inset-top) + 110px)}
+}
 .fullGuide{max-width:33em;line-height:1.7;word-break:keep-all}
 .fullGuide p{margin:0 0 12px}
 .fullGuide ol{margin:0 0 14px;padding-left:1.5em}

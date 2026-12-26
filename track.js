@@ -20,6 +20,7 @@ export const barrierX = monaco?6.9:13.5 + WIDEN
 export const lampSpacing = monaco?32:yas?40:silverstone?48:52
 export const lampX = monaco?7.66:14.7 + WIDEN
 export const lampHeight = 15.2
+export const piscineBridge=2620
 export const wrap = s => (s%length+length)%length
 export const clamp = (n,a,b)=>Math.max(a,Math.min(b,n))
 // Projected centreline: Tomislav Bacinger, f1-circuits, MIT. Keep the long straights straight.

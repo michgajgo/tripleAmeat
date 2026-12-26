@@ -1,4 +1,4 @@
-import {clamp,length} from './track.js'
+import {clamp,length,piscineBridge} from './track.js'
 import {monaco,suzuka,silverstone} from './circuit.js'
 
 // Broad, lap-periodic low spots. The road shader uses the same field under
@@ -10,7 +10,7 @@ export function pool(s,x){
 }
 
 export function rainExposure(s,x=0){
-  if(monaco)return 1-clamp(Math.min(s-1472,1908-s)/14,0,1)
+  if(monaco)return Math.min(1-clamp(Math.min(s-1472,1908-s)/14,0,1),clamp((Math.abs(s-piscineBridge)-1.6)/1.4,0,1))
   if(suzuka)return clamp((Math.abs(s-2321.5+.70*x)-11)/4,0,1)
   if(silverstone)return clamp((Math.min(Math.abs(s-1320.5),Math.abs(s-4212.5))-3)/3,0,1)
   return 1

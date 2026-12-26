@@ -2,6 +2,8 @@ import {wetReflection} from './wet-reflection.js'
 import {makeDistrict,occupiedByBuilding} from './buildings/index.js'
 import {circuit,suzuka,monaco,yas,silverstone} from './circuit.js'
 import {infieldStand,silverstoneScenery} from './silverstone-scenery.js'
+import {monacoDetails,reservedLot} from './monaco-scenery.js'
+import {piscineBridge as crossing} from './track.js'
 import {waterField} from './water.js'
 import {surfaces,surfaceUniforms} from './surfaces.js'
 import {makeSea} from './sea.js'
@@ -128,6 +130,7 @@ const frag=`
 #endif
 uniform sampler2D racingLine,asphalt,grass,sand,trees,labels,media,aggregate,concrete,pitSurface;
 uniform float haze,gridLights,gridGreen,coverage,wet,rainFog,lightLevel,uTime,uRain,uLamp,lean,cloudDim;
+uniform float exitLight;
 // Direct sun left after the clouds. Every highlight below follows it.
 varying float vShade,vSun;
 #define sunPower vSun
@@ -220,7 +223,7 @@ void main(){
   #endif
   float exposed=1.,tracks=0.;
   #ifdef GROUND
-    exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?'1.-clamp(min(p.y-1472.,1908.-p.y)/14.,0.,1.)':'1.'};
+    exposed=${suzuka?'smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x))':silverstone?'smoothstep(3.,6.,min(abs(p.y-1320.5),abs(p.y-4212.5)))':monaco?`(1.-clamp(min(p.y-1472.,1908.-p.y)/14.,0.,1.))*smoothstep(1.6,3.,abs(p.y-${crossing}.))`:'1.'};
   if(id==1){
     float tex=texture2D(asphalt,p/13.2).r;
     float grit=texture2D(asphalt,p/2.1).r;
@@ -359,7 +362,11 @@ void main(){
   #ifdef GROUND
   ${monaco?`if(id==1||id==10||id==9){
     float cover=smoothstep(1469.,1496.,p.y)*(1.-smoothstep(1881.,1910.,p.y));
-    col=mix(col,col*.21+vec3(.30,.25,.19)*(.68+.18*cos((p.y-4.)*1.047)),cover);
+    float bank=cos((p.y-3.)*1.0472);
+    vec3 tube=mix(vec3(.30,.32,.35),vec3(.38,.29,.18),smoothstep(-.8,.8,cos((p.y-3.)*.5236)));
+    float lane=abs(abs(p.x)-2.91);
+    col=mix(col,col*.24+tube*(.65+.09*bank+.14*exp(-lane*lane*.53)),cover);
+    col*=1.-(1.-smoothstep(2.2,3.3,abs(p.y-${crossing}.)))*(.38-.2*uLamp);
   }`:''}
   ${suzuka?`if(id==1||id==2||id==3||id==9){
     float shade=1.-smoothstep(11.,15.,abs(p.y-2321.5+.70*p.x));
@@ -374,7 +381,16 @@ void main(){
   if(id==18){
     float grain=texture2D(concrete,world.xy*.23+world.z*.19).r;
     float seam=step(.025,fract(p.x*.25));
-    col=tone*(.44+.24*grain+.12*seam)*vec3(1.,.91,.79);
+    float soot=smoothstep(6.2,10.,world.y)*(.2+.22*noise2(world.xz*.55));
+    float streak=noise2(vec2(p.x*2.,world.y*.19));
+    col=tone*(.39+.28*grain+.12*seam+.14*streak)*(1.-soot)*vec3(1.,.91,.79);
+  }
+  if(id==25){
+    vec2 cliff=world.xy+vec2(.32,.51)*world.z;
+    float fissures=noise2(cliff*vec2(.63,1.7)+noise2(cliff*.38)*1.2);
+    float rock=texture2D(concrete,cliff*.17).r;
+    float scrub=smoothstep(.52,.76,noise2(cliff*.17)+.2*(rock-.5));
+    col=mix(tone,vec3(.22,.31,.18),scrub)*skyTint*lightLevel*(.42+rock*.56+fissures*.42)*relight(face);
   }
   if(id==15)col=streetFront(tone,p,face,along,dir,range);
   if(id==19){
@@ -385,7 +401,7 @@ void main(){
     vec3 leds=mix(vec3(.29,.23,.97),vec3(.04,.86,.98),.5+.5*sin(uv.x*.17+uv.y*.53));
     col=mix(mix(vec3(.1,.21,.33)*lightLevel,shell,.45)+leds*(.14+.54*uLamp+.13*(1.-smoothstep(36.,200.,dist))),vec3(.94,.98,1.),line);
   }
-  if(id==16)col=vec3(1.45,1.2,.83);
+  if(id==16)col=tone*vec3(1.4,1.3,1.24);
   if(id==17)col+=vec3(.53,.67,.83)*pow(noise2(world.xz*vec2(.8,4.)+uTime*.45),4.)*lightLevel;
   if(id==14){
     // Only the lens emits; there is no halo around its bezel.
@@ -453,7 +469,7 @@ void main(){
       pool+=exp(-ds*ds-lat*lat);
     }
     float exposure=mix(1.,.26,smoothstep(.26,.78,lightLevel));
-    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.46,.91,rainy);
+    lampFootprint=(pool/(1.+.38*pool))*uLamp*exposure*mix(1.46,.91,rainy)*exposed;
     col+=(col*.71+tone*vec3(.36,.31,.24))*lampFootprint;
     // Keep the road legible on a rainy night with diffuse light, not glare.
     if(id==1)col+=vec3(.084,.087,.092)*tone*uLamp*rainy*(1.-smoothstep(.16,.56,lightLevel))*(.65+.35*min(1.,pool));
@@ -516,6 +532,10 @@ void main(){
   vec3 lit=sRGBTransferEOTF(vec4(max(vec3(0.),col),1.)).rgb*albedo;
   vec3 scatter=sRGBTransferEOTF(vec4(air,1.)).rgb;
   gl_FragColor=vec4(mix(lit,scatter,fog),alpha);
+  ${monaco?`// Match the eye response of the physical car materials. These
+  // landscape shaders otherwise bypass the renderer's tone mapping entirely.
+  gl_FragColor.rgb*=1.+exitLight;
+  gl_FragColor.rgb+=max(0.,exitLight)*smoothstep(.12,.85,dir.y+.42)*vec3(.13,.14,.16);`:''}
   #include <colorspace_fragment>
 }`
 
@@ -559,7 +579,7 @@ function planBlocks(){
       const x=q.x-p.x,z=q.z-p.z
       return Math.abs(x*right.x+z*right.z)<13&&Math.abs(x*front.x+z*front.z)<17
     }))continue
-    if(occupiedByBuilding(p,12))continue
+    if(reservedLot(p)||occupiedByBuilding(p,12))continue
     if(occupied.some(q=>(q.x-p.x)**2+(q.z-p.z)**2<19.7**2))continue
     occupied.push(p)
     const list=lots.get(s)||[];list.push([a,offset-4.5]);lots.set(s,list)
@@ -920,10 +940,22 @@ export function chunk(start,end,backdrop=false){
       wall(s,t,x-a*.05,2.76,2.97,0,0x3d464a)
       for(const r of [2.45,3.25,4.95])strip(s,t,a*r,a*(r+.13),5.63,5.63,0,0x16191d)
       strip(s,t,a*2.58,a*3.25,5.65,5.65,0,0x252624)
-      if(s%6!==0)strip(s+.12,t-.12,a*2.7,a*3.13,5.59,5.59,16,0xffecd2)
+      if(s%6!==0)strip(s+.06,t-.06,a*2.7,a*3.13,5.59,5.59,16,s%12<6?0xffcc82:0xb2d9ff)
+      strip(s,t,a*6.57,a*6.79,.011,.011,0,0x29292a)
+      if(s%48===0){
+        // Illuminated escape recess and directional arrow above the rail.
+        const edge=x-a*.068
+        wall(s,t,edge,1.07,3.67,0,0x171f21)
+        wall(s+.16,t-.16,edge-a*.01,1.09,3.19,18,0x437466)
+        wall(s+.16,t-.16,edge-a*.01,3.27,3.57,16,0x168552)
+        for(const sign of [-1,1]){
+          const pt=(d,h)=>at(s+d,edge-a*.025,2.11+h*sign)
+          quad(pt(.57,.48),pt(1.1,0),pt(1.43,0),pt(.9,.48),16,0xb7efd4)
+        }
+      }
       if(s%10===0){
         across(s,x,x-a*.24,1.02,4.49,18,0x777877)
-        across(s-.05,x-a*.25,x-a*.04,1.54,1.89,16,0xffe595)
+        across(s-.05,x-a*.25,x-a*.04,1.54,1.89,16,0xffb648)
         strip(s,s+.18,0,a*5.38,5.66,5.66,0,0x252528)
       }
       if(s===1480||t===1900){
@@ -947,12 +979,12 @@ export function chunk(start,end,backdrop=false){
     }else if(sea){
       strip(s,t,x,a*9,0,0,10,0xcacac9)
       wall(s,t,a*9,-3,0,23,0x9f998b)
-      if(s%24===0)block(s,a,15,true)
+      if(s%24===0&&Math.abs(s-crossing)>12)block(s,a,15,true)
     }else{
       const curb=a*(s>1130&&s<1320?7.04:10.4)
       strip(s,t,x,curb,0,-.12,10,0xb0aba4)
       wall(s,t,curb,-46,-.12,23,0xb3a792)
-      if(s%28===0&&!(s>1110&&s<1420))grove(s,a,19,1)
+      if(s%28===0&&!(s>1110&&s<1420)&&!(a<0&&s>126&&s<222)&&Math.abs(s-crossing)>18)grove(s,a,19,1)
     }
   }
   // Twin curved hotel shells straddle the approach to the marina bridge.
@@ -1055,6 +1087,7 @@ export function chunk(start,end,backdrop=false){
     offsets.push(index.length)
     if(lots?.has(s))for(const [a,offset] of lots.get(s))block(s,a,offset)
     if(backdrop)continue
+    if(monaco)monacoDetails(s,quad)
     const t=Math.min(s+2,length),turn=Math.abs(steeringCurve[s])>.00165, pit=s>=pitWallStart||s<(monaco||yas||silverstone?pitWallEnd:152)
     const L=light(s,0),R=light(t,0)
     strip(s,t,-EDGE,EDGE,0,0,1,0xd4d4d7,L,R)
@@ -1217,7 +1250,7 @@ export function chunk(start,end,backdrop=false){
       if(a<0&&hasStand(s)||suzuka&&Math.abs(s-5520)<110)continue
       if(s%4===0)grove(s,a,(pit?31:21)+W)
     }
-    if(spans.has(s))bridge(s,spans.get(s))
+    if(spans.has(s)&&!(monaco&&s===crossing))bridge(s,spans.get(s))
     if(s===pitEntry-16||s===pitFace||s===(silverstone?50:82)){
       const x=s===(silverstone?50:82)?14.7+W:9.5+W
       across(s,x-.07,x+.07,0,3.9,0,0x576275)
@@ -1313,6 +1346,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.uniforms.ruts={value:ruts};mat.uniforms.winter={value:new T.Vector3()}
   let printClock=0
   mat.uniforms.coverage={value:Number(coverage)}
+  mat.uniforms.exitLight={value:0}
   mat.uniforms.lean={value:0}
   Object.assign(mat.uniforms,cloudUniforms)
   Object.assign(mat.uniforms,{skyCube:{value:null},cubeOn:{value:0}})
@@ -1530,8 +1564,9 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   update.reflect=reflection.update
   update.field=field
   update.uniforms=mat.uniforms
-  update.setConditions=(env,dt=0)=>{
+  update.setConditions=(env,dt=0,flash=0,exitLight=0)=>{
     const u=mat.uniforms
+    u.exitLight.value=exitLight
     u.winter.value.set(env.snowCover,env.slush,env.iceRisk)
     printClock+=dt
     if(printClock>=.1&&field.dirty.size){
@@ -1543,7 +1578,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
-    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
+    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel+.45*flash;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms

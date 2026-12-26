@@ -10,4 +10,4 @@ export async function enter(){
   await (root.requestFullscreen||root.webkitRequestFullscreen).call(root)
 }
 export const leave=()=>(document.exitFullscreen||document.webkitExitFullscreen).call(document)
-export const guide=`<div class="fullGuide"><p>iPad와 iPhone 브라우저의 전체 화면에서는 버튼을 빠르게 누르면 입력 경고가 떠서 주행이 끊겨요. 홈 화면에서 열면 경고와 X 표시 없이 화면을 꽉 채워요.</p><ol><li>브라우저의 <b>공유</b> 버튼 <i data-lucide="share"></i>을 눌러요.</li><li><b>홈 화면에 추가</b>를 골라요.</li><li>홈 화면의 <b>TRIPLE A</b>를 열어요.</li></ol><p class="quiet">홈 화면에서 연 게임은 기록과 설정을 따로 저장해요.</p></div>`
+export const guide=`<div class="fullGuide"><p>브라우저 전체 화면에서 조작 중 입력 경고가 뜬다면, 홈 화면에 게임을 추가해 열어 보세요.</p><ol><li>브라우저의 <b>공유</b> 버튼 <i data-lucide="share"></i>을 눌러요.</li><li><b>홈 화면에 추가</b>를 선택해요. <b>웹 앱으로 열기</b>가 보이면 켜 주세요.</li><li>홈 화면의 <b>TRIPLE A</b>를 열어요.</li></ol><p class="quiet">홈 화면에서 열면 기록과 설정이 브라우저와 따로 저장될 수 있어요.</p></div>`

@@ -117,6 +117,7 @@ const fullscreen=()=>{
 }
 document.addEventListener('fullscreenchange',fullscreen)
 document.addEventListener('webkitfullscreenchange',fullscreen)
+fullscreen()
 async function fill(){
   try{await enter()}
   catch{
@@ -129,10 +130,12 @@ $('#expand').onclick=$('#raceExpand').onclick=async()=>{
   if(active()){try{await leave()}catch{}fullscreen()}
   else if(!appleTouch())fill()
   else{
-    const racing=game?.running
-    if(racing)game.stop()
+    if(game?.running)game.stop()
     show('전체 화면',guide+`<div class="fullActions">${supported()?'<button id="fillNow" type="button">지금 브라우저에서 전체 화면</button>':''}</div>`,'full')
-    if($('#fillNow'))$('#fillNow').onclick=()=>{fill();$('#close').click()}
+    if($('#fillNow'))$('#fillNow').onclick=async()=>{
+      await fill()
+      if(active()&&panel.dataset.kind==='full')back()
+    }
   }
 }
 const heading=title=>`<div class="dialogTitle"><h2 id="panelTitle">${title}</h2><button id="close" type="button" aria-label="닫기"><i data-lucide="x"></i></button></div>`

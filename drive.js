@@ -12,6 +12,7 @@ import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 import {launch,flightStep} from './flight.js'
 import {freshGround,groundForces} from './ground-contact.js'
+import {freshDiscs,heatDiscs} from './brakes.js'
 
 export const step=.002
 // Common short overtaking pack. No regeneration between stops.
@@ -55,7 +56,7 @@ export function rivalImpact(c,hit){
 }
 export function newCar(durability=true){
   const c={rear:rearSignals(),...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    durability,ground:freshGround(),pull:0,condition:newCondition(),heat:freshHeat(tyres[1]),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
+    durability,ground:freshGround(),pull:0,discs:freshDiscs(),condition:newCondition(),heat:freshHeat(tyres[1]),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
     springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,wheelSlip:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
@@ -75,7 +76,7 @@ export function changeTyres(c,tyre){
   if(c.service||!tyres.includes(tyre))return false
   // Once timing starts, even reversing across the line cannot unlock a free swap.
   if(c.timed)c.pendingTyre=tyre===c.tyre?null:tyre
-  else if(tyre!==c.tyre){c.tyre=tyre;c.fitted=c.lap;c.heat=freshHeat(tyre)}
+  else if(tyre!==c.tyre){c.tyre=tyre;c.fitted=c.lap;c.heat=freshHeat(tyre);c.ground.dirt=0}
   return true
 }
 export function fitTyres(c,tyre,seconds){
@@ -272,8 +273,9 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   c.accel=approach(c.accel,direction*(driven-overrun-braking-drag-damageDrag-slide*Math.min(16,v*2))-hill[i]*9.81,.042)
   c.speed=direction*clamp(v+direction*c.accel*step,0,maxSpeed)
   if(rule)c.speed=Math.min(c.speed,Math.max(rule.cap,v-19*step))
+  heatDiscs(c,v,step,braking,c.weather?.airTemp)
   if(!limp&&Math.abs(c.speed)>=cap&&direction*c.accel>0)c.accel=0
-  if(!throttle&&Math.abs(c.speed)<.07){c.speed=0;c.accel=0}
+  if(!throttle&&Math.abs(c.speed)<(c.ground.loose?.01:.07)){c.speed=0;c.accel=0}
   c.shift=Math.max(0,c.shift-step)
   if(!reverse&&!c.shift){
     if(c.gear<8&&v>ratios[c.gear]*.976){c.gear++;c.shift=.081;pulse(.42,22)}
@@ -332,8 +334,9 @@ export function advance(c,input,options,lapCompleted,pulse){
   c.gripScale=Math.sqrt(patch)
   c.grip=patch*groundForces(c,v,step).grip
   steering(c,input,options,v,pulse)
-  if(c.release){if(c.timed)c.elapsed+=step;return}
+  if(c.release){heatDiscs(c,0,step,0,c.weather?.airTemp);if(c.timed)c.elapsed+=step;return}
   if(c.air&&!c.air.settling){
+    heatDiscs(c,v,step,0,c.weather?.airTemp)
     c.accel=-.0011*c.speed*c.speed;c.speed=Math.max(0,c.speed+c.accel*step)
     c.brake=c.gas=c.lockSmoke=0;c.braking=false
     c.spin-=c.speed*step/.364;c.frontSpin-=c.speed*step/.364

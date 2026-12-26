@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-for(const [course,below,open] of [['suzuka',2321,4691],['monaco',1650,1940],['silverstone',1321,1351]]){
+for(const [course,below,open] of [['suzuka',2321,4691],['monaco',1650,1940],['monaco',2620,2630],['silverstone',1321,1351]]){
   test(`${course}: the roof shelters the lower station only`,()=>{
     const result=execFileSync(process.execPath,['--input-type=module','-e',`
       globalThis.localStorage={getItem:()=>${JSON.stringify(course)}}

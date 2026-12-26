@@ -8,6 +8,8 @@ import {gridGap} from './standings.js'
 import {resolvePairs} from './race-contact.js'
 import {slideStep,startSlide} from './impact-motion.js'
 import {capacity,powertrain,step,newCar,pitSpeed} from './drive.js'
+import {groundForces} from './ground-contact.js'
+import {heatDiscs} from './brakes.js'
 import {launch as liftOff,flightStep} from './flight.js'
 import {planStop,pitDrive,serviceBox} from './race-pits.js'
 import {applyDamage,updateCondition,packCondition,limping,servicePlan} from './damage.js'
@@ -94,7 +96,10 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       r.launched=true
     }
     planStop(r,car,goal-r.distance)
-    if(pitDrive(r,field,dt,car))return
+    if(pitDrive(r,field,dt,car)){
+      heatDiscs(r,Math.abs(r.v),dt,Math.max(0,(v-r.v)/dt),car.weather?.airTemp)
+      return
+    }
     flightStep(r,dt,v,r)
     if(r.land){
       const shock=r.land;r.land=0;r.v*=1-shock*.16;r.drift=(r.drift||0)*.42
@@ -102,6 +107,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
       r.damage=packCondition(r.condition)
     }
     if(r.air&&!r.air.settling){
+      heatDiscs(r,Math.abs(v),dt,0,car.weather?.airTemp)
       r.v=Math.max(0,r.v-.0011*r.v*r.v*dt);r.br=false;r.st=0
       const prev=r.s
       r.x=clamp(r.x+((r.drift||0)+Math.sin(r.travel)*r.v)*dt,-bound,bound)
@@ -111,13 +117,13 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     }
     const load=clamp(steeringCurve[i]*v*v/44,-1,1)
     r.load=load;r.condition.slide=r.slide||0
-    r.wet=wet;r.sun=car.sun
+    r.wet=wet;r.sun=car.sun;r.rain=car.rain;r.weather=car.weather
     const winter=snowGrip(r,car.weather,tyres[r.tyre].code),risk=1-winter
     const thermal=updateHeat(r,tyres[r.tyre],v,dt)
     updateCondition(r,Math.max(0,v),dt,false,tyres[r.tyre]);r.damage=packCondition(r.condition)
     const code=tyres[r.tyre].code
     const lift=waterLift(r,r.s,r.x,v,car.rain,wet,code,load,dt)
-    const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*winter*(1-r.condition.gripLoss)
+    const grip=surfaceGrip(code,r.s,r.x,v,wet)*thermal*winter*(1-r.condition.gripLoss)*groundForces(r,Math.abs(v),dt).grip
     slideStep(r,dt,Math.max(wet,r.powder,r.ice),clamp(-(r.omega||0)*(.34+.26*level),-1,1))
     // Skill changes the decision point, not acceleration or the speed limit.
     const margin=(2-level)*.195+.09*(1-r.risk)+risk*.48
