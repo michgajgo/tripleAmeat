@@ -49,22 +49,31 @@ function guestKey(){
 
 async function loadRemovals(signal){
   if(!import.meta.env?.PROD)return []
-  // Read updated moderation decisions independently of the Pages build.
+  return readRankRemovals(signal)
+}
+
+export async function readRankRemovals(signal,request=fetch){
   const key='triple-rank-removals'
-  try{
-    const response=await fetch('https://raw.githubusercontent.com/michgajgo/tripleAmeat/main/public/rank-removals.json',{
-      cache:'no-store',signal
-    })
+  async function list(url){
+    const response=await request(url,{cache:'no-store',signal})
     if(!response.ok)throw Error('Unable to load moderated records')
     const codes=await response.json()
     if(!Array.isArray(codes))throw Error('Invalid removal list')
+    return codes
+  }
+  try{
+    // The main branch can include decisions made after the last Pages build.
+    const codes=await list('https://raw.githubusercontent.com/michgajgo/tripleAmeat/main/public/rank-removals.json')
     try{localStorage.setItem(key,JSON.stringify(codes))}catch{}
     return codes
   }catch{
     try{
-      const cached=JSON.parse(localStorage.getItem(key)||'[]')
+      const cached=JSON.parse(localStorage.getItem(key))
       if(Array.isArray(cached))return cached
     }catch{}
+    // A first-time visitor has no cached decisions. Only retry while the
+    // table is open. Never replace a fresher cache with a build snapshot.
+    if(!signal.aborted)try{return await list('./rank-removals.json')}catch{}
     return []
   }
 }
