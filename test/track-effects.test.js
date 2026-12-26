@@ -4,7 +4,6 @@ import * as T from 'three'
 import {advance,newCar,step} from '../drive.js'
 import {discGlow,heatDiscs} from '../brakes.js'
 import {makeSparks,plankContact} from '../underbody.js'
-import {makeLightning,strokeLight,thunderDelay} from '../lightning.js'
 import {hill,length} from '../track.js'
 
 test('A stop from top speed heats the discs to a visible glow, and the straight cools them again',()=>{
@@ -45,26 +44,4 @@ test('The spark stream uses one mesh, burns out and leaves no work behind',()=>{
   assert.equal(car.spark,0)
   for(let i=0;i<80;i++)sparks.update(.016)
   assert.equal(sparks.active,false)
-})
-
-test('Lightning strikes only in a storm, flashes at most twice a second and thunder follows at the speed of sound',()=>{
-  let rises=0,last=0
-  for(let t=0;t<1.3;t+=.001){const q=strokeLight(t);if(q>last+.1)rises++;last=q}
-  assert.ok(rises<=2)
-  let peak=0
-  for(let t=0;t<1.3;t+=.01)peak=Math.max(peak,Math.abs(strokeLight(t+.01,true)-strokeLight(t,true)))
-  assert.ok(peak<.02,'reduced motion never flickers')
-  const claps=[],scene=new T.Scene(),camera=new T.Vector3()
-  let clock=0,struck=-1,seed=5
-  const random=()=>(seed=seed*16807%2147483647)/2147483647
-  const sky=makeLightning(scene,{random,thunder:d=>claps.push([clock-struck,d])})
-  for(let i=0;i<6000;i++)assert.equal(sky.update(.02,{rain:.61},camera,0),0)
-  for(;clock<60;clock+=.02){
-    const before=sky.flash.value
-    sky.update(.02,{rain:1},camera,0)
-    if(sky.flash.value>.9&&before<.5)struck=clock
-  }
-  assert.ok(claps.length>=2)
-  for(const [delay,distance] of claps)assert.ok(Math.abs(delay-thunderDelay(distance))<.06)
-  assert.ok(sky.update(.001,{rain:1},camera,0,1)===0)
 })

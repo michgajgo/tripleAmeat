@@ -736,9 +736,10 @@ export function makeCar(initial='apex',slicks=null){
     car.rotation.set(c.pitch,0,c.bodyRoll)
     const wet=env?.wet||0
     for(const panel of coated){
-      panel.roughness=.231-.113*wet
-      panel.clearcoatRoughness=.115-.059*wet
-      panel.envMapIntensity=1.32+wet*.4
+      const metallic=panel===gold
+      panel.roughness=(metallic?.284:.216)-.096*wet
+      panel.clearcoatRoughness=(metallic?.142:.103)-.049*wet
+      panel.envMapIntensity=(metallic?1.04:1.24)+wet*.22
     }
     const firelight=c.service?0:c.rear.flame,heat=c.service?0:c.rear.glow
     const hot=Math.min(1,heat+firelight)

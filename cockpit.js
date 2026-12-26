@@ -6,6 +6,7 @@ import * as T from 'three'
 import {assembly,grid,material,surface,V} from './cockpit-mesh.js'
 import {driver,backPanel} from './driver-hands.js'
 import {controls} from './steering-wheel.js'
+import {shaft} from './steering-layout.js'
 import {clamp,ease} from './track.js'
 
 function finishes(id){
@@ -157,7 +158,7 @@ export function makeCockpit(initial='apex'){
   }
   setTeam(initial)
   wheel.name='steeringWheel'
-  wheel.position.set(0,.741,-.334);wheel.rotation.order='XZY';wheel.rotation.x=-.23
+  wheel.position.set(0,shaft.y,shaft.z);wheel.rotation.order='XZY';wheel.rotation.x=shaft.tilt
   const motion={right:'pit',drs:0,tyre:0,pit:0,es:0,up:0,down:0,leftReach:0,rightReach:0}
   let left=1,right=1,pullUp=1,pullDown=1,previous,limiter,lastGear
   let nextRight=null,nextLeft=false
@@ -176,6 +177,12 @@ export function makeCockpit(initial='apex'){
   const again=t=>t>=1?0:t>.62?.36*(1-(t-.62)/.38):Math.min(t,.36)
   const push=t=>ease((t-.36)/.085)*(1-ease((t-.53)/.09))
   function animate(car,gear,dt,aspect,reduced,clock){
+    const wet=car.wet||0
+    m.livery.clearcoatRoughness=.105-.05*wet
+    m.livery.roughness=.214-.084*wet
+    m.livery.envMapIntensity=1.18+.24*wet
+    m.podMat.clearcoatRoughness=.149-.075*wet
+    m.carbon.clearcoatRoughness=.235-.088*wet
     if(previous!==car){previous=car;left=right=pullUp=pullDown=1;nextRight=null;nextLeft=false;lean=dive=flutter=0}
     else{
       if(car.limiter!==limiter)press('pit')
@@ -198,8 +205,8 @@ export function makeCockpit(initial='apex'){
     dive+=(clamp(-car.accel/34,-1,1)-dive)*response
     flutter+=(Math.min(1,Math.abs(car.speed)/48)*(car.kerb?1:.22)-flutter)*response
     wheel.position.x=reduced?0:-lean*.0017
-    wheel.position.z=-.334-(reduced?0:.0024*dive)
-    wheel.position.y=.728+.014*clamp((aspect-1.42)/.67,0,1)+(reduced?0:flutter*.0015*Math.sin(car.s*.79)-dive*.0016)
+    wheel.position.z=shaft.z-(reduced?0:.0024*dive)
+    wheel.position.y=shaft.y-.006+.012*clamp((aspect-1.42)/.67,0,1)+(reduced?0:flutter*.0015*Math.sin(car.s*.79)-dive*.0016)
     const lock=clamp((Math.abs(car.steer)-.94)/.06,0,1)
     const rumble=lock*.009*Math.sin(performance.now()*.082)+car.lockSmoke*.007*Math.sin(car.spin*2)
     wheel.rotation.z=-clamp(car.wheelAngle*4.4,-1.31,1.31)-(reduced?0:rumble)

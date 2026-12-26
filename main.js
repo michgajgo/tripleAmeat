@@ -753,8 +753,13 @@ function pause(){
   }
 }
 function resume(){closeBoard();panel.close();unlock();game.start(false)}
-function recover(){if(game?.running&&!audible())unlock()}
-for(const e of ['pointerdown','keydown','touchend'])document.addEventListener(e,recover,{passive:true})
+// Capture before the on-screen controls consume a key or touch. A tap on
+// restart or a held pedal during loading also counts as the first gesture.
+function recover(){if(!document.hidden&&!audible())unlock()}
+for(const e of ['pointerdown','pointerup','touchstart','touchend','keydown','click'])document.addEventListener(e,recover,{passive:true,capture:true})
+function restoreAudio(){if(game?.running&&!document.hidden)unlock(false)}
+window.addEventListener('focus',restoreAudio)
+window.addEventListener('pageshow',restoreAudio)
 window.addEventListener('gamepadconnected',recover)
 $('#camera').onclick=camera;$('#pause').onclick=pause
 const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
@@ -803,6 +808,6 @@ document.addEventListener('keydown',e=>{
     if(e.code==='KeyC')camera()
   }
 })
-document.addEventListener('visibilitychange',()=>{if(document.hidden)game?.blur()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)game?.blur();else restoreAudio()})
 window.addEventListener('blur',()=>game?.blur())
 window.addEventListener('pagehide',()=>{if(multi.connected)multi.leave()})

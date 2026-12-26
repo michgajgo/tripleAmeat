@@ -38,27 +38,29 @@ try{
       const gear=Math.min(6,Math.floor(speed/15)+1)
       const rpm=gear===1?3800+speed*537:8100+speed%15*268
       const camera=t<5?'cockpit':'chase'
-      const car={rpm,gear,gas:+up,accel:up?13:-16,speed,brake:up?0:.5,shift:0,skid:0,impact:0,lockSmoke:0,release:t<.65}
+      const car={rpm,gear,gas:+(up&&s>=0),accel:s<0?0:up?13:-16,speed,brake:up?0:.5,shift:0,skid:0,impact:0,lockSmoke:0,release:t<.65}
       // A right-side brush, then grass, gravel and a loaded kerb crossing.
       Object.assign(car,{s:t>3.6&&t<4.2?2180:t>4.2&&t<4.9?240:1460,
         x:t<2.1||t>4.9?0:t<2.5?5.88:t<4.2?10:6.6,yaw:0,condition:{broken:0}})
       const tunnel=Math.max(0,Math.min(1,(t-5.5)*4,(9.4-t)*4))
-      if(t>=10.4)sound.quiet()
+      if(t>=10.4&&t<11.15)sound.quiet()
       else{
-        sound.motor(car,{rain:t>8?.65:0,wet:t>8?.7:0},tunnel,{camera,volume:.81,engine:1,sfx:1})
+        sound.motor(car,{rain:t>8?.65:0,wet:t>8?.7:0},tunnel,{camera,volume:.81,engine:1,sfx:1,muted:t>=11.5})
         sound.rival(3,(t-4)*16,49,16)
       }
       await ctx.resume()
     }
     const buffer=await rendered
     const pcm=new Int16Array(2*buffer.length)
-    let peak=0,stopped=0,paused=0,energy=0,clip=0,stereo=0
+    let peak=0,idle=0,paused=0,resumed=0,muted=0,energy=0,clip=0,stereo=0
     for(let ear=0;ear<2;ear++){
       const samples=buffer.getChannelData(ear)
       for(let i=0;i<samples.length;i++){
         const v=samples[i],a=Math.abs(v)
-        if(i<.6*rate)stopped=Math.max(stopped,a)
-        if(i>11*rate)paused=Math.max(paused,a)
+        if(i>.2*rate&&i<.6*rate)idle=Math.max(idle,a)
+        if(i>10.7*rate&&i<11.1*rate)paused=Math.max(paused,a)
+        if(i>11.3*rate&&i<11.5*rate)resumed=Math.max(resumed,a)
+        if(i>11.85*rate)muted=Math.max(muted,a)
         if(!Number.isFinite(v)||a>=1)clip++
         peak=Math.max(peak,a);energy+=a*a
         if(ear===1)stereo+=Math.abs(v-buffer.getChannelData(0)[i])
@@ -68,13 +70,14 @@ try{
     let binary=''
     const bytes=new Uint8Array(pcm.buffer)
     for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
-    return {audio:btoa(binary),stats:{opens,rate,peak,stopped,paused,clip,stereo:stereo/buffer.length,rms:Math.sqrt(energy/pcm.length)}}
+    return {audio:btoa(binary),stats:{opens,rate,peak,idle,paused,resumed,muted,clip,stereo:stereo/buffer.length,rms:Math.sqrt(energy/pcm.length)}}
   })
   const {stats}=data
   console.log(stats)
   fs.writeFileSync(path.join(dir,'audio.json'),JSON.stringify(stats,null,2))
   assert.equal(stats.opens,1)
-  assert.ok(stats.stopped<.00001&&stats.paused<.00001)
+  assert.ok(stats.idle>.01&&stats.idle<stats.peak&&stats.resumed>.01)
+  assert.ok(stats.paused<.00001&&stats.muted<.00001)
   assert.ok(stats.rms>.015&&stats.stereo>.001)
   assert.equal(stats.clip,0)
   const raw=Buffer.from(data.audio,'base64'),header=Buffer.alloc(44)

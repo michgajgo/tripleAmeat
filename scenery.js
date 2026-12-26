@@ -1564,7 +1564,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   update.reflect=reflection.update
   update.field=field
   update.uniforms=mat.uniforms
-  update.setConditions=(env,dt=0,flash=0,exitLight=0)=>{
+  update.setConditions=(env,dt=0,exitLight=0)=>{
     const u=mat.uniforms
     u.exitLight.value=exitLight
     u.winter.value.set(env.snowCover,env.slush,env.iceRisk)
@@ -1578,7 +1578,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
-    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel+.45*flash;u.sunPower.value=env.sunPower
+    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms

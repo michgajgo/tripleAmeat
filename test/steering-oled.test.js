@@ -14,6 +14,7 @@ test('Wheel delta interpolates equal distance on the fastest completed lap, acro
   assert.equal(clock.delta,.5)
   clock.finish(8)
   pass(75,6)
+  assert.equal(clock.last,8)
   assert.equal(clock.delta,-.25)
   clock.finish(7)
   pass(75,6.5)
@@ -41,6 +42,7 @@ test('Tow discards an unfinished trace and restarting takes a new reference',()=
   clock.sample(car);clock.finish(6)
   clock.sample(car)
   car.timed=false;clock.sample(car)
+  assert.equal(clock.last,6)
   assert.equal(clock.delta,null)
   assert.equal(clock.elapsed,0)
   car.timed=true;car.elapsed=3
@@ -49,5 +51,6 @@ test('Tow discards an unfinished trace and restarting takes a new reference',()=
   clock.finish(5);clock.sample(car)
   assert.equal(clock.delta,0)
   clock.sample({...car})
+  assert.equal(clock.last,null)
   assert.equal(clock.delta,null)
 })
