@@ -1,39 +1,25 @@
-import {monaco,yas,silverstone} from './circuit.js'
-import {onDeck,apronEnd,pitEntry,roadHalf,runoff,steeringCurve,wrap,clamp,tracksideX} from './track.js'
+import {roadHalf,clamp} from './track.js'
+import {wheelPatch} from './ground-contact.js'
 
+const patch={}
 // Measure the fraction of each contact patch outside the stripe, including
 // brushes where the chassis centre stays on track and only one tyre touches.
 export function surfaceMix(car,out={}){
   out.kerb=out.grass=out.stones=out.edge=out.pan=0
   if(car.pit||!Number.isFinite(car.s))return out
-  const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw)
+  const sin=Math.sin(car.yaw)
   if(Math.abs(car.x)+Math.abs(sin)*1.6+1.01<roadHalf-.15)return out
   let sum=0
   for(let i=0;i<4;i++){
-    if(car.condition.broken&(1<<i))continue
-    const side=i%2?1:-1,axle=i<2?1.54:-1.58,width=i<2?.32:.42
-    const x=car.x+side*(1-width*.5)*cos+axle*sin
-    const s=wrap(Math.floor(car.s+axle*cos-side*.83*sin))
-    if(x>0&&(s>=pitEntry||s<apronEnd))continue
-    const distance=Math.abs(x)-roadHalf+width*.5
-    const overlap=clamp(distance/width,0,1)
-    const edge=clamp((distance+.15)/width,0,1)
-    if(!edge)continue
+    const p=wheelPatch(car,i,car.yaw,patch),side=i%2?1:-1
+    if(!p.edge)continue
     const pressure=clamp(1-side*(car.load||0)*.33,.6,1.4)*.25
-    const bend=steeringCurve[s],turn=Math.abs(bend)>.00165
-    const kerb=turn&&!onDeck(s)?overlap*clamp((1.16-distance)/width,0,1):0
-    let loose=0
-    if(!monaco&&!yas&&!onDeck(s)){
-      const start=silverstone&&turn&&bend*x<0&&!runoff(s)?Math.abs(tracksideX(s,Math.sign(x)*10.72))-roadHalf:
-        silverstone&&!turn?0:1.93
-      loose=clamp((distance-start)/width,0,1)
-    }
-    out.edge+=(edge-loose-kerb)*pressure
-    out.kerb+=kerb*pressure
-    if(runoff(s))out.stones+=loose*pressure
-    else out.grass+=loose*pressure
-    out.pan+=side*edge*pressure
-    sum+=edge*pressure
+    out.edge+=(p.edge-p.grass-p.stones-p.kerb)*pressure
+    out.kerb+=p.kerb*pressure
+    out.stones+=p.stones*pressure
+    out.grass+=p.grass*pressure
+    out.pan+=side*p.edge*pressure
+    sum+=p.edge*pressure
   }
   if(sum)out.pan=.66*out.pan/sum
   return out

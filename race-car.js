@@ -172,7 +172,7 @@ function wheels(slicks){
       rubber.bumpScale=tyre.bumpScale*(1-.46*wear)/(1+.00078*c.speed*c.speed)
       rubber.roughness=tyre.roughness-.13*wear
       rubber.color.setScalar(1+.32*wear)
-      const hop=c.kerb||c.rough?clamp(c.springs[i]-c.heave,-.009,.021):0
+      const hop=c.kerb||c.rough?clamp(c.springs[i]-c.heave,c.ground.trap?-.034:-.009,.021):0
       wheel.position.y=.365-(flat?.083:0)+(frontOnly?c.lift||0:0)+hop
       wheel.position.x=(i%2?1:-1)*((i<2?.839:.789)+(c.wheelOut||0))
       wheel.scale.set(1,flat?.77:1,flat?.77:1)

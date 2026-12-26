@@ -11,6 +11,7 @@ import {applyDamage,limping,newCondition,updateCondition,limpSpeed} from './dama
 import {pitStart} from './track.js'
 import {startSlide,slideStep} from './impact-motion.js'
 import {launch,flightStep} from './flight.js'
+import {freshGround,groundForces} from './ground-contact.js'
 
 export const step=.002
 // Common short overtaking pack. No regeneration between stops.
@@ -54,7 +55,7 @@ export function rivalImpact(c,hit){
 }
 export function newCar(durability=true){
   const c={rear:rearSignals(),...grid,speed:0,yaw:0,steer:0,wheelAngle:0,spin:0,frontSpin:0,turnRate:0,gear:1,rpm:3800,lap:1,elapsed:0,
-    durability,condition:newCondition(),heat:freshHeat(tyres[1]),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
+    durability,ground:freshGround(),pull:0,condition:newCondition(),heat:freshHeat(tyres[1]),savedParts:null,box:pitStart,push:0,grip:1,limit:plan,service:false,boxServed:false,pendingTyre:null,fitted:1,release:true,launch:true,
     shift:0,impact:0,rebound:0,braking:false,gas:0,rough:false,kerb:false,tyre:tyres[1],accel:0,brake:0,manualBrake:0,lockSmoke:0,axis:0,slip:0,
     pit:false,limiter:false,timed:false,drs:false,eligible:false,energy:capacity,boost:false,ersPower:0,load:0,skid:0,reverseHold:0,progress:0,
     springs:new Float64Array(4),rates:new Float64Array(4),contactLoad:1,slipAngle:0,wet:0,rain:0,wheelSlip:0,raining:false,gripScale:1,heave:0,heaveRate:0,pitch:0,bodyRoll:0}
@@ -84,7 +85,7 @@ export function fitTyres(c,tyre,seconds){
   c.energy=capacity;c.ersPower=0;c.boost=false;c.drs=false;c.eligible=false
   c.air=null;c.airLock=c.land=0
   c.service=false;c.boxServed=true;c.tyre=tyre;c.fitted=c.lap+1;c.savedParts=null;c.wheelSlip=0
-  c.heat=freshHeat(tyre)
+  c.heat=freshHeat(tyre);c.ground=freshGround();c.pull=0
   Object.assign(c,{condition:newCondition(),release:true,shift:0,impact:0,rebound:0,push:0,axis:0,slip:0,slipAngle:0,turnRate:0,steer:0,wheelAngle:0,load:0,skid:0,rpm:3800,heave:0,pitch:0,bodyRoll:0,contactLoad:1,hit:0,spark:0,grip:1,gripScale:1})
   c.springs.fill(0);c.rates.fill(0)
   c.wallCooldown=c.manualBrake=c.lockSmoke=c.heaveRate=0
@@ -118,8 +119,10 @@ function steering(c,input,options,v,pulse){
   c.turnRate=flying?0:approach(c.turnRate,rate,.034+.02*(1-c.grip))
   c.load=approach(c.load,c.turnRate*c.speed/Math.max(1,lateral),.07)
   c.skid=approach(c.skid,clamp(Math.abs(requested)*v/lateral-.87,0,1),.065)
+  // Uneven drag turns the car toward the wheels in the grass or gravel.
+  c.pull=approach(c.pull,c.ground.pull*.03*Math.min(1,v/12)*Math.sign(c.speed),.05)
   const kick=clamp(c.rebound/.132,-2.6,2.6)*step
-  if(!flying)c.yaw+=(c.turnRate+d.spinRate)*step+kick
+  if(!flying)c.yaw+=(c.turnRate+d.spinRate+c.pull)*step+kick
   c.rebound-=kick
   d.spinRate=approach(d.spinRate,0,.19+.12*(1-d.rear))
   const rearSlip=clamp(c.turnRate*((.055+.035*c.brake+.17*(1-d.rear))*c.skid+.12*c.wheelSlip),-.21,.21)
@@ -198,9 +201,13 @@ function suspension(c,v){
     const shoulder=Math.abs(c.x+side*.84)
     let road=0
     if(c.kerb&&shoulder>roadHalf)road=.012*(1+Math.sin(station*Math.PI))
-    else if(c.rough&&!c.kerb)road=.014*Math.sin(station*1.73+side)
+    const {paved,grass,stones}=c.ground
+    road+=paved[i]*.003*Math.sin(station*1.73+side)+grass[i]*.016*Math.sin(station*1.73+side)
+    // Slow wheels dig in; a fast car planes over the top of the bed.
+    const sunk=stones[i]*(.022+.03*(1-Math.min(1,Math.abs(c.speed)/22)))
+    if(stones[i])road+=stones[i]*.009*Math.sin(station*2.3+side)
     const d=c.condition,drop=d.broken&(1<<i)?.115:d.flat&(1<<i)?.069:(1-d.mounts[i])*.03
-    const target=travel*road-drop-vertical*(c.drs&&!front?.78:1)+(front?1.56:-1.56)*pitch-side*.84*roll
+    const target=travel*road-sunk-drop-vertical*(c.drs&&!front?.78:1)+(front?1.56:-1.56)*pitch-side*.84*roll
     const displacement=target-springs[i]
     rates[i]+=(displacement*1440-rates[i]*48)*step
     springs[i]+=rates[i]*step
@@ -230,9 +237,8 @@ export function powertrain(c,input,i,v,off,pulse,autoBrake){
   const d=c.condition,limp=limping(d)
   c.eligible=!rule&&!limp&&!d.slide&&d.rear>=.48&&!c.raining&&!reverse&&!c.pit&&inZone(c.s)&&!c.braking&&!brake&&throttle>.05&&v>8&&!off
   if(!c.eligible)c.drs=false
-  const surfaceDrag=off?(runoff(i)?8:3.7)*Math.min(1,v/10)+v*.125:0
   const engineBrake=(1-c.gas)*(reverse?3.35:Math.min(1.35,v*.044))
-  const drag=(c.drs?.000875:.001025)*v*v*.995+.43+surfaceDrag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
+  const drag=(c.drs?.000875:.001025)*v*v*.995+.43+c.ground.drag+engineBrake+Math.abs(c.slip)*.073+c.skid*1.28
   const force=reverse?5.7:driveForce(v,c.grip,c.drs)
   // A wreck keeps enough drive to back off a barrier and reach its own stall.
   // Bleed off excess speed instead of snapping the car to the limp limit.
@@ -324,7 +330,7 @@ export function advance(c,input,options,lapCompleted,pulse){
   const lift=waterLift(c.condition,c.s,c.x,c.pit||off||c.gear<0?0:v,c.rain,c.wet,c.tyre.code,c.load,step)
   const patch=surfaceGrip(c.tyre.code,c.s,c.x,v,c.wet)*winter*thermal*(1-c.condition.gripLoss)*(1-.55*lift)
   c.gripScale=Math.sqrt(patch)
-  c.grip=patch*(off?(runoff(i)?.48:.64):1)
+  c.grip=patch*groundForces(c,v,step).grip
   steering(c,input,options,v,pulse)
   if(c.release){if(c.timed)c.elapsed+=step;return}
   if(c.air&&!c.air.settling){
