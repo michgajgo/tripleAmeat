@@ -110,16 +110,11 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #conditions{display:flex;align-items:center;gap:4px;height:32px;padding:0 8px;border-radius:999px;background:#050c177a;font:700 clamp(12px,1.05vw,16px)/1 Pretendard,sans-serif;letter-spacing:.01em;text-shadow:0 1px 3px #000a;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px #ffffff1c;white-space:nowrap}#conditions button{display:inline-flex;align-items:center;height:32px;padding:0 7px;margin:0;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:700;letter-spacing:inherit;text-shadow:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s,color .12s}#conditions button:hover{background:#ffffff22;color:#fff}#conditions button:active{background:#ffffff3d;transform:none}#conditions button:disabled{opacity:.86;cursor:default;background:none;color:inherit}#conditions button:focus-visible{outline:2px solid #fff;outline-offset:1px}#conditions i{width:1px;height:12px;background:#ffffff5c;flex:none}#conditions[data-weather=light],#conditions[data-weather=rain],#conditions[data-weather=storm]{background:#0b1a2d9e}#conditions[data-weather=rain] #weather{color:#a4d4ff}#conditions[data-weather=storm] #weather{color:#ffd58f}#conditions[data-weather=cloudy] #weather{color:#d5dde8}
 @media(max-width:480px){#conditions{padding:0 4px;gap:2px}#conditions button{padding:0 4px}}
 @media(max-width:580px){#fps{position:absolute;top:100%;left:0}}
-#race #chase{font-variant-numeric:tabular-nums;text-shadow:0 2px 5px #0b121c95,0 1px 2px #080d18}
-#race #time,#race #lap,#race #velocity b{font-family:'Barlow Condensed',Pretendard,sans-serif;letter-spacing:.01em;font-weight:800}
-#race #time{font-size:1.05em}#race #velocity .speed{font-size:1.22em}
 @media(max-height:510px){.hud{gap:6px}}
 @media(max-width:590px){#fitted{flex-direction:column;gap:2px;width:45px;padding:2px}#tyreCode{font-size:11px;width:21px;height:21px}#fitted span{text-align:center}#tyreState{display:none}#tyreMean{font-size:14px}}
 @media(max-height:330px){.tyreMenu{padding:7px 10px 5px}#heatWheels{margin:5px 0;gap:4px}#heatWheels div{padding:4px 7px}#tyreAction{padding-top:5px}#tyreChoices{margin-top:2px}}
 @media(max-width:580px){#race .hud{gap:5px}#race #pitLimit{top:calc(max(3vh,env(safe-area-inset-top)) + 52px)}#race #pitHint{top:calc(max(3vh,env(safe-area-inset-top)) + 94px)}}
 @media(pointer:coarse){.prefs select{min-height:48px}.pauseList button{min-height:44px}.dialogTitle button{height:44px;width:44px}}
-@media(orientation:portrait){#race.cockpit #minimap{bottom:49.5vh;width:min(25vw,14vh)}}
-@media(min-aspect-ratio:3/1){#race.cockpit #chase{--delta:min(25vw,81vh)}}
 #panel[data-kind=pause],#panel[data-kind=maps]{width:min(570px,94vw);background:linear-gradient(122deg,#181e27fa,#0c1017fa);word-break:keep-all}
 .tracks{display:grid;gap:10px}
 .tracks button,.pauseControls button{background:#ffffff09;border:1px solid #ffffff1a;border-radius:11px;gap:10px;font-weight:700;min-height:44px}
@@ -130,11 +125,6 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .tracks [aria-pressed=true]{border-color:#33dacc;color:#46e0cf;background:#15cdb411}.tracks :disabled{cursor:default}
 .mapnote{margin-top:16px}#pickMap strong{color:#51e0d0}#panel button:enabled:hover{filter:brightness(1.25);border-color:#ffffff70}
 @media(max-width:470px),(max-height:410px){#panel[data-kind=pause],#panel[data-kind=maps]{padding:10px 13px;font-size:14px;max-height:97dvh}.tracks button{gap:5px;padding:8px 0}.mapnote{margin-top:6px}}
-#race.cockpit #chase{--delta:15vw;font-size:clamp(15px,min(4.45vh,3.25vw),36px)}
-#race.cockpit :is(#chrono,#velocity){top:max(14%,58px);bottom:auto;height:fit-content}
-#race.cockpit #minimap{bottom:auto;top:0;left:22vw;width:min(17vh,15vw)}
-@media(max-aspect-ratio:1/1){#race.cockpit #chase{--delta:11vw}#race.cockpit #minimap{top:10vh;left:24vw}}
-@media(max-height:420px){#race.cockpit :is(#chrono,#velocity){top:49px}}
 #gridSignal{display:none}
 #flagNotice{--flag:#ffda36;position:absolute;z-index:4;pointer-events:none;top:max(11%,58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:stretch;font-size:clamp(12px,1.2vw,16px);font-weight:700;line-height:1.25;white-space:nowrap;color:#fff;border:1px solid var(--flag);border-radius:5px;background:#080f19ef;box-shadow:0 3px 14px #0006;overflow:hidden}
 #flagNotice b{background:var(--flag);color:#10141a;display:flex;align-items:center;gap:7px;font-weight:900}
@@ -154,14 +144,11 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 #gridSignal i{width:clamp(7px,1.6vh,16px);aspect-ratio:1;background:#31343b;border-radius:50%}
 #gridSignal .red{background:#ff2438;box-shadow:0 0 7px #ff183d}#gridSignal .go{background:#35ff91;box-shadow:0 0 7px #14d683}
 @media(max-height:460px),(max-width:620px){#race.cockpit #gridSignal{top:max(55px,10%)}}
-@media(max-aspect-ratio:3/4){#race.cockpit :is(#chrono,#velocity){top:36%}#race.cockpit #minimap{top:-8vh}#race.cockpit #gridSignal{top:30%}}
+@media(max-aspect-ratio:3/4){#race.cockpit #gridSignal{top:30%}}
 @media(orientation:landscape) and (max-height:300px){
   #race{--pad-size:clamp(51px,29vh,77px);--gas-h:clamp(60px,34vh,92px)}
   #race #powerPair{bottom:calc(var(--pad-bottom) + var(--steer-h) + 5px)}
-  #race #chase,#race.cockpit #chase{--delta:12vw;font-size:14px}
-  #race :is(#chrono,#velocity){top:51px;bottom:auto}
   #race.cockpit #gridSignal{top:max(12px,6%)}
-  #race #minimap{display:none}
 }
 #panel[data-kind=maps]{width:min(700px,96vw)}
 .tracks{grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(5px,1.4vw,12px)}
@@ -325,12 +312,6 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #race:not(.phone):not(.noTiming):has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
   #race:not(.phone) #standings:not([hidden])~#powerPair{margin-left:80px}
 }
-@media(max-aspect-ratio:3/4){
-  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #chase{--delta:2vw;font-size:clamp(13px,3.5vw,18px)}
-  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #chrono{right:47%}
-  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #velocity{left:58%}
-  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #minimap{left:29vw}
-}
 @media(max-height:305px){.towerTop{height:2em;display:flex;align-items:center}.towerMark{display:none}#raceTower{--row:calc((var(--available) - 2em) / 20)}}
 #panel[data-kind=solo]{width:min(514px,95vw);background:linear-gradient(145deg,#1b2330,#0a101a 75%);border-radius:18px;word-break:keep-all}
 #panel[data-kind=solo] h2{display:flex;align-items:center;gap:10px}
@@ -416,7 +397,7 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .systemExit .hud,.systemExit #menu header{left:max(92px,calc(env(safe-area-inset-left) + 72px));top:max(3vh,env(safe-area-inset-top),30px)}
 @media(max-width:620px){
   .systemExit .hud,.systemExit #menu header{left:max(2.6vw,env(safe-area-inset-left));top:calc(env(safe-area-inset-top) + 62px)}
-  .systemExit #weatherMenu:not([hidden]){top:calc(env(safe-area-inset-top) + 110px)}
+  .systemExit .skyMenu:not([hidden]){top:calc(env(safe-area-inset-top) + 110px)}
 }
 .fullGuide{max-width:33em;line-height:1.7;word-break:keep-all}
 .fullGuide p{margin:0 0 12px}
@@ -463,36 +444,14 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 /* Timing, identification and navigation are independent driving aids. */
 #race.noTiming #raceTower,#race.noTiming #standings:not(.podium),
 #minimap:not(.fullCourse) :is(#sectorMarks,#routeBase){display:none!important}
-#race #chase :is(#velocity,#chrono){font-size:.84em}
-#race #chase #minimap.fullCourse:not([hidden]){
-  display:block;top:auto;bottom:max(3.2dvh,env(safe-area-inset-bottom));left:var(--tower-left);
-  width:clamp(98px,min(17vw,25dvh),224px);aspect-ratio:260/180;transform:none;
-  filter:drop-shadow(0 1px 2px #000b);pointer-events:none
-}
 #minimap.fullCourse #routeBase{stroke:#080d18b8;stroke-width:8}
 #minimap.fullCourse #route{stroke:#e8e9ef;stroke-width:2.6}
 #minimap.fullCourse #mapRivals circle{r:5.3px;stroke:#090a11;stroke-width:1.3}
 #minimap.fullCourse #position{r:7px;stroke:#fff;stroke-width:2.2}
 #minimap:not(.fullCourse) #mini{overflow:hidden}
-@media(max-height:370px){
-  #race #velocity #minimap:not(.fullCourse):not([hidden]){display:block;top:calc(100% + 4px);bottom:auto;left:40%;width:19dvh}
-}
 #sectorMarks text{font:700 17px Arial,sans-serif;text-anchor:middle;dominant-baseline:central;fill:white;paint-order:stroke;stroke:#101522;stroke-width:3px}
 @media(pointer:fine) and (min-width:861px){
   #race{--tower-bottom:22dvh}
   #race #powerPair{width:184px}
   #race #powerPair button{font-size:15px}
-}
-@media(pointer:coarse),(max-width:860px){
-  #race #chase #minimap.fullCourse:not([hidden]){
-    left:calc(var(--pad-left) + 2 * var(--pad-size) + var(--pad-gap) + 1.4vw);
-    width:clamp(82px,min(15vw,23dvh),167px);bottom:var(--pad-bottom)
-  }
-}
-@media(orientation:portrait) and (pointer:coarse),(orientation:portrait) and (max-width:860px){
-  #race #chase #minimap.fullCourse:not([hidden]){left:39vw;width:22vw}
-}
-@media(orientation:landscape) and (min-height:390px){
-  #race.onboard:has(.fullCourse) #chase :is(#chrono,#velocity){bottom:auto;top:max(11dvh,57px)}
-  #race.onboard:has(.fullCourse) #chase{--delta:min(17vw,23dvh)}
 }

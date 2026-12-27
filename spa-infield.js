@@ -1,6 +1,7 @@
 import {pitOuter,pitWallEnd,apronEnd,trackside,WIDEN,nearRoad} from './track.js'
 import {treeCards} from './foliage.js'
 import {occupiedByBuilding} from './buildings/index.js'
+import {woodAt} from './nature.js'
 
 // At La Source the two arms of the pit apron face each other. Extruding a
 // bank from each edge makes two intersecting slopes with open ends. Stitch
@@ -32,7 +33,7 @@ export function laSource(quad){
         const seed=s*97+i*41
         if(seed%5===0)continue
         const p=right[i].clone().lerp(right[i+1],.38+.33*Math.cos(seed))
-        if(nearRoad(p,18)||occupiedByBuilding(p,3))continue
+        if(!woodAt(p.x,p.z)||nearRoad(p,18)||occupiedByBuilding(p,3))continue
         const height=10+4*Math.sin(seed)+i*.61,type=seed%8
         p.y-=.84
         treeCards(quad,p,height,height*(type>=6?.41:.235),seed,type,0xc2debd,.88+.13*Math.sin(seed))

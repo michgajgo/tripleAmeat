@@ -1,8 +1,6 @@
-import {treeCards} from './foliage.js'
 // Approximate road stations from the Silverstone OSM extract, in race direction.
 // Scenery is batched into the same two-metre sections as the racing surface.
 import {trackside as at,nearRoad,length,barrierX} from './track.js'
-import {occupiedByBuilding} from './buildings/index.js'
 
 // The inside spectator banks face the opposite way to the main grandstands.
 export function infieldStand(s){
@@ -22,26 +20,7 @@ export function bankHeight(s,a){
   const u=2*Math.PI*s/length
   return 1.56+.72*Math.sin(13*u+.65*a)+.41*Math.sin(27*u-1.37*a)
 }
-const forest=(s,a)=>a<0?
-  s>340&&s<640||s>1080&&s<1680||s>2880&&s<3510||s>3880&&s<4240||s>4290&&s<4610||s>4800&&s<5090:
-  s>590&&s<840||s>1320&&s<1710||s>2800&&s<3120||s>3530&&s<3710||s>4240&&s<4660||s>4860&&s<5020
-
 export function silverstoneScenery({quad,strip,wall,across,rand}){
-  // Sample the actual bank triangles under a tree. Every trunk starts inside
-  // the slope, including on the tighter inside edge of a curved section.
-  function tree(s,t,a,x,bush){
-    const k=rand(),h0=bankHeight(s,a),h1=bankHeight(t,a)
-    const h=(b,c)=>x<36?.24+(b-.24)*(x-25)/11:b+(c-b)*(x-36)/16
-    const p=at(s,a*x,h(h0,.05)).lerp(at(t,a*x,h(h1,.05)),k)
-    if(nearRoad(p,23)||occupiedByBuilding(p,bush?1.2:4.5))return
-    const height=bush?1.8+rand()*2.7:8.6+rand()*8.5
-    const w=height*(bush?.78+rand()*.47:.43+rand()*.21)
-    const u=(rand()<.53?6:7)/8,angle=rand()*Math.PI
-    // Use the crowns of the broadleaf species for the hedgerows.
-    const shade=.73+rand()*.35,green=rand()<.51?0xe1efa9:0xc8e2bc
-    p.y-=bush?.58:.65
-    treeCards(quad,p,height,w,angle,u*8,green,shade,bush?1:3,bush)
-  }
   // Infield service crossings on Wellington and Hangar Straights.
   function crossing(s){
     const span=28,depth=9,brand=s===1316?5:2
@@ -135,12 +114,6 @@ export function silverstoneScenery({quad,strip,wall,across,rand}){
       quad(at(s,a*25,.24),at(s,a*36,h),at(t,a*36,H),at(t,a*25,.24),2,0xafc578,25,s,36,t)
       quad(at(s,a*36,h),at(s,a*52,.05),at(t,a*52,.05),at(t,a*36,H),2,0x99b571,36,s,52,t)
       wall(s,t,a*52,-6,.05,2,0x859f53)
-      const dense=forest(s,a)
-      if(dense||Math.sin(s*.023+a*2.7)>.18){
-        if(s%4===0&&rand()<.82)tree(s,t,a,30+rand()*6,true)
-        if(s%6===0&&rand()<(dense?.91:.51))tree(s,t,a,36+rand()*7,false)
-        if(dense&&s%8===0)tree(s,t,a,44+rand()*6,false)
-      }
     }else wall(s,t,a*25,-6,.24,2,0x91ac73)
     if(stand||a>0&&s>=2350&&s<2660||Math.abs(s-1320)<36||Math.abs(s-4212)<36)return
     if(cameraTowers.get(s)===a)tower(s,a)

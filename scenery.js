@@ -1,4 +1,6 @@
-import {windVertex,treeCards,palm} from './foliage.js'
+import {windVertex,palm} from './foliage.js'
+import {grove as plantRow,plantBeside,farNature,bankCrest} from './nature.js'
+import {ground as terrainFloor} from './verge.js'
 import {laSource} from './spa-infield.js'
 import {advertising,partnerRows} from './advertising.js'
 import {trackVehicles} from './track-vehicles.js'
@@ -16,7 +18,7 @@ import {makeSea} from './sea.js'
 import * as T from 'three'
 import {snowField,stations,lanes} from './snow-field.js'
 import {cloudUniforms,cloudPattern} from './clouds.js'
-import {ease as easeBank,at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
+import {at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
 const pitExcavation=yas?[541,682,-6,26]:null
@@ -875,16 +877,7 @@ export function chunk(start,end,backdrop=false){
       }
     }
   }
-  function grove(s,side,base,levels=3){
-    for(let j=0;j<levels;j++){
-      const dist=base+j*10+rand()*8, p=at(s+rand()*4,side*dist,(dist-20)*.21-2.3)
-      if(landmarkLot(p.x,p.z)||nearRoad(p,20)||occupiedByBuilding(p,3))continue
-      const type=Math.floor(rand()*8)
-      const h=9+rand()*13+j*4,w=h*((type>=6?.39:.18)+rand()*.145),r=rand()*Math.PI
-      const shade=.72+rand()*.52
-      treeCards(quad,p,h,w,r,type,j===2?0xb5d4fe:0xe7fbf8,shade,j===0?3:j===1?2:1)
-    }
-  }
+  const grove=(s,side,base,levels)=>plantRow(quad,rand,s,side,base,levels)
   // The Wing's folded aluminium roof runs continuously across the lap seam.
   // Keep the leading edge over the pit balconies and fans outside the fast lane.
   function wing(s,t){
@@ -1245,22 +1238,19 @@ export function chunk(start,end,backdrop=false){
     }else if(port){
       strip(s,t,a*15.58,a*16,-.04,-.04,0,0xe4e0d5)
       if(s%10===0)across(s,a*15.7,a*15.93,0,.55,0,0x293947)
-    }else if(s%32===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
-      const p=at(s,a*17,-.15)
-      if(!occupiedByBuilding(p,1)&&!nearRoad(p,12))palm(quad,p,s+a)
     }
   }
   if(backdrop){
     makeDistrict(quad);precinct(quad)
     if(circuit==='spa')laSource(quad)
+    farNature(quad)
   }
   if(backdrop&&!yas&&!monaco){
     // A continuous terrain floor hides distant gaps between the streamed
     // banks. A grade envelope keeps every cell below nearby roads.
-    const road=[]
     let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity
     for(let i=0;i<length;i+=18){
-      const v=at(i);road.push(v)
+      const v=at(i)
       minX=Math.min(minX,v.x);maxX=Math.max(maxX,v.x)
       minZ=Math.min(minZ,v.z);maxZ=Math.max(maxZ,v.z)
     }
@@ -1269,11 +1259,7 @@ export function chunk(start,end,backdrop=false){
     for(let x=minX-416;x<maxX+448;x+=stride){
       const row=[]
       for(let z=minZ-416;z<maxZ+448;z+=stride){
-        let floor=Infinity
-        for(const v of road){
-          const dx=v.x-x,dz=v.z-z
-          floor=Math.min(floor,v.y+(silverstone?.045:.19)*Math.sqrt(dx*dx+dz*dz)-(silverstone?2.35:9.4))
-        }
+        const floor=terrainFloor(x,z)
         const j=row.length
         row.push(new T.Vector3(x,floor,z))
         if(last&&j)quad(last[j-1],row[j-1],row[j],last[j],2,0x97b77f,x,z,x+stride,z+stride)
@@ -1306,6 +1292,7 @@ export function chunk(start,end,backdrop=false){
     offsets.push(index.length)
     if(lots?.has(s))for(const [a,offset] of lots.get(s))block(s,a,offset)
     if(backdrop)continue
+    plantBeside(quad,s)
     trackVehicles(s,quad)
     if(monaco)monacoDetails(s,quad)
     if(brakingBoards.some(([corner])=>corner===s+74)){
@@ -1483,10 +1470,9 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
       wall(s,t,a*(25+W),-9,1.2,2,0x879963)
-      const crest=z=>8.5+(a<0?9.5*easeBank(Math.min(z-690,1370-z)/115):0)
       const approach=byOverpass(s)
       if(!approach&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29)){
-        const inner=a*(25+W),outer=a*(56+W),h=crest(s),H=crest(t)
+        const inner=a*(25+W),outer=a*(56+W),h=bankCrest(s,a),H=bankCrest(t,a)
         quad(at(s,inner,1.2),at(s,outer,h),at(t,outer,H),at(t,inner,1.2),2,0x91b675,inner,s,outer,t)
         quad(at(s,outer,-14),at(t,outer,-14),at(t,outer,H),at(s,outer,h),2,0x6c8a52,s,-14,t,h)
       }

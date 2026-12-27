@@ -25,6 +25,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" as="image" href="/road.webp" crossorigin>
   <link rel="stylesheet" href="/race.css">
+  <link rel="stylesheet" href="/hud.css">
   <script type="module" src="/touch.js"></script>
 </head>
 <body>
@@ -85,8 +86,7 @@
     <div id="damageNote" hidden><span role="status"></span></div>
     <div id="serviceHud" hidden><div><strong>피트 정비</strong><span role="status"></span><b></b></div><i></i></div>
     <div id="chase">
-      <div id="chrono"><div><em>lap</em> <b id="lap">1</b></div><span id="time">00:00.000</span></div>
-      <div id="velocity">
+      <div id="chrono"><div><em>lap</em> <b id="lap">1</b><span id="lapTotal" hidden></span></div><span id="time"><span>0</span><small>.000</small></span></div>
         <div id="minimap" role="img" aria-label="진행 방향과 다음 코너" hidden>
           <svg id="mini" viewBox="-94 -175 188 221" aria-hidden="true">
             <defs>
@@ -110,8 +110,7 @@
             </g>
           </svg>
         </div>
-        <div><b class="gear">N</b> <em>기어</em></div><b class="speed">0</b> <i>km/h</i>
-      </div>
+      <div id="velocity"><div id="place" hidden><b></b> <em>위</em></div><div><b class="speed">0</b> <i>km/h</i></div></div>
     </div>
     <div id="pitLimit" hidden>피트 100 km/h</div>
     <div id="pitHint" role="status" hidden>오른쪽 노란 팀 박스 안에 정차하세요</div>

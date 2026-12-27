@@ -32,3 +32,8 @@
 - 스파의 다섯 번째 광고와 실버스톤의 네 번째 광고를 화면에 그릴 때 각각 가상 디자인 ALPENIX와 AERION을 사용한다. 이미지 로딩에 실패하면 KYNTRA, ARC 09, VLT CHRONO를 포함한 대체 도안을 그린다. 광고판의 프레임과 트러스는 `advertising.js`에서 작성했다.
 - 요트와 계류 시설은 `track-vehicles.js`에서 절차적으로 생성한다. 형태, 도장, 배치와 대수는 게임용으로 정했다. 외부 선박 모델을 사용하지 않았다.
 - 건물의 위치와 윤곽은 기존 [OpenStreetMap 기여자 자료와 ODbL 안내](buildings/LICENSE.md)를 따른다. 추가한 발코니와 차양의 치수, 색상은 추정치다.
+
+## 주행 화면 숫자와 실제 자연환경
+
+- 랩·시간·속도 숫자 글꼴 `public/lap-digits.woff2`: [Michroma](https://github.com/googlefonts/Michroma-font)에서 숫자와 기호만 남겼다. SIL OFL 1.1, [전문](public/lap-digits-OFL.txt).
+- 숲 경계, 가로수, 산울타리, 잔디와 추가 건물의 위치: © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), ODbL 1.0, [안내](nature/LICENSE.md). 수종, 높이와 개별 나무 모양은 추정이다.

@@ -421,5 +421,5 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     return o
   }
   paint()
-  return {bots,advance,sample,setFlags,paint,get flags(){return director?.state},get finished(){return finished}}
+  return {laps,bots,advance,sample,setFlags,paint,get flags(){return director?.state},get finished(){return finished}}
 }
