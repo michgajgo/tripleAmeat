@@ -393,7 +393,7 @@ export async function createGame(view,options,events){
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
     const raceMap=!!local||ghosts.size>0||sharedGrid
-    const full=raceMap&&!options.nearMap
+    const full=raceMap&&options.fullRaceMap
     if(fullMap!==full){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
       hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')

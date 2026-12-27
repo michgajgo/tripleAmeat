@@ -22,7 +22,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
-Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:false,hud:true,topBar:true})
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,fullRaceMap:false,hud:true,topBar:true})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
 const phone=phoneDisplay(navigator,screen)
@@ -32,7 +32,7 @@ let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','nearMap','hud','topBar','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','fullRaceMap','hud','topBar','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
@@ -546,7 +546,7 @@ function settings(reset=false){
       ${flip('hud','주행 정보 <small>랩 · 시간 · 지도 · 속도</small>',options.hud)}
       ${flip('topBar','위쪽 버튼 <small>타이어 · 내구도 · 시각 · 시점</small>',options.topBar)}
       ${flip('mini','미니맵',options.mini)}
-      ${flip('nearMap','레이스 미니맵 · 가까운 구간만',options.nearMap)}
+      ${flip('fullRaceMap','레이스 미니맵 · 전체 코스 표시',options.fullRaceMap)}
       ${flip('leaderboard','리더보드 · 주행 순위',options.leaderboard)}
       ${flip('driverTags','상대 차량 순위와 이름',options.driverTags)}
       ${flip('meter','프레임 수 표시',options.meter)}
