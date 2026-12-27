@@ -13,14 +13,48 @@ export function roadAttitude(s,x,offset,speed,out){
   const grade=slope(rear,nose)*alignment
   out.grade=grade
   out.preview=0
-  out.gaze=0
-  if(speed<=0||alignment<=0)return
-  // Scan through the next bend, fading back to the chassis during a spin.
+  if(speed<=0||alignment<=.8)return
+  // Only anticipate vertical changes. A bend ahead must never turn the view.
   const reach=6+Math.min(speed,100)*.38
   const scan=clamp(speed/20,0,1)*clamp((alignment-.8)*5,0,1)
-  const turn=angleDelta(heading(s+reach*.72)-heading(s))
-  out.gaze=clamp(turn*.23,-.054,.054)*scan
   at(s+reach,x,0,rear)
   const change=Math.atan(slope(nose,rear)*alignment)-Math.atan(grade)
   out.preview=clamp(change*.64,-.034,.034)*scan
+}
+
+// The physics state stores yaw relative to the track. Interpolate the two
+// world headings so that a straight-running car never pans with a curved
+// reference line. Include any real spin when taking the shortest arc.
+export function viewHeading(s,yaw,previousS,previousYaw,blend){
+  const now=heading(s)+yaw
+  return blend?now+angleDelta(heading(previousS)+previousYaw-now)*blend:now
+}
+
+// Dampen pitch only. The camera shares the chassis azimuth on the very
+// first frame, through a turn, while reversing and on recovery from a spin.
+export function mountDirection(out,angle,grade,preview,mode,dt,settle){
+  const lead=mode==='cockpit'?0:mode==='chase'?.36:.72
+  const target=Math.atan(grade)+preview*lead
+  const previous=Math.asin(clamp(out.y,-1,1))
+  const time=mode==='chase'?.075:.032
+  const pitch=settle?target+(previous-target)*Math.exp(-dt/time):target
+  return out.set(Math.cos(angle)*Math.cos(pitch),Math.sin(pitch),Math.sin(angle)*Math.cos(pitch))
+}
+
+export function cameraBank(load,roll,mode,speed){
+  const dead=.055
+  const weight=Math.sign(load)*Math.max(0,Math.abs(load)-dead)/(1-dead)
+  const lean=clamp(weight*.014+roll*.34,-.021,.021)
+  return lean*clamp(Math.abs(speed)/13,0,1)*(mode==='cockpit'?1:.62)
+}
+
+// Project the car's sprite in CSS pixels. Fade before its border crosses
+// the timing tower so a fragment of a name never shows beside the HUD.
+export function labelClearance(point,scale,tangent,canvas,tower){
+  if(point.z>=0)return 0
+  const px=canvas.height/(-2*point.z*tangent)
+  const x=canvas.left+canvas.width*.5+point.x*px,y=canvas.top+canvas.height*.5-point.y*px
+  const dx=Math.max(tower.left-x,x-tower.right)-scale.x*px*.5
+  const dy=Math.max(tower.top-y,y-tower.bottom)-scale.y*px*.5
+  return clamp(Math.max(dx,dy)/10,0,1)
 }

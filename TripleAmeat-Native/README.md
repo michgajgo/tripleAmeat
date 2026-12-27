@@ -77,4 +77,4 @@ python3 Tools/Benchmarks/report.py Generated/Measurements --base 60 --present 12
 
 각 코스 JSON의 `pitSlots`에는 0~9번 자리의 중심 좌표와 진행·횡방향 거리(cm)가 있다. `pitTargetHalfCm`는 중앙 정비 범위 한 변의 절반이고 `pitLimitKmh`는 제한 속도다. 모나코 터널과 야스 피트의 강수 차단 구간은 웹판을 따른다. 야스 피트 출구는 랩 경계에서 노출도가 연속적으로 바뀐다.
 
-`*-landmarks.json`과 Blender 변환본에는 36대의 운송차와 34척의 계류 요트가 다섯 코스에 나뉘어 포함된다. 정적 형상과 재질을 내보낸다. 물결에 따른 움직임은 웹 셰이더에서 계산한다. 코스별 수량은 `trucks`와 `yachts`에 기록한다.
+`*-landmarks.json`과 Blender 변환본에는 다섯 코스의 주변 건물과 스파 라 수스의 경사면, 항구의 계류 요트 34척을 포함한다. 건물 윤곽은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)의 [ODbL 1.0 자료](../buildings/LICENSE.md)를 사용했다. 정적 형상과 재질을 내보낸다. 물결에 따른 움직임은 웹 셰이더에서 계산한다. `trucks`는 기존 형식과의 호환을 위해 0으로 유지하고 `yachts`는 해당 코스의 요트 수를 기록한다.

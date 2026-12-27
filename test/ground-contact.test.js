@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {advance,newCar,step} from '../drive.js'
-import {groundForces} from '../ground-contact.js'
+import {groundForces,tyreShare} from '../ground-contact.js'
 
 const idle={steer:0,gas:0,brake:0}
 // Hold the car parallel to the road so only the ground slows it.
@@ -75,4 +75,41 @@ test('Standing water resists rolling wheels, not a flying car or a dry track',()
   assert.ok(slow>0&&groundForces(c,60,step).drag>slow)
   c.air={height:1};assert.equal(groundForces(c,60,step).drag,0)
   c.air=null;c.wet=0;assert.equal(groundForces(c,60,step).drag,0)
+})
+
+test('Load transfer changes individual tyre forces, not the total normal force',()=>{
+  for(const accel of [-45,0,14])for(const load of [-1.6,0,1.6]){
+    const c=Object.assign(newCar(),{accel,load})
+    const shares=[0,1,2,3].map(i=>tyreShare(c,i,16))
+    assert.ok(shares.every(n=>n>0))
+    assert.ok(Math.abs(shares.reduce((a,b)=>a+b)-1)<1e-12)
+    assert.equal(Math.sign(shares[0]-shares[2]),Math.sign(-accel)||0)
+    assert.equal(Math.sign(shares[0]-shares[1]),Math.sign(load))
+  }
+  function shoulder(accel,load,side=1){
+    const c=Object.assign(newCar(),{s:1400,x:side*7.63,yaw:side*.37,load,accel})
+    const g=groundForces(c,40,step)
+    assert.deepEqual([...g.grass],side===1?[0,1,0,0]:[1,0,0,0])
+    return g
+  }
+  const brake=shoulder(-20,0),gas=shoulder(11,0)
+  assert.ok(brake.drag>gas.drag&&brake.grip<gas.grip)
+  const outside=shoulder(-20,-1),mirror=shoulder(-20,1,-1)
+  assert.ok(outside.drag>brake.drag&&outside.grip<brake.grip)
+  assert.ok(Math.abs(mirror.drag-outside.drag)<1e-12)
+  assert.ok(Math.abs(mirror.pull+outside.pull)<1e-12)
+})
+
+test('A single wheel can climb the bevel before the centre crosses the white stripe',()=>{
+  const c=Object.assign(newCar(),{s:563,x:6.27,yaw:.24,release:false,speed:40,gear:4})
+  advance(c,idle,{autoBrake:false},()=>{},()=>{})
+  assert.ok(c.kerb)
+  assert.deepEqual([...c.ground.kerbs].map(k=>k>.1),[false,true,false,false])
+  assert.ok(c.springs[1]>c.springs[0])
+  c.condition.broken=2
+  groundForces(c,40,step)
+  assert.equal(c.ground.kerbs[1],0)
+  c.condition.broken=0;c.x=0
+  groundForces(c,40,step)
+  assert.ok(c.ground.kerbs.every(k=>!k))
 })

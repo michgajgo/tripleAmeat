@@ -54,12 +54,26 @@ function groundHeight({position:p,index,layer},start,end,x,z){
   return top
 }
 function checkTrees(data,n){
-  const {position:p,offsets,index,layer}=data
+  const {position:p,offsets,index,layer,uv}=data
   let trees=0
   for(let i=0;i<offsets.length-1;i++){
     for(let k=offsets[i];k<offsets[i+1];k+=6){
       const j=index[k]
       if(layer[j]!==5)continue
+      // Only the first band of a tree card has a root. Check the rest
+      // for a continuous join in both geometry and wind coordinates.
+      const row=uv[j*2+1],base=row>=256?.36:0
+      if(Math.abs(row%2-base)>.001){
+        assert.ok(k>=offsets[i]+6)
+        const previous=index[k-6]
+        assert.equal(layer[previous],5)
+        for(let side=0;side<2;side++){
+          const a=previous+3-side,b=j+side
+          for(let d=0;d<3;d++)assert.equal(p[a*3+d],p[b*3+d])
+          for(let d=0;d<2;d++)assert.equal(uv[a*2+d],uv[b*2+d])
+        }
+        continue
+      }
       const x=(p[3*j]+p[3*j+3])*.5,z=(p[3*j+2]+p[3*j+5])*.5
       const ground=groundHeight(data,offsets[i],offsets[i+1],x,z)
       const depth=ground-p[3*j+1]

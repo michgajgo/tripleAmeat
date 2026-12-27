@@ -2,7 +2,7 @@ import {rearSignals,updateRear} from './rear-signals.js'
 import {waterLift,surfaceGrip} from './wet-grip.js'
 import {snowGrip} from './snow-field.js'
 import {monaco} from './circuit.js'
-import {onDeck,inGallery,apronEnd,barrierX,tracksideX,wrap,clamp,length,steeringCurve,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
+import {onDeck,apronEnd,barrierX,tracksideX,wrap,clamp,length,hill,runoff,inZone,timingLine,inPitBox,pitOuter,pitEntry,pitWall,pitWallEnd,grid,heading,angleDelta,WIDEN,roadHalf,trackLimit} from './track.js'
 import {tyres} from './tyres.js'
 import {regulatedDistance} from './race-control.js'
 import {freshHeat,updateHeat} from './tyre-heat.js'
@@ -111,7 +111,7 @@ function steering(c,input,options,v,pulse){
   // Downforce increases cornering grip. Braking and steering draw from the
   // same contact patch, so a locked front end will wash wide under braking.
   const combined=Math.sqrt(Math.max(.17,1-.57*c.brake*c.brake-.21*c.lockSmoke-.19*c.wheelSlip))
-  const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(c.kerb?.965:1)*combined
+  const lateral=lateralGrip(v,c.grip*c.contactLoad)*(c.drs?.965:1)*(1-.035*c.ground.kerb)*combined
   const flying=c.air&&!c.air.settling
   if(!flying)slideStep(d,step,Math.max(c.wet,c.powder||0,c.ice||0),c.steer)
   const requested=Math.tan(c.wheelAngle)*c.speed/3.58*(1-.82*(d.slide||0))
@@ -213,10 +213,8 @@ function suspension(c,v){
   for(let i=0;i<4;i++){
     const front=i<2,side=i%2?1:-1
     const station=c.s+(front?1.54:-1.58)
-    const shoulder=Math.abs(c.x+side*.84)
-    let road=0
-    if(c.kerb&&shoulder>roadHalf)road=.012*(1+Math.sin(station*Math.PI))
-    const {paved,grass,stones}=c.ground
+    const {kerbs,paved,grass,stones}=c.ground
+    let road=kerbs[i]*(.022+.008*Math.sin(station*Math.PI))
     road+=paved[i]*.003*Math.sin(station*1.73+side)+grass[i]*.016*Math.sin(station*1.73+side)
     // Slow wheels dig in; a fast car planes over the top of the bed.
     const sunk=stones[i]*(.022+.03*(1-Math.min(1,Math.abs(c.speed)/22)))
@@ -358,7 +356,7 @@ export function advance(c,input,options,lapCompleted,pulse){
     c.spin-=c.speed*step/.364;c.frontSpin-=c.speed*step/.364
   }else powertrain(c,input,i,Math.abs(c.speed),off,pulse,options.autoBrake!==false)
   c.impact=Math.max(0,c.impact-step)
-  c.kerb=!c.pit&&!apron&&Math.abs(c.x)>roadHalf-.04&&!off&&!onDeck(i)&&!inGallery(i)&&Math.abs(steeringCurve[i])>.00165
+  c.kerb=c.ground.kerb>.025
   c.rough=off||c.kerb
   suspension(c,v)
   const prev=c.s,k=angleDelta(heading(c.s+.5)-heading(c.s-.5))

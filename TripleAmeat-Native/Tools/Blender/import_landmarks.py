@@ -27,7 +27,7 @@ def convert(source):
             glass, metal = kind in (8, 19, 31), kind in (21, 24)
             colour = tuple(linear((tint >> shift) & 255) for shift in (16, 8, 0))
             mat = finish(name, colour, .75 if metal else .24 if glass else 0.,
-                         .16 if glass else .34 if metal else .72, 1.5 if kind in (16, 32) else 0.)
+                         .16 if glass else .34 if metal else .72, 1.5 if kind in (16, 32, 35) else 0.)
             mat.use_backface_culling = False
             groups[key] = Mesh(name, mat)
         group = groups[key]
@@ -37,6 +37,8 @@ def convert(source):
     for group in groups.values():
         obj = group.build(smooth=False)
         obj['circuit'] = scene['course']
+        if 'attribution' in scene:
+            obj['credits'] = scene['attribution']
     assert groups
     name = scene['course'] + '_landmarks'
     export(name)

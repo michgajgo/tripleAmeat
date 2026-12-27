@@ -1,5 +1,5 @@
-import {roadHalf,clamp} from './track.js'
-import {wheelPatch} from './ground-contact.js'
+import {roadHalf} from './track.js'
+import {wheelPatch,tyreShare} from './ground-contact.js'
 
 const patch={}
 // Measure the fraction of each contact patch outside the stripe, including
@@ -13,7 +13,7 @@ export function surfaceMix(car,out={}){
   for(let i=0;i<4;i++){
     const p=wheelPatch(car,i,car.yaw,patch),side=i%2?1:-1
     if(!p.edge)continue
-    const pressure=clamp(1-side*(car.load||0)*.33,.6,1.4)*.25
+    const pressure=tyreShare(car,i,9.81+.003*(car.speed||0)**2)
     out.edge+=(p.edge-p.grass-p.stones-p.kerb)*pressure
     out.kerb+=p.kerb*pressure
     out.stones+=p.stones*pressure

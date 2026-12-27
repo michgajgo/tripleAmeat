@@ -1,5 +1,7 @@
+import {windVertex,treeCards,palm} from './foliage.js'
+import {laSource} from './spa-infield.js'
 import {advertising,partnerRows} from './advertising.js'
-import {trackVehicles,serviceLot} from './track-vehicles.js'
+import {trackVehicles} from './track-vehicles.js'
 import {wetReflection} from './wet-reflection.js'
 import {paintBanners,pitDisplay,timingStructures} from './circuit-timekeeping.js'
 import {landmarkLot,precinct,tunnelFans,broadcastTower} from './circuit-architecture.js'
@@ -14,7 +16,7 @@ import {makeSea} from './sea.js'
 import * as T from 'three'
 import {snowField,stations,lanes} from './snow-field.js'
 import {cloudUniforms,cloudPattern} from './clouds.js'
-import {at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
+import {ease as easeBank,at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
 const pitExcavation=yas?[541,682,-6,26]:null
@@ -92,26 +94,6 @@ function boards(sponsors,anisotropy){
 // and pit lane, CUTOUT for trees and wire, neither for everything built. Each
 // program only carries its own branches, and cut-outs drop their holes before
 // any other work. UVs for roads and grass use metres, not chunk indices.
-const windVertex=`
-uniform float uTime,uWind,uRain;
-vec3 windShift(vec3 origin,float id,vec2 p){
-  if(id==5.){
-    float crown=p.y*p.y,phase=dot(origin.xz,vec2(.049,.037));
-    float trunk=sin(uTime*1.3+phase),branch=sin(uTime*2.1+phase*3.1);
-    float leaf=sin(uTime*5.7+origin.x*.63+origin.z*.52);
-    origin.xz+=crown*uWind*vec2(.79,.43)*(.45*trunk+.17*branch+.047*leaf);
-  }else if(id>=30.&&id<=32.){
-    // Every vertex on the boat carries the same mooring phase, including
-    // the shadow pass. The waterline stays below the trough.
-    origin.y+=(.038+.045*uWind)*sin(p.x+uTime*1.46)+.02*sin(p.x*2.1+uTime*.71);
-  }else if(id==28.){
-    float reach=p.x,phase=origin.x*.18+origin.z*.19+reach*7.-uTime*(3.5+uWind*5.);
-    float wetWeight=1.-uRain*.57;
-    origin.xz+=vec2(.26,.91)*reach*(.08+.22*uWind)*wetWeight*sin(phase);
-    origin.y+=reach*(.06*sin(phase+reach)-.21*uRain-.08*(1.-uWind));
-  }
-  return origin;
-}`
 const vert=`
 #ifndef CUTOUT
 #include <shadowmap_pars_vertex>
@@ -125,9 +107,10 @@ uniform float sunPower;
 ${cloudPattern}
 ${windVertex}
 void main(){world=windShift(position,layer,uv); tone=tint; coord=uv; kind=layer;
+  if(layer==5.)coord.y=mod(uv.y,2.);
   vShade=cloudShade(position.xz);vSun=sunPower*(1.-.86*vShade);
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(CUTOUT)
-    vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(position+vec3(0.,.025,0.),1.);
+    vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(world+vec3(0.,.025,0.),1.);
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.0);}`
 const frag=`
@@ -204,7 +187,11 @@ void main(){
   if(mirrorPass>.5&&world.y<cameraPosition.y)discard;
   if(id==5){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
-    albedo=t.rgb;col*=(.47+.73*p.y)*(.86+.24*noise2(world.xz*.38+world.y*.18));
+    float canopy=smoothstep(.18,.82,p.y);
+    float transmission=sunPower*sun*sun*canopy;
+    albedo=t.rgb;
+    col*=(.54+.61*p.y)*(.88+.23*noise2(world.xz*.38+world.y*.18));
+    col*=vec3(1.)+transmission*vec3(.31,.39,.12);
   }else{
     vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
     vec2 wire=abs(fract(lattice)-.5);
@@ -417,13 +404,24 @@ void main(){
     float matrix=1.-.5*length(fract(p*vec2(25.,19.))-.5)*(1.-smoothstep(5.,21.,dist));
     col=mix(vec3(.085,.092,.10),marshalLight.x>0.?vec3(1.45,1.11,.046):vec3(.08,1.24,.39),rim*abs(marshalLight.x)*enabled*matrix);
   }
+  if(id==34){
+    if(mod(p.y,2.)<.999&&p.x==0.){
+      float rings=fract(world.y*4.7);
+      col*=.72+.23*smoothstep(.0,.24,rings)+.12*smoothstep(.76,.92,rings);
+    }else{
+      float detail=1.-smoothstep(.012,.068,fwidth(p.x));
+      col*=1.-.22*detail*smoothstep(.55,.93,fract(p.x*22.));
+      col+=tone*.24*max(0.,dot(dir,-sunDir))*sunPower;
+    }
+    col*=mix(1.,relight(face),.65);
+  }
   if(id==30)col*=.83*relight(face)+.22;
   if(id==31){
     vec3 boatSky=mirrorSky(reflect(dir,face),1.8);
     float pane=step(.34,hash21(floor(world.xz*.63)+floor(world.y*.4)));
     col=mix(col,boatSky,.31)+vec3(.74,.52,.26)*(pane*uLamp*.68);
   }
-  if(id==32)col=tone*(.6+.69*uLamp);
+  if(id==32||id==35)col=tone*(.6+.69*uLamp);
   if(id==0||id==20||id==21)col*=mix(1.,relight(face),.85);
   else if(id==28){
     ${suzuka?'if(length((p-.5)*vec2(1.92,1.19))<.35)col=vec3(.84,.04,.18)*lightLevel;':monaco?'if(p.y<.5)col=vec3(lightLevel);':yas?'if(p.x>.25)col=(p.y<.333?vec3(.045):p.y<.667?vec3(.99):vec3(.02,.52,.29))*lightLevel;':silverstone?`vec2 d=abs(p-.5); float diagonal=abs(d.x-d.y);
@@ -653,7 +651,7 @@ void main(){
 // would otherwise self-shadow or project an opaque sheet over the road.
 const depthVertex=`attribute float layer; varying vec2 tc; varying float id;
 ${windVertex}
-void main(){tc=uv;id=layer;gl_Position=projectionMatrix*viewMatrix*vec4(windShift(position,layer,uv),1.);}`
+void main(){tc=uv;if(layer==5.)tc.y=mod(uv.y,2.);id=layer;gl_Position=projectionMatrix*viewMatrix*vec4(windShift(position,layer,uv),1.);}`
 const depthPixel=`
 #include <packing>
 uniform sampler2D trees; varying vec2 tc; varying float id;
@@ -685,7 +683,7 @@ function planBlocks(){
     if(s>=pitEntry||s<apronEnd)for(const x of [9,18,26])road.push(at(s,x))
   }
   for(const offset of [17,40,66])for(let s=0;s<length;s+=20)for(const a of [-1,1]){
-    if(serviceLot(s,a)||(a===-1&&s>=1890&&s<2830)||(a===1&&(s>=pitEntry||s<apronEnd)))continue
+    if((a===-1&&s>=1890&&s<2830)||(a===1&&(s>=pitEntry||s<apronEnd)))continue
     const p=roadPoint(s,a*offset),right=roadPoint(s,a*(offset+1)).sub(p),front=at(s+1).sub(at(s-1));front.y=0;front.normalize()
     if(road.some(q=>{
       const x=q.x-p.x,z=q.z-p.z
@@ -857,18 +855,13 @@ export function chunk(start,end,backdrop=false){
     }
   }
   function grove(s,side,base,levels=3){
-    if(serviceLot(s,side))return
     for(let j=0;j<levels;j++){
       const dist=base+j*10+rand()*8, p=at(s+rand()*4,side*dist,(dist-20)*.21-2.3)
       if(landmarkLot(p.x,p.z)||nearRoad(p,20)||occupiedByBuilding(p,3))continue
-      const type=Math.floor(rand()*8),u=type/8
+      const type=Math.floor(rand()*8)
       const h=9+rand()*13+j*4,w=h*((type>=6?.39:.18)+rand()*.145),r=rand()*Math.PI
       const shade=.72+rand()*.52
-      for(const angle of [r,r+Math.PI/2]){
-        const dx=w*Math.cos(angle),dz=w*Math.sin(angle)
-        const vertex=(n,l)=>new T.Vector3(p.x+n*dx,p.y+l,p.z+n*dz)
-        quad(vertex(-1,0),vertex(1,0),vertex(1,h),vertex(-1,h),5,j===2?0xb5d4fe:0xe7fbf8,u+.001,0,u+.124,1,shade)
-      }
+      treeCards(quad,p,h,w,r,type,j===2?0xb5d4fe:0xe7fbf8,shade,j===0?3:j===1?2:1)
     }
   }
   // The Wing's folded aluminium roof runs continuously across the lap seam.
@@ -1133,7 +1126,12 @@ export function chunk(start,end,backdrop=false){
       const curb=a*(s>1130&&s<1320?7.04:10.4)
       strip(s,t,x,curb,0,-.12,10,0xb0aba4)
       wall(s,t,curb,-46,-.12,23,0xb3a792)
-      if(s%28===0&&!(s>1110&&s<1420)&&!(a<0&&s>126&&s<222)&&Math.abs(s-crossing)>18)grove(s,a,19,1)
+      if(s%28===0&&!(s>1110&&s<1420)&&!(a<0&&s>126&&s<222)&&Math.abs(s-crossing)>18){
+        const p=at(s,a*9.55,-.14)
+        if(s%84!==0&&(s>520&&s<1100||a===1&&s>1930&&s<2790)&&
+           !landmarkLot(p.x,p.z)&&!occupiedByBuilding(p,2)&&!nearRoad(p,8.4))palm(quad,p,s+a)
+        else grove(s,a,19,1)
+      }
     }
   }
   // Twin curved hotel shells straddle the approach to the marina bridge.
@@ -1183,16 +1181,15 @@ export function chunk(start,end,backdrop=false){
     }else if(port){
       strip(s,t,a*15.58,a*16,-.04,-.04,0,0xe4e0d5)
       if(s%10===0)across(s,a*15.7,a*15.93,0,.55,0,0x293947)
-    }else if(!serviceLot(s,a)&&s%32===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
-      const x=a*17
-      wall(s,s+.38,x,0,6,10,0x877159);across(s,x-.15,x+.15,0,6,0,0x9b805e)
-      for(let i=0;i<11;i++){
-        const a=i*2.4,d=3*Math.cos(a),r=3*Math.sin(a)
-        quad(at(s,x,6),at(s+d*.5,x+r*.5,6.9),at(s+d,x+r,5.3),at(s+d*.5+.58,x+r*.5+.5,6.64),0,i%2?0x558150:0x446b3b)
-      }
+    }else if(s%32===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
+      const p=at(s,a*17,-.15)
+      if(!occupiedByBuilding(p,1)&&!nearRoad(p,12))palm(quad,p,s+a)
     }
   }
-  if(backdrop){makeDistrict(quad);precinct(quad)}
+  if(backdrop){
+    makeDistrict(quad);precinct(quad)
+    if(circuit==='spa')laSource(quad)
+  }
   if(backdrop&&!yas&&!monaco){
     // A continuous terrain floor hides distant gaps between the streamed
     // banks. A grade envelope keeps every cell below nearby roads.
@@ -1317,7 +1314,7 @@ export function chunk(start,end,backdrop=false){
         }else if(s>=pitWallEnd&&s<apronEnd){
           if(monaco||yas){
             quad(at(s,outside,-5),at(s,outside),at(t,outsideNext),at(t,outsideNext,-5),10,0x99989a)
-          }else{
+          }else if(circuit!=='spa'){
           quad(at(s,outside),at(s,19+W,.19),at(t,19+W,.19),at(t,outsideNext),2,0xc5e989,outside,s,19+W,t)
           if(!nearRoad(at(s,32+W),21)){
             strip(s,t,19+W,46+W,.19,5.2,2,0x97bb74)
@@ -1393,8 +1390,21 @@ export function chunk(start,end,backdrop=false){
             across(s-.02,18.8+W,19.7+W,0,.33,10,0x202128)
             across(s-.02,18.8+W,19.7+W,2.61,2.77,10,0xdd2135)
             across(s-.02,18.81+W,18.87+W,.33,4.2,10,0xb4b7bf)
-            strip(s,s+.35,16.8+W,18.8+W,4.2,4.2,0,0x47484a)
-            wall(s+.7,s+5.6,18.3+W,3.98,4.06,0,0xf9faff)
+            // A boxed cantilever, gussets and a recessed light under each bay.
+            strip(s,s+.35,16.8+W,19.66+W,4.04,4.04,0,0x495260)
+            wall(s,s+.35,16.8+W,4.04,4.2,0,0xc6cfd5)
+            for(const u of [s,s+.35]){
+              across(u,16.8+W,19.66+W,4.04,4.195,0,0x75818e)
+              quad(at(u,18.8+W,3.1),at(u,18.8+W,3.32),at(u,17.34+W,4.04),at(u,17.02+W,4.04),0,0x9daab8)
+            }
+            strip(s+.55,s+5.8,18.03+W,18.48+W,4.08,4.08,0,0x131a24)
+            wall(s+.55,s+5.8,18.04+W,4.08,4.18,0,0x343d4a)
+            strip(s+.7,s+5.65,18.1+W,18.4+W,4.055,4.055,16,0xccdeee)
+            for(const z of [4.75,8.66]){
+              strip(s+.1,s+5.87,17.04+W,17.56+W,z+.02,z+.02,0,0x48515d)
+              wall(s+.1,s+5.87,17.04+W,z-.04,z+.02,0,0x8999a6)
+              wall(s+.2,s+5.77,17.06+W,z-.11,z-.05,35,0xffdfbd)
+            }
             strip(s,s+5.98,16.5+W,19.57+W,.035,.035,10,0x474852)
             strip(s,s+.15,16.7+W,19.57+W,.039,.039,10,0xe6e6ce)
           }
@@ -1409,11 +1419,12 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
       wall(s,t,a*(25+W),-9,1.2,2,0x879963)
-      const hill=s>=760&&s<1300&&a===-1?18:8.5
+      const crest=z=>8.5+(a<0?9.5*easeBank(Math.min(z-690,1370-z)/115):0)
       const approach=byOverpass(s)
       if(!approach&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29)){
-        strip(s,t,a*(25+W),a*(56+W),1.2,hill,2,0x91b675)
-        if(suzuka)wall(s,t,a*(56+W),-14,hill,2,0x6c8a52)
+        const inner=a*(25+W),outer=a*(56+W),h=crest(s),H=crest(t)
+        quad(at(s,inner,1.2),at(s,outer,h),at(t,outer,H),at(t,inner,1.2),2,0x91b675,inner,s,outer,t)
+        quad(at(s,outer,-14),at(t,outer,-14),at(t,outer,H),at(s,outer,h),2,0x6c8a52,s,-14,t,h)
       }
       const x=a*RAIL, barrier=pit||turn||sand
       if(approach){
