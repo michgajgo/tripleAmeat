@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 globalThis.localStorage={getItem:key=>key==='triple-track'?'suzuka':null}
 const {chunk}=await import('../scenery.js')
 const {chunkCount,length,trackside,nearRoad}=await import('../track.js')
-const {woodAt,bankAt,bankCrest}=await import('../nature.js')
+const {woodAt,bankAt,bankCrest,crownAt}=await import('../nature.js')
 delete globalThis.localStorage
 
 // Interpolate the exported grass triangles, rather than assuming that the
@@ -48,7 +48,7 @@ function checkTrees(data,n){
       const ground=groundHeight(data,offsets[i],offsets[i+1],x,z)
       const depth=ground-p[3*j+1]
       const s=n*200+i*2
-      if(!Number.isFinite(ground))continue
+      assert.ok(Number.isFinite(ground),`No bank underneath tree at ${s} m`)
       assert.ok(depth>.1&&depth<2.6,`Root at ${s} m embedded by ${depth} m`)
       trees++
     }
@@ -60,6 +60,29 @@ test('Trees only stand where the map has woodland, rooted in the bank',()=>{
   let trees=0
   for(let n=0;n<chunkCount;n++)trees+=checkTrees(chunk(n*200,n===chunkCount-1?length:n*200+200),n)
   assert.ok(trees>800,`${trees} trees`)
+})
+
+test('Distant canopies follow the rendered ground and fill holes in the height map',()=>{
+  const data=chunk(0,length,true),{position:p,index,layer,uv}=data
+  let sampled=0,missing=0
+  for(let k=0;k<index.length;k+=6){
+    const j=index[k]
+    if(layer[j]!==5||uv[j*2+1]>=256)continue
+    const x=(p[3*j]+p[3*j+3])*.5,z=(p[3*j+2]+p[3*j+5])*.5
+    const kind=woodAt(x,z)
+    if(!kind||kind===4)continue
+    const h=p[3*j+7]-p[3*j+1]
+    if(crownAt(x,z)){
+      sampled++
+      assert.ok(Math.abs(h-Math.max(3,crownAt(x,z)))<.01)
+    }
+    else{missing++;assert.ok(h>=2.99&&h<36)}
+    if((sampled+missing)%57===0){
+      const y=groundHeight(data,0,index.length,x,z)
+      assert.ok(Math.abs(y-p[3*j+1]-.35)<.01,`Unsupported distant tree at ${x}, ${z}`)
+    }
+  }
+  assert.ok(sampled>300&&missing>100)
 })
 
 test('Suzuka is wooded outside the first esses and open towards the paddock',()=>{

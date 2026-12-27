@@ -36,4 +36,5 @@
 ## 주행 화면 숫자와 실제 자연환경
 
 - 랩·시간·속도 숫자 글꼴 `public/lap-digits.woff2`: [Michroma](https://github.com/googlefonts/Michroma-font)에서 숫자와 기호만 남겼다. SIL OFL 1.1, [전문](public/lap-digits-OFL.txt).
-- 숲 경계, 가로수, 산울타리, 잔디와 추가 건물의 위치: © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), ODbL 1.0, [안내](nature/LICENSE.md). 수종, 높이와 개별 나무 모양은 추정이다.
+- 숲 경계, 가로수, 산울타리, 잔디와 추가 건물의 위치: © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), ODbL 1.0, [안내](nature/LICENSE.md). 수종과 개별 나무 모양은 일부 태그를 참고해 추정했다.
+- 높이: [WRI·Meta High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) (2024, 원본 영상 © 2016 Maxar), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 2026년 12월 27일 조회. 주변 약 6m 범위의 위성 영상 기반 추정치를 게임 좌표로 변환하고, 누락값은 인접 수관이나 수종에 맞춰 보완했다.

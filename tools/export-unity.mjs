@@ -24,4 +24,9 @@ if(!id){
   const data=JSON.stringify({length,roadHalf,path})
   if(data.includes('null'))throw Error('Invalid coordinates')
   writeFileSync(new URL('../TripleAmeat-Unity/Assets/Resources/'+id+'.json',import.meta.url),data+'\n')
+  const {bakeGroves}=await import('./unity-groves.mjs')
+  const groves=bakeGroves(path,roadHalf)
+  if(!groves.plants.length||!groves.plants.every(Number.isFinite)||!groves.elevation.every(Number.isFinite))throw Error('Invalid landscape for '+id)
+  writeFileSync(new URL('../TripleAmeat-Unity/Assets/Resources/'+id+'-groves.json',import.meta.url),JSON.stringify(groves)+'\n')
+  console.log(id,groves.plants.length/5,'plantings',groves.cols+' × '+groves.rows,'terrain samples')
 }

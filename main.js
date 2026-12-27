@@ -531,7 +531,8 @@ function settings(reset=false){
     </section>
     <section class="prefGroup">
       <h3>화면 · 성능</h3>
-      <p class="hint">건물 · 숲 · 나무 위치 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">ODbL 1.0</a></p>
+      <p class="hint">건물 · 숲 · 나무 위치 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">건물 자료</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/nature" target="_blank" rel="noopener">식생 자료</a> (ODbL 1.0)</p>
+      <p class="hint">나무 높이는 <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener">WRI·Meta 수관 높이 지도</a> (2024, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, 원본 영상 © 2016 Maxar)를 코스에 맞게 가공했어요. 자료가 없는 곳은 주변 나무를 참고해 추정했어요.</p>
       ${navigator.storage?.persist?'<button class="prefRow" id="keepAssets">게임 데이터 보관 <small>저장소 유지 요청</small></button>':''}
       <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="medium">중간</option><option value="low">성능 우선</option></select></div>
       <div class="prefRow prefSelect"><label for="upscale">화면 업스케일링</label><select id="upscale"><option value="off">끔</option><option value="quality">품질 · 67%</option><option value="balanced">균형 · 58%</option><option value="speed">성능 · 50%</option></select></div>

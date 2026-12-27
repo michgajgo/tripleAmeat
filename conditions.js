@@ -117,10 +117,10 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     }
     if(dt>0){
       if(!timeLocked){
-        const before=time
-        time=(time+dt/DAY_SECONDS)%1
-        // Alternate at noon and midnight, when neither horizon is lit.
-        if(before<.5&&time>=.5||time<before)rose=1-rose
+        const next=time+dt/DAY_SECONDS
+        time=next%1
+        // Flip once per day, after sunset and before the next sunrise.
+        if(Math.floor(next)%2)rose=1-rose
       }
       if(weatherLocked){
         elapsed=0

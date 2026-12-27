@@ -1,6 +1,9 @@
 // Woods, trees, hedges, lawns and extra building footprints from OpenStreetMap.
 // node tools/nature.mjs <course> <overpass "out geom" json> <f1-circuits.geojson>
+// Requires uv for the one-off CHM window read; the game never calls a map service.
 import {readFileSync,writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 const [,,course,extract,circuits]=process.argv
 globalThis.localStorage={getItem:()=>course}
 const {trackside,length,roadHalf}=await import('../track.js')
@@ -26,7 +29,12 @@ function fit(pairs){
     re+=u*x+v*y;im+=v*x-u*y;d+=x*x+y*y
   }
   re/=d;im/=d
-  return p=>[re*(p[0]-q[0])-im*(p[1]-q[1])+r[0],im*(p[0]-q[0])+re*(p[1]-q[1])+r[1]]
+  const project=p=>[re*(p[0]-q[0])-im*(p[1]-q[1])+r[0],im*(p[0]-q[0])+re*(p[1]-q[1])+r[1]]
+  project.lonLat=(x,z)=>{
+    const a=x-r[0],b=z-r[1],scale=re*re+im*im
+    return [(q[0]+(re*a+im*b)/scale)/kx,-(q[1]+(re*b-im*a)/scale)/110950]
+  }
+  return project
 }
 const gap=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const nearest=(p,list)=>list.reduce((a,b)=>gap(p,b)<gap(p,a)?b:a)
@@ -100,11 +108,17 @@ function join(parts){
 // 1 mixed, 2 broadleaved, 3 needleleaved, 4 scrub
 const leaves={mixed:1,broadleaved:2,needleleaved:3}
 const common={spa:1,monaco:1,yas:2,suzuka:1,silverstone:2}[course]
+function leafKind(t){
+  if(leaves[t.leaf_type])return leaves[t.leaf_type]
+  if(/^(Taxus|Picea|Abies|Pinus|Cupressus)\b/.test(t.genus||t.species))return 3
+  if(/^(Phoenix|Washingtonia|Arecaceae)\b/.test(t.genus||t.species))return 5
+  return t.leaf_cycle==='deciduous'?2:0
+}
 const woods=[],clearings=[],trees=[],hedges=[],lawns=[],houses=[]
 for(const e of JSON.parse(readFileSync(extract)).elements){
   const t=e.tags||{}
   if(e.type==='node'){
-    if(t.natural==='tree')trees.push([map(flat(e.lon,e.lat)),leaves[t.leaf_type]||0])
+    if(t.natural==='tree')trees.push([map(flat(e.lon,e.lat)),leafKind(t)])
     continue
   }
   const rings=e.geometry?[['outer',e.geometry.map(q=>map(flat(q.lon,q.lat)))]]:['outer','inner'].flatMap(role=>
@@ -115,7 +129,7 @@ for(const e of JSON.parse(readFileSync(extract)).elements){
     if(wood&&closed)(role==='inner'?clearings:woods).push([p,wood])
     else if(t.natural==='tree_row')for(let i=1;i<p.length;i++){
       const n=Math.max(1,Math.round(gap(p[i-1],p[i])/9))
-      for(let j=0;j<n;j++)trees.push([[p[i-1][0]+(p[i][0]-p[i-1][0])*j/n,p[i-1][1]+(p[i][1]-p[i-1][1])*j/n],leaves[t.leaf_type]||0])
+      for(let j=0;j<n;j++)trees.push([[p[i-1][0]+(p[i][0]-p[i-1][0])*j/n,p[i-1][1]+(p[i][1]-p[i-1][1])*j/n],leafKind(t)])
     }else if(t.barrier==='hedge')for(let i=1;i<p.length;i++){
       const n=Math.max(1,Math.round(gap(p[i-1],p[i])/6))
       for(let j=0;j<n;j++)hedges.push([p[i-1][0]+(p[i][0]-p[i-1][0])*j/n,p[i-1][1]+(p[i][1]-p[i-1][1])*j/n])
@@ -129,22 +143,33 @@ const box=p=>[Math.min(...p.map(q=>q[0])),Math.min(...p.map(q=>q[1])),Math.max(.
 const layers=[...woods,...clearings.map(([p])=>[p,0])].map(([p,k])=>[p,k,box(p)])
 const [x0,z0,x1,z1]=box(path).map((v,i)=>Math.floor((v+(i<2?-REACH:REACH))/STEP)*STEP)
 const w=(x1-x0)/STEP,h=(z1-z0)/STEP
-let run='',last=-1,count=0,planted=0
+let run='',last=-1,count=0
+const samples=[]
 const flush=()=>{if(count)run+='opqrs'[last]+count.toString(24)}
 for(let j=0;j<h;j++)for(let i=0;i<w;i++){
   const x=x0+(i+.5)*STEP,z=z0+(j+.5)*STEP
   let k=0
   if(station(x,z)[0]<REACH)for(const [p,kind,b] of layers)if(x>b[0]&&x<b[2]&&z>b[1]&&z<b[3]&&inside(p,x,z))k=kind
-  if(k)planted++
+  if(k)samples.push(map.lonLat(x,z))
   if(k!==last){flush();last=k;count=0}
   count++
 }
 flush()
 const kept=(list,reach)=>list.map(v=>{const p=Array.isArray(v[0])?v[0]:v;return [Math.round(p[0]),Math.round(p[1]),Array.isArray(v[0])?v[1]:0,...station(...p)]}).filter(v=>v[3]<reach)
 const single=kept(trees,course==='monaco'?90:240),row=kept(hedges,260)
+// One base-36 digit per occupied cell, followed by one per individual tree.
+// A zero preserves the mapped tree but uses the species fallback at runtime.
+const queries=[...samples,...single.map(([x,z])=>map.lonLat(x,z))]
+const result=spawnSync('uv',['run','-q','--script',fileURLToPath(new URL('./canopy.py',import.meta.url))],{
+  input:JSON.stringify(queries),encoding:'utf8',stdio:['pipe','pipe','inherit']
+})
+if(result.status!==0)throw result.error||Error('Canopy height lookup failed for '+course)
+const heights=JSON.parse(result.stdout)
+if(heights.length!==queries.length)throw Error('Canopy sample count mismatch')
+const crowns=heights.map(v=>Math.min(v,35).toString(36)).join('')
 const grass=lawns.map(p=>simplify(p,1.4).slice(0,-1).map(q=>q.map(Math.round))).filter(p=>p.length>2&&area(p)>60&&Math.min(...p.map(q=>station(...q)[0]))<190&&Math.min(...p.map(q=>station(...q)[0]))>roadHalf+12)
 writeFileSync(new URL(`nature/${course}.json`,root),JSON.stringify({
-  x:x0,z:z0,step:STEP,w,h,woods:run,
+  x:x0,z:z0,step:STEP,w,h,woods:run,crowns,
   trees:single.flatMap(([x,z,k,d,s])=>[x,z,k,Math.round(d),s]),
   hedges:row.flatMap(([x,z,,d,s])=>[x,z,Math.round(d),s]),lawns:grass
 })+'\n')
@@ -157,12 +182,11 @@ if(course!=='monaco')for(const [p,t] of houses){
   if(poly.length<3||poly.length>26||area(poly)<70)continue
   const near=Math.min(...p.map(q=>station(...q)[0]))
   if(near<62||near>300)continue
-  const cx=poly.reduce((n,q)=>n+q[0]/poly.length,0),cz=poly.reduce((n,q)=>n+q[1]/poly.length,0)
   const b=box(poly)
   if(sites.some(([,,q])=>{const c=box(q);return b[0]<c[2]&&b[2]>c[0]&&b[1]<c[3]&&b[3]>c[1]}))continue
   const levels=parseFloat(t.height)||3.4*parseFloat(t['building:levels'])||(area(poly)>1800?10:area(poly)>420?7.5:5.5)
   const base=Math.min(...poly.map(q=>ground(...q)))
   sites.push([+(base-1).toFixed(1),+(Math.min(levels,34)+1).toFixed(1),poly.map(q=>q.map(v=>+v.toFixed(1)))]);added++
 }
-writeFileSync(file,JSON.stringify(sites)+'\n')
-console.log(course,'fit',error.toFixed(2)+'m','wood cells',planted,'runs',run.length,'trees',single.length,'hedge',row.length,'lawns',grass.length,'buildings +'+added)
+if(added)writeFileSync(file,JSON.stringify(sites)+'\n')
+console.log(course,'fit',error.toFixed(2)+'m','wood cells',samples.length,'canopy',heights.filter(v=>v>0).length+'/'+queries.length,'trees',single.length,'hedge',row.length,'lawns',grass.length,'buildings +'+added)

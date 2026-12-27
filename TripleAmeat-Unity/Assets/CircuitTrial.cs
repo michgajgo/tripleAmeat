@@ -50,6 +50,7 @@ public sealed class CircuitTrial : MonoBehaviour
     Camera eye;
     Transform vehicle;
     MeshFilter strip;
+    CircuitGroves groves;
     Light sun;
     Material sky;
     GUIStyle figures, units, notes;
@@ -104,9 +105,14 @@ public sealed class CircuitTrial : MonoBehaviour
         }
         if (nose < rear) model.localRotation = Quaternion.Euler(0,180,0);
         strip = new GameObject("Ribbon").AddComponent<MeshFilter>();
-        strip.gameObject.AddComponent<MeshRenderer>().sharedMaterial = new Material(shader);
+        var ground = new Material(shader);
+        ground.SetFloat("_Metal",0);
+        strip.gameObject.AddComponent<MeshRenderer>().sharedMaterial = ground;
+        groves = new CircuitGroves(ground);
         Load(0);
     }
+
+    void OnDestroy() { groves?.Dispose(); }
 
     void SetMoment(int n)
     {
@@ -135,6 +141,7 @@ public sealed class CircuitTrial : MonoBehaviour
         route = JsonUtility.FromJson<Route>(Resources.Load<TextAsset>(tracks[n]).text);
         if (strip.sharedMesh) Destroy(strip.sharedMesh);
         strip.sharedMesh = Road();
+        groves.Load(tracks[n]);
         best = PlayerPrefs.GetFloat("trial."+tracks[n], 0);
         ResetRun();
     }
@@ -152,7 +159,7 @@ public sealed class CircuitTrial : MonoBehaviour
             triangles.Add(k); triangles.Add(k+1); triangles.Add(k+2);
             triangles.Add(k); triangles.Add(k+2); triangles.Add(k+3);
         }
-        float w = route.roadHalf;
+        float w = route.roadHalf, edge = w+(tracks[index]=="monaco"?3:5);
         int m = route.path.Length;
         for (int i=0; i<m; i++)
         {
@@ -170,13 +177,14 @@ public sealed class CircuitTrial : MonoBehaviour
             Band(w-.16f,w,Color.white,.015f);
             Band(-w-.64f,-w,kerb,.04f);
             Band(w,w+.64f,kerb,.04f);
-            Band(-w-5,-w-.64f,new Color(.24f,.43f,.12f));
-            Band(w+.64f,w+5,new Color(.27f,.44f,.14f));
+            Band(-edge,-w-.64f,new Color(.24f,.43f,.12f));
+            Band(w+.64f,edge,new Color(.27f,.44f,.14f));
             for (int k=-1;k<=1;k+=2)
             {
-                Vector3 p=x+r*(w+5)*k, q=y+t*(w+5)*k;
+                Vector3 p=x+r*edge*k, q=y+t*edge*k;
                 if(k<0) (p,q)=(q,p);
                 Quad(p,q,q+Vector3.up,p+Vector3.up,new Color(.64f,.68f,.7f));
+                Quad(p,q,q+Vector3.down*.55f,p+Vector3.down*.55f,new Color(.37f,.39f,.4f));
             }
         }
         var mesh = new Mesh { indexFormat=IndexFormat.UInt32 };
@@ -199,9 +207,11 @@ public sealed class CircuitTrial : MonoBehaviour
         if(Input.GetKeyDown(KeyCode.R)) ResetRun();
         if(Input.GetKeyDown(KeyCode.C)) onboard = !onboard;
         if(Input.GetKeyDown(KeyCode.H)) readouts = !readouts;
-        if(Input.GetKeyDown(KeyCode.T))
+        bool randomTime=Input.GetKeyDown(KeyCode.Y);
+        if(randomTime||Input.GetKeyDown(KeyCode.T))
         {
-            SetMoment((moment+1)%moments.Length);
+            int next=randomTime?UnityEngine.Random.Range(1,moments.Length):1;
+            SetMoment((moment+next)%moments.Length);
             PlayerPrefs.SetInt("moment",moment);
         }
     }
@@ -316,7 +326,7 @@ public sealed class CircuitTrial : MonoBehaviour
             string head = finished ? $"완주   {Clock(elapsed)}" : tracks[index].ToUpperInvariant();
             string record = best>0 ? $"최고 기록   {Clock(best)}" : "기록 없음";
             Shadowed(new Rect(0,h*.30f,w,unit*1.6f),$"{head}     {record}     {moments[moment].name}",notes);
-            Shadowed(new Rect(0,h-unit*1.9f,w,unit*1.6f),"1–5 코스    WASD 운전    C 시점    T 시간    H 정보 표시    R 다시 시작",notes);
+            Shadowed(new Rect(0,h-unit*1.9f,w,unit*1.6f),"1–5 코스    WASD 운전    C 시점    T 시간    Y 무작위    H 정보 표시    R 다시 시작",notes);
         }
     }
 }
