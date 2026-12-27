@@ -111,7 +111,7 @@ sealed class CircuitGroves
         patches.Add(filter);
     }
 
-    void Clear()
+    public void Clear()
     {
         foreach(var patch in patches)
         {

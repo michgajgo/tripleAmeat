@@ -94,3 +94,16 @@ test('Cockpit gaze follows only an actual steered turn, with no drift, overshoot
     assert.equal(angle,0)
   }
 })
+
+test('Helmet travel under braking and lateral load is bounded and time-based',async()=>{
+  const {helmetTravel}=await import('../onboard.js')
+  const run=fps=>{
+    const state={x:0,z:0},car={speed:75,load:3,accel:-72}
+    for(let i=0;i<fps;i++)helmetTravel(state,car,1/fps,true)
+    assert.ok(state.x>=-.016&&state.x<-.015&&state.z<=.019&&state.z>.018)
+    return state
+  }
+  const low=run(30),high=run(120)
+  assert.ok(Math.hypot(low.x-high.x,low.z-high.z)<1e-8)
+  assert.deepEqual(helmetTravel(low,{load:0,accel:0},0,false),{x:0,z:0})
+})

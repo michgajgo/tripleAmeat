@@ -24,3 +24,9 @@ export const [circuit,courseName,km,route,timingLine]=courses.find(row=>row[0]==
 export const length=Math.round(Number(km)*1000)
 export const monaco=circuit==='monaco',yas=circuit==='yas'
 export const suzuka=circuit==='suzuka',silverstone=circuit==='silverstone'
+
+// Median station of each sector crossing on four qualifying laps per circuit.
+// The game starts at its painted grid stripe. Keep the split positions fixed
+// in the projected map even where qualifying used a different timing origin.
+const splitStations={spa:[2143,4951],monaco:[1045,2460],suzuka:[1988,4513],silverstone:[1541,4008],yas:[1021,3369]}
+export const splits=splitStations[circuit].map(s=>(s-timingLine+length)%length)

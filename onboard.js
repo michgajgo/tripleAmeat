@@ -75,3 +75,15 @@ export function cornerLook(previous,car,dt,enabled){
   const next=target+(previous-target)*Math.exp(-dt/(entering?.135:.078))
   return !target&&Math.abs(next)<.0001?0:next
 }
+
+// Inertial head travel is relative to the chassis. Both inputs are
+// bounded so a collision or a spin cannot put the eye through the halo.
+export function helmetTravel(state,car,dt,enabled){
+  const amount=enabled&&!car.pit&&!car.air&&!car.service?clamp(car.speed/13,0,1):0
+  const across=-clamp(car.load,-1,1)*.016*amount
+  const forward=clamp(-car.accel/31,0,1)*.019*amount
+  const mix=(a,b,time)=>enabled?b+(a-b)*Math.exp(-dt/time):0
+  state.x=mix(state.x,across,.109)
+  state.z=mix(state.z,forward,forward>state.z?.071:.158)
+  return state
+}

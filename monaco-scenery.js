@@ -1,4 +1,5 @@
 import {Vector3} from 'three'
+import {treeCards,palm} from './foliage.js'
 import {at,heading,piscineBridge as crossing} from './track.js'
 
 // Local elevations and footprints are fitted to the game's projected streets.
@@ -34,7 +35,7 @@ function courses(quad,p){
 // The viaduct closes the view up the escape road, beyond the right turn.
 // Each voussoir has its own face and a recessed barrel vault behind it.
 function sainteDevote(quad){
-  const p=(x,y,z)=>point(115+x,5+y,316+z)
+  const p=(x,y,z)=>point(115+x,at(168).y+y,316+z)
   const {slab,post}=courses(quad,p)
   const arch=(x,y,r,a,z)=>p(x+Math.cos(a)*r,y+Math.sin(a)*r,z)
   for(let bay=-2;bay<=2;bay++){
@@ -147,12 +148,23 @@ function passerelle(quad){
 
 function hairpin(quad){
   // Outer arc only: the downhill return leg is just beyond the inner rail.
-  const p=(s,x,y)=>at(s,x,y+17-at(s).y)
+  const base=at(1220).y
+  const p=(s,x,y)=>at(s,x,y+base-at(s).y)
   for(let s=1196;s<1244;s+=2){
     const t=s+2
     const wall=(x,y,Y,c,id=0)=>quad(p(s,x,y),p(t,x,y),p(t,x,Y),p(s,x,Y),id,c,s/2,0,t/2,1)
     const shelf=(x,X,y,c)=>quad(p(s,x,y),p(t,x,y),p(t,X,y),p(s,X,y),0,c)
     wall(10.52,-7,6.2,0xc8ae8c,23)
+    // Glazing behind the columns and a deep, shaded soffit over the arcade.
+    wall(10.46,.58,5.36,0x4b5861,8)
+    wall(10.4,5.36,6.18,0x786455)
+    shelf(8.61,10.52,6.14,0x68584c)
+    for(const h of [1.16,3.85,4.96,5.57])wall(10.38,h,h+.085,0x44392f)
+    wall(8.6,5.86,6.17,0xb59e7e)
+    if(s%4===0){
+      const planter=p(s,8.86,6.51)
+      treeCards(quad,planter,.76+(s%3)*.12,1.52,s,6,0x8aa45b,1,2,true)
+    }
     for(const y of [6.2,10.1,14,17.9]){
       shelf(8.58,14,y,0x918577);wall(8.58,y,y+.38,white)
       wall(12,y+.38,y+3.9,0xeac7a6,15)
@@ -164,33 +176,13 @@ function hairpin(quad){
     }
     shelf(10.62,15,21.8,limestone);wall(10.62,21.8,22.46,white)
     if(s%4===0){
-      const f=frame(s),{post}=courses(quad,f),dy=17-at(s).y
+      const f=frame(s),{post}=courses(quad,f),dy=base-at(s).y
       post(9.37,-2,6.2+dy,0,.27,limestone);post(9.37,dy+5.76,dy+6.26,0,.49,white)
       if(s%8===0){
-        post(9.54,dy+6.58,dy+7.39,0,.49,0xad6442);post(9.54,dy+7.39,dy+9.8,0,.108,0x846043)
-        for(let k=0;k<13;k++){
-          const a=k*2.4,r=1.5+.7*Math.cos(k),leaf=(d,h,w)=>f(9.54+d*Math.cos(a)-w*Math.sin(a),dy+h,d*Math.sin(a)+w*Math.cos(a))
-          quad(leaf(0,9.7,0),leaf(r*.58,10.6,.23),leaf(r,9.6+.52*Math.sin(k),0),leaf(r*.58,10.5,-.23),0,k%2?0x3b6740:0x769044)
-        }
+        post(9.54,dy+6.58,dy+7.39,0,.49,0xad6442)
+        palm(quad,f(9.54,dy+7.36,0),s,.54,4.2)
       }
     }
-  }
-}
-
-// Turbine mouths lie across the road; the duct follows its local tangent.
-function fans(s,quad){
-  const p=frame(s)
-  for(const x of [-1.15,1.15]){
-    const circle=(n,r,z)=>p(x+r*Math.cos(n*Math.PI/8),4.94+r*Math.sin(n*Math.PI/8),z)
-    for(let i=0;i<16;i++){
-      quad(circle(i,.49,0),circle(i+1,.49,0),circle(i+1,.49,3.8),circle(i,.49,3.8),0,steel)
-      for(const z of [0,3.8]){
-        quad(circle(i,.5,z),circle(i+1,.5,z),circle(i+1,.39,z),circle(i,.39,z),0,white)
-        quad(circle(i,.4,z),circle(i+1,.4,z),circle(i+1,0,z),circle(i,0,z),0,0x12181c)
-      }
-      if(i%2===0)quad(circle(i,.37,-.01),circle(i+1,.37,-.01),circle(i+2,.08,-.01),circle(i+1,.08,-.01),0,iron)
-    }
-    for(const z of [.26,3.54])quad(p(x-.18,5.27,z),p(x+.18,5.27,z),p(x+.18,5.69,z),p(x-.18,5.69,z),0,iron)
   }
 }
 
@@ -198,5 +190,4 @@ export function monacoDetails(s,quad){
   if(s===168)sainteDevote(quad)
   if(s===crossing)passerelle(quad)
   if(s===1220)hairpin(quad)
-  if(s>=1512&&s<1880&&s%72===0)fans(s,quad)
 }

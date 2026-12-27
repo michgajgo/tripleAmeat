@@ -27,3 +27,11 @@ test('Piscine pedestrian bridge has an uninterrupted deck above the car and its 
   assert.ok(deck.length>0)
   assert.ok(Math.min(...deck)>=5.5)
 })
+
+test('Four qualifying laps put the crest and sector boundaries on the projected streets',async()=>{
+  const {splits,timingLine}=await import('../circuit.js')
+  assert.deepEqual(splits.map(m=>(m+timingLine)%length),[1045,2460])
+  assert.ok(at(876).y>at(580).y+3)
+  assert.ok(at(876).y>at(2400).y+39)
+  assert.ok(Math.abs(at(3336).y-at(0).y)<.2)
+})

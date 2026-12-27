@@ -11,15 +11,18 @@ export function wetReflection(scene,uniforms,clip){
   const map={value:null},enabled={value:0},capture={value:0}
   Object.assign(uniforms,{reflectedScene:map,reflectionMatrix:{value:projection},mirrorOn:enabled,mirrorPass:capture})
   const lastEye=new T.Vector3(),lastRotation=new T.Quaternion()
-  let target,last=-Infinity
-  function update(renderer,eye,p,normal,now,quality,reset,gap=quality===2?16:32){
+  let target,last=-Infinity,lastWet=0,lastFov=0
+  function update(renderer,eye,p,normal,now,quality,reset,gap=quality===2?12:25){
     if(!quality||uniforms.wet.value<.038){
       enabled.value=0;last=-Infinity
       return
     }
     // Refresh the projection immediately on cuts and sharp turns. Keep the
     // cheaper cadence for gentle motion on touch devices.
-    if(!reset&&now-last<gap&&lastEye.distanceToSquared(eye.position)<16&&Math.abs(eye.quaternion.dot(lastRotation))>.9995)return
+    const wet=uniforms.wet.value
+    const stable=Math.abs(wet-lastWet)<.065&&Math.abs(lastFov-eye.fov)<.8
+    if(!reset&&stable&&now-last<gap&&lastEye.distanceToSquared(eye.position)<2.25&&Math.abs(eye.quaternion.dot(lastRotation))>.99994)return
+    lastWet=wet;lastFov=eye.fov
     lastEye.copy(eye.position);lastRotation.copy(eye.quaternion)
     last=now
     const width=quality===2?640:320

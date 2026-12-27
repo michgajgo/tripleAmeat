@@ -1,3 +1,4 @@
+import monacoHeight from './monaco-height.json' with {type:'json'}
 import pitRules from './pit-rules.json' with {type:'json'}
 import {circuit,route as points,length,timingLine,suzuka,monaco,yas,silverstone} from './circuit.js'
 import silverstoneHeight from './silverstone-height.json' with {type:'json'}
@@ -40,21 +41,16 @@ curve.arcLengthDivisions=14008
 const path=curve.getSpacedPoints(length)
 // OpenF1 9935, lap 16: smoothed elevation projected onto this centreline every 10 m.
 for(let s=0;s<length;s++){
-  if(suzuka||silverstone){
+  if(suzuka||silverstone||monaco){
     // OpenF1 driver 1. Suzuka 10002 lap 16 and Silverstone 9943 lap 17.
-    const heights=suzuka?suzukaHeight:silverstoneHeight
+    // Monaco: registered median of OpenF1 session 9975, car 4, laps 16/21/24/26.
+    const heights=monaco?monacoHeight:suzuka?suzukaHeight:silverstoneHeight
     const u=s*heights.length/length,i=Math.floor(u)
     path[s].y=heights[i]+(heights[(i+1)%heights.length]-heights[i])*(u-i)
     continue
   }
   if(yas){
     path[s].y=4+2.4*Math.sin(2*Math.PI*s/length)+4.3*Math.exp(-((s-510)**2)/36000)
-    continue
-  }
-  if(monaco){
-    const grades=[[0,4],[185,5],[580,42],[820,39],[1020,27],[1230,16],[1480,6],[2000,4],[3337,4]]
-    const j=grades.findIndex(([m])=>m>s),[m,h]=grades[j-1],[n,k]=grades[j]
-    path[s].y=h+(k-h)*(s-m)/(n-m)
     continue
   }
   const a=Math.floor(s/10),b=(a+1)%profile.length,t=(s-a*10)/Math.min(10,length-a*10)

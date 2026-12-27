@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {splits} from './circuit.js'
 import {at,length,timingLine,wrap,clamp} from './track.js'
 
 // Keep a fixed circuit with a common scale on both axes. Leave enough
@@ -23,9 +24,9 @@ export function circuitDiagram(){
   const finish=point(at(timingLine)),next=point(at(timingLine+8))
   const angle=180/Math.PI*Math.atan2(next[1]-finish[1],next[0]-finish[0])
   // Give each sector number its own pocket of free space, even in Monaco.
-  const sectors=[]
+  const sectors=[],edges=[0,...splits,length]
   for(let i=0;i<3;i++){
-    const s=wrap(timingLine+(i+.5)*length/3),[x,y]=point(at(s))
+    const s=wrap(timingLine+(edges[i]+edges[i+1])/2),[x,y]=point(at(s))
     let best=-Infinity,label
     for(let n=0;n<16;n++){
       const a=n*Math.PI/8,u=clamp(x+18*Math.cos(a),-118,118),v=clamp(y+18*Math.sin(a),-80,80)
@@ -63,10 +64,27 @@ export function driverPlate(name,color,rank,texture){
   return tex
 }
 
+// Filter just the projected label, never the car. Limit the lag during an
+// overtake and re-anchor after a camera cut or a gap in network snapshots.
+export function projectPlate(p,x,y,depth,view,now,dt){
+  const reset=p.view!==view||now-p.last>160||Math.abs(depth-p.depth)>12||!dt
+  const k=reset?1:-Math.expm1(-dt/.042)
+  const reach=p.w*.5+.017
+  // A driver right behind the halo can wander a few pixels around centre.
+  // Wait for a real crossing, then glide past the stay once.
+  if(reset||Math.abs(x)>reach*.74)p.side=x<0?-1:1
+  const target=view==='cockpit'&&Math.abs(x)<reach?p.side*reach:x
+  p.x=target+clamp(((p.x??x)-target)*(1-k),-p.w,p.w)
+  p.y=y+clamp(((p.y??y)-y)*(1-k),-p.h*.42,p.h*.42)
+  p.label.center.set(.5-(p.x-x)/p.w,.5-(p.y-y)/p.h)
+  if(reset)p.alpha=undefined
+  p.view=view;p.last=now;p.depth=depth;p.axis=x
+}
+
 // Projected rectangles in screen-height units. Nearest car wins when a
 // distant plate would cover its name. Reuse the candidate records each draw.
 const nearFirst=(a,b)=>a.depth-b.depth
-export function arrangePlates(list){
+export function arrangePlates(list,dt=0){
   list.sort(nearFirst)
   let count=0
   for(const plate of list){
@@ -78,6 +96,14 @@ export function arrangePlates(list){
       if(hiddenBehind&&y<=other.y+h||Math.abs(x-other.x)<(w+other.w)*.53&&Math.abs(y-other.y)<(h+other.h)*.61)label.visible=false
     }
     if(label.visible)list[count++]=plate
+    if(dt>0){
+      const limit=label.material.opacity,target=label.visible?limit:0
+      const last=plate.alpha??target
+      const tau=target>last?.076:.04
+      plate.alpha=Math.min(limit,target+(last-target)*Math.exp(-dt/tau))
+      label.material.opacity=plate.alpha
+      label.visible=plate.alpha>.035
+    }
   }
   list.length=0
 }

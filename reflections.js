@@ -46,7 +46,7 @@ export function reflective(root){
 }
 
 export function liveReflections(renderer,scene,uniforms,sky){
-  let target,rig,size=0,face=0,last=-Infinity
+  let target,rig,size=0,face=0,last=-Infinity,cover=0,brightness=0
   const at=new T.Vector3(Infinity,0,0),place=new T.Vector3()
   const float=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')
   sky.layers.enable(3)
@@ -62,17 +62,26 @@ export function liveReflections(renderer,scene,uniforms,sky){
     shared.liveLod.value=Math.log2(size)-1
     at.x=Infinity
   }
-  // Quality 0 is off, 1 a compact cube a few times a second, 2 every frame.
-  // A longer gap keeps the cube's size: resizing one draws six faces at once.
+  // The cube keeps its size during transient load. Publish filtered levels
+  // after each batch so even rough paint responds to the current frame.
   const order=[0,4,2,1,5,3]
-  function update(position,now,quality,night,gap=quality===2?7:30,tunnel=0){
+  function update(position,now,quality,night,gap=quality===2?7:15,tunnel=0,light=1){
     if(!quality)return off(),false
     const wanted=quality===2?256:128
     if(size!==wanted)allocate(wanted)
     shared.liveCentre.value.copy(position);shared.liveCentre.value.y+=.9
     shared.liveRadius.value=18-12*tunnel
-    const jump=!(at.distanceToSquared(position)<2500)
-    if(!jump&&now-last<gap)return false
+    const travel=at.distanceToSquared(position)
+    const jump=!(travel<2500)
+    const portal=(tunnel>=.5)!==(cover>=.5)
+    const changed=Math.abs(light-brightness)>.18
+    if(!jump&&!portal&&!changed&&travel<2.25&&now-last<gap)return false
+    // Six faces on initialisation or teleport only. At speed update two
+    // faces per frame in high quality. Finish portal changes in two batches.
+    const urgent=portal||changed
+    if(urgent)face=0
+    const count=jump?6:urgent?3:quality===2&&travel>.36?2:1
+    cover=tunnel;brightness=light
     last=now
     rig.position.copy(position);rig.position.y+=.9;rig.updateMatrixWorld()
     const previous=renderer.getRenderTarget(),shadow=renderer.shadowMap.needsUpdate,mirror=uniforms.mirrorOn.value
@@ -84,21 +93,18 @@ export function liveReflections(renderer,scene,uniforms,sky){
     sky.position.copy(rig.position);sky.visible=true
     renderer.shadowMap.needsUpdate=false
     try{
-      for(let i=jump?0:face;;i++){
-        // Opposing horizon pairs, one sky/ground face per half turn. Update
-        // soft reflections twice as often while the high tier has headroom.
-        const side=order[i]
-        target.texture.generateMipmaps=i===5||(!jump&&i===2&&gap<30)
+      for(let i=0;i<count;i++){
+        const side=order[(face+i)%6]
+        target.texture.generateMipmaps=i===count-1
         renderer.setRenderTarget(target,side);renderer.render(scene,rig.children[side])
-        if(!jump||i===5)break
       }
     }finally{
       renderer.setRenderTarget(previous);renderer.shadowMap.needsUpdate=shadow
       uniforms.mirrorOn.value=mirror;sky.material.uniforms.probe.value=0
       sky.position.copy(place);sky.visible=visible
     }
-    face=jump?0:(face+1)%6
-    if(jump||!face)at.copy(position)
+    face=jump?0:(face+count)%6
+    at.copy(position)
     shared.liveCube.value=uniforms.skyCube.value=target.texture
     shared.liveOn.value=uniforms.cubeOn.value=1
     shared.liveGain.value=1.03+.93*night

@@ -41,3 +41,25 @@ test('Rain brightens a film before puddles fill. A view cut bypasses the normal 
   assert.equal(renderer.shadowMap.needsUpdate,true)
   mirror.dispose()
 })
+
+test('Plates do not flicker at the halo or trail a new camera view',async()=>{
+  const {projectPlate}=await import('../race-graphics.js')
+  const label={center:{set(x,y){this.x=x;this.y=y}},material:{opacity:1}}
+  const p={w:.15,h:.03,label}
+  projectPlate(p,-.003,0,35,'cockpit',0,.016)
+  for(let i=1;i<14;i++){
+    projectPlate(p,.003*(-1)**i,0,35,'cockpit',16*i,.016)
+    assert.ok(p.x<=-.075)
+  }
+  projectPlate(p,.10,.04,35,'cockpit',224,.016)
+  assert.ok(p.x>-.092&&p.x<.10)
+  projectPlate(p,.18,.12,35,'tcam',240,.016)
+  assert.equal(p.x,.18)
+  assert.equal(p.y,.12)
+  assert.equal(label.center.x,.5)
+  const nearer={...p,label:{material:{opacity:1}},depth:25}
+  arrangePlates([p],.016)
+  arrangePlates([p,nearer],.016)
+  assert.ok(label.material.opacity>0&&label.material.opacity<1)
+  assert.ok(nearer.label.visible)
+})

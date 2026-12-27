@@ -1,22 +1,28 @@
-# TRIPLE A · Unity 오프라인 주행 시제품
+# TRIPLE A · Unity 오프라인 타임 트라이얼
 
-Unity 6000.7.1f1용 소스입니다. 기존 웹 게임과 독립적으로 한 랩을 달리며 기록을 측정합니다. 웹 게임의 멀티플레이, AI, 날씨, 상세 건물과 피트 시뮬레이션은 이 시제품에 포함되지 않습니다.
+Unity 6000.7.1f1 LTS와 URP로 만든 1랩 주행 프로젝트입니다. 모나코에서 출발해 코스별 최고 기록을 이 기기에 저장합니다. 웹판과 도로·펜스·건물·식생 좌표를 공유합니다. 운전 모델, 차량과 셰이더는 Unity용으로 단순화했습니다. AI, 멀티플레이, 피트 정비, 장갑과 운전대가 보이는 콕핏은 [웹판](https://michgajgo.github.io/tripleAmeat/?circuit=monaco)에서 사용할 수 있습니다.
 
-Unity Hub에서 이 폴더를 프로젝트로 열고 빈 3D 장면에서 재생하면 `CircuitTrial`이 자동으로 차와 트랙을 만듭니다. 기본 렌더 파이프라인과 기존 Input Manager를 사용합니다. 클라우드 서비스와 분석 기능은 연결하지 않았습니다.
+## 실행
+
+Unity Hub에서 이 폴더를 열고 패키지가 준비되면 `Assets/Scenes/SampleScene.unity`를 열어 재생합니다. 첫 장면이 시작될 때 `CircuitTrial`이 트랙과 차량을 불러옵니다. Input System으로 키보드를 읽습니다. 에디터 메뉴의 **TRIPLE A → Build Linux time trial**에서 Linux x86-64 빌드를 만들 수 있습니다. 빌드한 폴더에서는 `./TripleAmeat.x86_64`를 실행합니다.
 
 | 키 | 동작 |
 | --- | --- |
 | W·S 또는 위·아래 | 가속·제동 |
 | A·D 또는 좌·우 | 조향 |
 | 1–5 | 스파, 모나코, 야스 마리나, 스즈카, 실버스톤 |
-| C | 추적 카메라와 온보드 카메라 전환 |
-| T | 아침 → 낮 → 노을 → 핑크 노을 → 밤 |
-| Y | 현재와 다른 시간대 무작위 선택 |
-| H | 랩·시간·지도·속도 표시 켜기와 끄기 |
-| R | 현재 랩 다시 시작 |
+| C | 추적 카메라와 온보드 전환 |
+| V | 마른 노면과 젖은 노면 전환 |
+| T · Y | 시간대 순환 · 임의 선택 |
+| H | 계측 정보 켜기와 끄기 |
+| R · Esc | 현재 랩 다시 시작 · 실행 파일 종료 |
 
-코스별 최고 기록을 기기에 보관합니다. 코스 좌표는 [Tomislav Bacinger의 f1-circuits](https://github.com/bacinger/f1-circuits)와 웹판의 고도 및 보정 데이터를 사용합니다. [MIT 고지](CircuitLicense.txt)를 포함합니다.
+## 지도와 재생성
 
-다섯 코스의 숲과 가로수는 웹판과 같은 [OpenStreetMap 위치와 WRI·Meta 수관 높이 자료](../nature/LICENSE.md)를 사용합니다. 자료가 없는 높이는 추정치입니다. 시제품 지형과 식생은 단순화했으며 웹판의 건물, 피트나 수면과는 다릅니다.
+저장소 루트에서 `npm ci` 후 `node tools/export-unity.mjs`를 실행하면 중심선·섹터·간이 지형이 갱신됩니다. `node tools/export-scenery.mjs monaco`로 상세 3D 지형을 내보냅니다. 코스 ID는 `spa`, `monaco`, `yas`, `suzuka`, `silverstone` 중 하나입니다. 불러올 때 현재 코스의 압축 메시만 풀고 교체 시 해제합니다. 상세 데이터가 빠진 코스는 간이 지형을 사용합니다.
 
-저장소 루트에서 `node tools/export-unity.mjs`로 주행 경로와 식생·지형을 갱신하고 `blender -b art/formula-apex.blend --python-exit-code 1 --python TripleAmeat-Native/Tools/Blender/export_formula_fbx.py`로 FBX를 다시 만듭니다. Blender에서 FBX 재가져오기를 확인했습니다. C# 소스는 Unity 6000.7.1f1에 포함된 컴파일러와 엔진 라이브러리로 오류 없이 컴파일했습니다. Unity 로그인과 라이선스가 필요한 셰이더 컴파일, 에셋 가져오기, 재생은 검증하지 못했습니다.
+- [Tomislav Bacinger의 f1-circuits](https://github.com/bacinger/f1-circuits) 좌표를 사용했습니다. [MIT 고지](CircuitLicense.txt)
+- © [OpenStreetMap 기여자](https://www.openstreetmap.org/copyright). 건물과 식생은 ODbL 1.0으로 제공되는 [건물 데이터](https://github.com/michgajgo/tripleAmeat/tree/main/buildings)와 [식생 데이터](https://github.com/michgajgo/tripleAmeat/tree/main/nature)를 가공했습니다.
+- 나무 높이는 Meta와 WRI 2024 [CHM](https://registry.opendata.aws/dataforgood-fb-forests/)의 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 자료에서 추정했습니다. 원본 영상 © 2016 Maxar.
+- [OpenF1](https://openf1.org/) 예선 주행 좌표와 구간 기록을 중심선에 맞췄습니다. 섹터 경계, 고도, 건물과 식재는 근사치입니다. 세션 번호와 재현 기준은 [저장소 문서](https://github.com/michgajgo/tripleAmeat/blob/main/README.md)에 있습니다.
+- [Pretendard SemiBold 라이선스](Pretendard.txt)와 [웹판 제작 자료](https://github.com/michgajgo/tripleAmeat/blob/main/CREDITS.md)를 확인할 수 있습니다.

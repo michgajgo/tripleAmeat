@@ -1,3 +1,4 @@
+import {harbourBank,fairmontGarden,yachtClub} from './port-hercule.js'
 import {windVertex,palm} from './foliage.js'
 import {grove as plantRow,plantBeside,nearStreetTree,farNature,bankCrest} from './nature.js'
 import {terrainGrid,marinaLand,pitExcavation} from './verge.js'
@@ -109,6 +110,9 @@ ${cloudPattern}
 ${windVertex}
 void main(){world=windShift(position,layer,uv); tone=tint; coord=uv; kind=layer;
   if(layer==5.)coord.y=mod(uv.y,2.);
+  // Use the darker margin of the frond for the leaflets. Shared vertices
+  // keep exactly the same wind phase at both ends of the fan.
+  if(layer==34.&&uv.x>0.&&uv.x<1.&&tint.g<.47)coord.y+=.25;
   vShade=cloudShade(position.xz);vSun=sunPower*(1.-.86*vShade);
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && !defined(CUTOUT)
     vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(world+vec3(0.,.025,0.),1.);
@@ -420,6 +424,10 @@ void main(){
       col*=.72+.23*smoothstep(.0,.24,rings)+.12*smoothstep(.76,.92,rings);
     }else{
       float detail=1.-smoothstep(.012,.068,fwidth(p.x));
+      float blade=clamp((mod(p.y,2.)-1.)*4.,0.,1.);
+      float blades=p.x*24.-blade*1.35;
+      if(blade>.22&&fract(blades)<.36*blade*detail)discard;
+      col*=1.-.21*blade+.1*detail*sin(6.283*blades);
       col*=1.-.22*detail*smoothstep(.55,.93,fract(p.x*22.));
       col+=tone*.24*max(0.,dot(dir,-sunDir))*sunPower;
     }
@@ -643,7 +651,12 @@ void main(){
     vec3 sealed=${monaco?'vec3(.321,.323,.325)':'vec3(.318,.349,.364)'};
     sealed+=.103*aggregateDetail+.016*ribbon-.085*toe;
     sealed*=1.-.066*tracks;
-    ${monaco?`if(id==1){
+    ${monaco?`if(p.y>1592.&&p.y<1832.){
+      float bay=fract((p.y+.56*p.x)/10.);
+      float light=smoothstep(.08,.35,bay)*(1.-smoothstep(.82,1.,bay));
+      sealed+=vec3(.16,.18,.22)*light*(1.-smoothstep(-6.9,3.4,p.x))*lightLevel;
+    }
+    if(id==1){
       float aa=clamp(fwidth(lateral),.004,.19);
       sealed=mix(sealed,vec3(.76,.757,.70),smoothstep(4.76-aa,4.76+aa,lateral));
     }`:''}
@@ -704,6 +717,7 @@ function planBlocks(){
       return Math.abs(x*right.x+z*right.z)<13&&Math.abs(x*front.x+z*front.z)<17
     }))continue
     if(landmarkLot(p.x,p.z)||reservedLot(p)||occupiedByBuilding(p,12))continue
+    if(a===1&&(s>=220&&s<=640||s>=1900&&s<=2340))continue
     if(occupied.some(q=>(q.x-p.x)**2+(q.z-p.z)**2<19.7**2))continue
     occupied.push(p)
     const list=lots.get(s)||[];list.push([a,offset-4.5]);lots.set(s,list)
@@ -1095,7 +1109,17 @@ export function chunk(start,end,backdrop=false){
     if(tunnel){
       // Continuous concrete gallery, bevelled soffit and inset lamp rails.
       if(s%64===32)tunnelFans(quad,s,a)
-      wall(s,t,x,1.06,4.15,18,0xafa99b)
+      // The sea side of the gallery has recessed daylight bays. The solid
+      // parapet below them and the roof remain continuous through every bay.
+      const window=a===-1&&s>=1592&&s<1832&&s%10!==0
+      if(window){
+        wall(s,t,x,1.06,1.67,18,0xb5afa2)
+        wall(s,t,x,3.74,4.15,18,0x9a9384)
+        for(const y of [1.67,3.74])strip(s,t,x,x-2.6,y,y,0,0x978f86)
+        for(const y of [1.76,2.22,3.4])wall(s,t,x-.84,y,y+.067,0,0x42494b)
+        if(s%10===2)across(s,x,x-2.6,1.67,3.74,18,0xafa99b)
+        if(s%10===8)across(t,x,x-2.6,1.67,3.74,18,0x847e74)
+      }else wall(s,t,x,1.06,4.15,18,0xafa99b)
       // Elliptical haunches, recessed ducts, suspended linear luminaires.
       const soffit=(k,z,drop=0)=>at(z,a*(5.32+1.58*Math.cos(k*Math.PI/12)),4.15+1.55*Math.sin(k*Math.PI/12)-drop)
       for(let k=0;k<6;k++){
@@ -1104,10 +1128,10 @@ export function chunk(start,end,backdrop=false){
       }
       quad(at(s,0,5.7),at(t,0,5.7),soffit(6,t),soffit(6,s),29,0x646360,s,0,t,5.32)
       wall(s,t,x-a*.045,1.14,1.21,0,0xebad44)
-      wall(s,t,x-a*.05,2.76,2.97,0,0x3d464a)
+      if(!window)wall(s,t,x-a*.05,2.76,2.97,0,0x3d464a)
       // Fire main and cable tray with retaining brackets. Keep the lamp
       // boxes flush to avoid the player's mirrors brushing the installation.
-      for(const [y,c] of [[2.77,0xb14932],[2.86,0x8c9295],[3.49,0x393f46]]){
+      if(!window)for(const [y,c] of [[2.77,0xb14932],[2.86,0x8c9295],[3.49,0x393f46]]){
         wall(s,t,x-a*.079,y,y+.056,0,c)
         strip(s,t,x-a*.079,x,y,y,0,0x22252c)
       }
@@ -1134,11 +1158,11 @@ export function chunk(start,end,backdrop=false){
         across(s,x-a*.09,x,2.69,3.05,0,0x858887)
         across(s,x-a*.16,x,1.43,1.57,16,0xf8be4d)
       }
-      if(s%24===8)for(let i=0;i<3;i++){
+      if(!window&&s%24===8)for(let i=0;i<3;i++){
         const v=(d,h)=>at(s+i*.55+d,x-a*.11,1.98+h)
         for(const k of [-1,1])quad(v(0,.31*k),v(.25,0),v(.45,0),v(.2,.31*k),16,0xfabb48)
       }
-      if(s%48===0){
+      if(!window&&s%48===0){
         // Illuminated escape recess and directional arrow above the rail.
         const edge=x-a*.068
         wall(s,t,edge,1.07,3.67,0,0x171f21)
@@ -1248,6 +1272,7 @@ export function chunk(start,end,backdrop=false){
   }
   if(backdrop){
     makeDistrict(quad);precinct(quad)
+    if(monaco){harbourBank(quad);fairmontGarden(quad);yachtClub(quad)}
     if(circuit==='spa')laSource(quad)
     farNature(quad)
   }
@@ -1464,7 +1489,20 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?(suzuka?0xffffff:0xffd12e):0xe32138):0x247f65,L,R)
       strip(s,t,a*(7.18+W),a*(8.1+W),turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
       if(turn)strip(s,t,a*(7.18+W),a*(7.24+W),.069,.061,9,0xe1e7da)
-      strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
+      // Painted escape strip outside the climb through Eau Rouge. The
+      // boundary follows the turn while the inside bank remains grass.
+      if(circuit==='spa'&&a<0&&s>=892&&s<1154){
+        const lines=[8.1,8.28,9.61,9.81,10.45,11.84,12.74,14]
+        const colors=[0xeee8dd,0xbb2433,0xfff1dc,0xe4aa20,0xd03639,0xedc42a,0x972937]
+        const point=(u,r)=>{
+          const k=(r-8.1)/5.9,wave=Math.sin(k*Math.PI)*Math.sin((u-940)*.045)*.85
+          return at(u,-(r+W+wave),.03*k)
+        }
+        for(let i=0;i<colors.length;i++){
+          const l=lines[i],r=lines[i+1]
+          quad(point(s,l),point(s,r),point(t,r),point(t,l),9,colors[i],-l,s,-r,t,L,R)
+        }
+      }else strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
       wall(s,t,a*(25+W),-9,1.2,2,0x879963)
       const approach=byOverpass(s)

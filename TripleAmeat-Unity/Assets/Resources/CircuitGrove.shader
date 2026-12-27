@@ -4,7 +4,7 @@ Shader "TripleAmeat/CircuitGrove" {
         Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
         Cull Off
         Pass {
-            Tags { "LightMode"="ForwardBase" }
+            Tags { "LightMode"="SRPDefaultUnlit" }
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -22,7 +22,7 @@ Shader "TripleAmeat/CircuitGrove" {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.texcoord.xy;
-                half3 light = unity_AmbientSky.rgb * .79 + _LightColor0.rgb * .55;
+                half3 light = half3(.88,.91,.88);
                 o.tint = v.color.rgb * light * (.74 + .3 * o.uv.y);
                 UNITY_TRANSFER_FOG(o,o.pos);
                 return o;

@@ -1,4 +1,6 @@
 using System;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -10,7 +12,7 @@ public sealed class CircuitTrial : MonoBehaviour
     [Serializable] sealed class Route
     {
         public Vector3[] path;
-        public float length, roadHalf;
+        public float length, roadHalf, split1, split2;
         public Vector3 At(float metres)
         {
             float u = Mathf.Repeat(metres, length) * path.Length / length;
@@ -30,7 +32,7 @@ public sealed class CircuitTrial : MonoBehaviour
         public Color sunlight, ember, glow, veil, zenith, far, ambient, ground;
     }
     static Color C(float r, float g, float b) => new Color(r,g,b);
-    static readonly Moment[] moments =
+    readonly Moment[] moments =
     {
         new Moment { name="아침", sun=new Vector3(.82f,.42f,.38f), light=1.1f, sunlight=C(1,.90f,.79f), ember=C(.93f,.88f,.80f), glow=C(.76f,.83f,.90f),
             veil=C(.48f,.66f,.88f), zenith=C(.20f,.41f,.74f), far=C(.72f,.81f,.90f), ambient=C(.70f,.79f,.94f), ground=C(.31f,.32f,.31f) },
@@ -53,7 +55,11 @@ public sealed class CircuitTrial : MonoBehaviour
     CircuitGroves groves;
     Light sun;
     Material sky;
-    GUIStyle figures, units, notes;
+    TrialHud hud;
+    CircuitWorld world;
+    bool wet;
+    Func<float, Vector3> sample;
+    readonly string[] names = { "스파", "모나코", "야스 마리나", "스즈카", "실버스톤" };
     int index, moment;
     bool finished, onboard, readouts = true;
     float s, speed, lateral, yaw, steering, elapsed, best;
@@ -109,10 +115,15 @@ public sealed class CircuitTrial : MonoBehaviour
         ground.SetFloat("_Metal",0);
         strip.gameObject.AddComponent<MeshRenderer>().sharedMaterial = ground;
         groves = new CircuitGroves(ground);
-        Load(0);
+        var view=eye.GetUniversalAdditionalCameraData();
+        view.renderPostProcessing=true;
+        view.antialiasing=AntialiasingMode.FastApproximateAntialiasing;
+        Application.targetFrameRate=60;
+        hud = new TrialHud();
+        Load(1);
     }
 
-    void OnDestroy() { groves?.Dispose(); }
+    void OnDestroy() { groves?.Dispose(); world?.Dispose(); }
 
     void SetMoment(int n)
     {
@@ -122,6 +133,8 @@ public sealed class CircuitTrial : MonoBehaviour
         sun.transform.rotation = Quaternion.LookRotation(-toSun);
         sun.color = m.sunlight;
         sun.intensity = m.light;
+        Shader.SetGlobalVector("_CircuitSun",toSun);
+        Shader.SetGlobalColor("_CircuitDay",Color.Lerp(m.ambient,m.sunlight,.5f)*m.light);
         sky.SetColor("_Ember",m.ember);
         sky.SetColor("_Glow",m.glow);
         sky.SetColor("_Veil",m.veil);
@@ -140,8 +153,19 @@ public sealed class CircuitTrial : MonoBehaviour
         index = n;
         route = JsonUtility.FromJson<Route>(Resources.Load<TextAsset>(tracks[n]).text);
         if (strip.sharedMesh) Destroy(strip.sharedMesh);
-        strip.sharedMesh = Road();
-        groves.Load(tracks[n]);
+        world?.Dispose();
+        world=null;
+        sample=route.At;
+        var scenery=Resources.Load<TextAsset>(tracks[n]+"-world");
+        strip.gameObject.SetActive(!scenery);
+        if(scenery){
+            groves.Clear();
+            world=new CircuitWorld(tracks[n],scenery,route.roadHalf);
+            Resources.UnloadAsset(scenery);
+        }else{
+            strip.sharedMesh = Road();
+            groves.Load(tracks[n]);
+        }
         best = PlayerPrefs.GetFloat("trial."+tracks[n], 0);
         ResetRun();
     }
@@ -202,35 +226,45 @@ public sealed class CircuitTrial : MonoBehaviour
 
     void Update()
     {
+        var kb = Keyboard.current;
+        if(kb==null)return;
         for(int i=0;i<tracks.Length;i++)
-            if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+i))) Load(i);
-        if(Input.GetKeyDown(KeyCode.R)) ResetRun();
-        if(Input.GetKeyDown(KeyCode.C)) onboard = !onboard;
-        if(Input.GetKeyDown(KeyCode.H)) readouts = !readouts;
-        bool randomTime=Input.GetKeyDown(KeyCode.Y);
-        if(randomTime||Input.GetKeyDown(KeyCode.T))
+            if(kb[(Key)((int)Key.Digit1+i)].wasPressedThisFrame) Load(i);
+        if(kb.escapeKey.wasPressedThisFrame) Application.Quit();
+        if(kb.rKey.wasPressedThisFrame) ResetRun();
+        if(kb.cKey.wasPressedThisFrame) onboard = !onboard;
+        if(kb.hKey.wasPressedThisFrame) readouts = !readouts;
+        if(kb.vKey.wasPressedThisFrame && world!=null) wet = !wet;
+        bool randomTime=kb.yKey.wasPressedThisFrame;
+        if(randomTime||kb.tKey.wasPressedThisFrame)
         {
             int next=randomTime?UnityEngine.Random.Range(1,moments.Length):1;
             SetMoment((moment+next)%moments.Length);
             PlayerPrefs.SetInt("moment",moment);
         }
+        bool gas = kb.upArrowKey.isPressed||kb.wKey.isPressed;
+        bool brake = kb.downArrowKey.isPressed||kb.sKey.isPressed;
+        float steer = ((kb.rightArrowKey.isPressed||kb.dKey.isPressed)?1:0)
+                    - ((kb.leftArrowKey.isPressed||kb.aKey.isPressed)?1:0);
+        float dt = Time.deltaTime;
+        int steps = Mathf.Max(1,Mathf.CeilToInt(dt*120));
+        for(int j=0;j<steps&&!finished;j++) Drive(dt/steps,gas,brake,steer);
     }
 
-    void FixedUpdate()
+    void Drive(float dt,bool gas,bool brake,float steer)
     {
-        if(finished) return;
-        float dt = Time.fixedDeltaTime;
-        bool gas = Input.GetKey(KeyCode.UpArrow)||Input.GetKey(KeyCode.W);
-        bool brake = Input.GetKey(KeyCode.DownArrow)||Input.GetKey(KeyCode.S);
-        float steer = ((Input.GetKey(KeyCode.RightArrow)||Input.GetKey(KeyCode.D))?1:0)
-                    - ((Input.GetKey(KeyCode.LeftArrow)||Input.GetKey(KeyCode.A))?1:0);
         steering = Mathf.MoveTowards(steering,steer,dt*4.5f);
         if(!gas && elapsed==0) return;
         elapsed += dt;
-        speed = Mathf.Clamp(speed + dt*((brake?-29:gas?14:-1.4f)-.00155f*speed*speed),0,97);
+        float grip = wet && world!=null ? .76f : 1f;
+        float curve = Vector3.Angle(route.Along(s+speed*.48f),route.Along(s+speed*.48f+14))*Mathf.Deg2Rad/14;
+        float target = Mathf.Sqrt(34*grip/Mathf.Max(.0036f,curve));
+        float thrust = brake ? -29*grip : gas ? 14*grip : -1.4f;
+        if(speed>target)thrust=Mathf.Min(thrust,Mathf.Max(-31,(target-speed)*4));
+        speed = Mathf.Clamp(speed + dt*(thrust-.00155f*speed*speed),0,97);
         float step = dt*speed;
         float turn = Vector3.SignedAngle(route.Along(s),route.Along(s+step),Vector3.up);
-        yaw = Mathf.Clamp(yaw*Mathf.Exp(-dt*1.7f)+step*steering*32/(speed+13)-turn*.68f,-38,38);
+        yaw = Mathf.Clamp(yaw*Mathf.Exp(-dt*3.4f)+step*steering*38*grip/(speed+13)-turn*.22f,-38,38);
         lateral += step*Mathf.Sin(yaw*Mathf.Deg2Rad);
         float limit = route.roadHalf-.9f;
         if(Mathf.Abs(lateral)>limit)
@@ -254,7 +288,7 @@ public sealed class CircuitTrial : MonoBehaviour
 
     void Pose(float dt)
     {
-        vehicle.SetPositionAndRotation(route.At(s)+route.Right(s)*lateral,
+        vehicle.SetPositionAndRotation(route.At(s)+route.Right(s)*lateral+Vector3.up*.035f,
             Quaternion.LookRotation(route.Along(s))*Quaternion.Euler(0,yaw,0));
         Vector3 pos = vehicle.TransformPoint(onboard ? new Vector3(0,1.2f,-.26f) : new Vector3(0,2.04f,-6.8f));
         Quaternion look = vehicle.rotation*Quaternion.Euler(onboard?6:9,steering*1.7f,steering*-.8f);
@@ -263,70 +297,17 @@ public sealed class CircuitTrial : MonoBehaviour
         eye.fieldOfView = (onboard?59:51)+speed*.06f;
     }
 
-    void LateUpdate() { if(route!=null) Pose(Time.deltaTime); }
-
-    static string Clock(float t) => t<60 ? $"{t:0.000}" : $"{(int)t/60}:{t%60:00.000}";
-
-    void Shadowed(Rect box, string text, GUIStyle style)
+    void LateUpdate()
     {
-        GUI.color = new Color(0,0,0,.6f);
-        GUI.Label(new Rect(box.x+1,box.y+2,box.width,box.height),text,style);
-        GUI.color = Color.white;
-        GUI.Label(box,text,style);
+        if(route==null)return;
+        Pose(Time.deltaTime);
+        world?.Reflect(eye,route.At(s),route.Along(s),wet,vehicle);
+        int sector = s<route.split1 ? 1 : s<route.split2 ? 2 : 3;
+        string info = finished ? "완주    R 다시 시작" :
+            elapsed==0 ? "1–5 코스     WASD 운전     C 시점     V 노면     T 시간     Y 무작위     H 정보     R 재시작     Esc 종료" :
+            names[index]+"    /    "+moments[moment].name+"     "+(world!=null?(wet?"젖은 노면":"마른 노면")+"   V 전환":"");
+        hud.Draw(readouts,names[index],sector,Clock(elapsed),best>0?"최고   "+Clock(best):"첫 기록 도전",
+            Mathf.RoundToInt(speed*3.6f),info,s,sample,route.Right(s),route.Along(s));
     }
-
-    // The road ahead, drawn heading up beside the lap and the clock.
-    void Map(Rect box)
-    {
-        float scale = box.height/520;
-        Vector3 origin = route.At(s), ahead = route.Along(s), right = route.Right(s);
-        Vector2 car = new Vector2(box.center.x,box.yMax-box.height*.12f);
-        Vector2 Point(float metres)
-        {
-            Vector3 d = route.At(s+metres)-origin;
-            return car+new Vector2(Vector3.Dot(d,right),-Vector3.Dot(d,ahead))*scale;
-        }
-        Matrix4x4 before = GUI.matrix;
-        for(int m=-40;m<440;m+=12)
-        {
-            Vector2 a = Point(m), b = Point(m+12), d = b-a;
-            if(!box.Contains(a)||!box.Contains(b)) continue;
-            GUI.color = new Color(1,1,1,m<0?.4f:.95f);
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg,a);
-            GUI.DrawTexture(new Rect(a.x,a.y-1.5f,d.magnitude+1,3),Texture2D.whiteTexture);
-            GUI.matrix = before;
-        }
-        GUI.color = new Color(1,.72f,.2f);
-        GUI.DrawTexture(new Rect(car.x-4,car.y-4,8,8),Texture2D.whiteTexture);
-        GUI.color = Color.white;
-    }
-
-    void OnGUI()
-    {
-        if(route==null||Event.current.type!=EventType.Repaint) return;
-        float w = Screen.width, h = Screen.height, unit = Mathf.Clamp(Mathf.Min(h*.041f,w*.0235f),13,40);
-        figures ??= new GUIStyle(GUI.skin.label) { alignment=TextAnchor.MiddleRight, wordWrap=false, clipping=TextClipping.Overflow };
-        units ??= new GUIStyle(figures) { fontStyle=FontStyle.Italic, alignment=TextAnchor.MiddleLeft };
-        notes ??= new GUIStyle(figures) { alignment=TextAnchor.MiddleCenter };
-        figures.fontSize = Mathf.RoundToInt(unit*1.1f);
-        units.fontSize = Mathf.RoundToInt(unit*.72f);
-        notes.fontSize = Mathf.RoundToInt(unit*.6f);
-        if(readouts)
-        {
-            float top = h*.054f, line = unit*1.35f;
-            Shadowed(new Rect(w*.28f-unit*3.2f,top,unit*2,line),"lap",units);
-            Shadowed(new Rect(w*.28f-unit*2,top,unit*2,line),"1",figures);
-            Shadowed(new Rect(w*.28f-unit*7,top+line*.95f,unit*7,line),Clock(elapsed),figures);
-            Map(new Rect(w*.28f+unit*.4f,top,unit*3.8f,unit*4.4f));
-            Shadowed(new Rect(w*.71f-unit*4,top,unit*4,line),$"{speed*3.6f:0}",figures);
-            Shadowed(new Rect(w*.71f+unit*.3f,top,unit*3,line),"km/h",units);
-        }
-        if(elapsed==0||finished)
-        {
-            string head = finished ? $"완주   {Clock(elapsed)}" : tracks[index].ToUpperInvariant();
-            string record = best>0 ? $"최고 기록   {Clock(best)}" : "기록 없음";
-            Shadowed(new Rect(0,h*.30f,w,unit*1.6f),$"{head}     {record}     {moments[moment].name}",notes);
-            Shadowed(new Rect(0,h-unit*1.9f,w,unit*1.6f),"1–5 코스    WASD 운전    C 시점    T 시간    Y 무작위    H 정보 표시    R 다시 시작",notes);
-        }
-    }
+    static string Clock(float t) => $"{(int)t/60}:{t%60:00.000}";
 }

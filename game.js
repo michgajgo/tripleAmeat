@@ -1,4 +1,4 @@
-import {circuitDiagram,driverPlate,arrangePlates} from './race-graphics.js'
+import {circuitDiagram,driverPlate,arrangePlates,projectPlate} from './race-graphics.js'
 import {line,speedPlan} from './trajectory.js'
 import {roadProfile} from './road-profile.js'
 import {spectators} from './spectators.js'
@@ -20,7 +20,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
-import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook} from './onboard.js'
+import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -358,6 +358,7 @@ export async function createGame(view,options,events){
     else if(o.isMesh&&!o.material.transparent)o.layers.enable(4)
   })
   for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
+  const helmet={x:0,z:0}
   let drivingView,gaze=0,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let redMs=RED_MS
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
@@ -573,13 +574,13 @@ export async function createGame(view,options,events){
         g.rig.group.visible=false;continue
       }
       if(g.bot)g.rank=g.bot.rank
-      g.label.visible=options.driverTags&&gap>3.5&&gap<105&&distance>3
+      g.label.visible=options.driverTags&&gap>3&&gap<105&&distance>3
       if(g.label.visible&&g.rank!==g.shownRank){
         driverPlate(g.name,g.color,g.rank,g.label.material.map)
         g.shownRank=g.rank
       }
       const fade=clamp((gap-1.9)/2.9,0,1)
-      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade*clamp((105-gap)/27,0,1)*Math.exp(-((gap*env.rainFog)**2))
+      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=clamp((gap-3)/2,0,1)*clamp((105-gap)/27,0,1)*Math.exp(-((gap*env.rainFog)**2))
       if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.000001)changed=true
       const hd=heading(s)+yaw
       ghostFront.set(Math.cos(hd),(at(s+2,0,0,samplePoint).y-at(s-2,0,0,samplePoint).y)*.25,Math.sin(hd)).normalize()
@@ -601,17 +602,11 @@ export async function createGame(view,options,events){
         const rect=g.plate,depth=-tagPosition.z
         if(depth<=1)g.label.visible=false
         else{
-          rect.axis=rect.x=tagPosition.x/(2*depth*tangent);rect.y=tagPosition.y/(2*depth*tangent)
           rect.h=plateHeight*clamp(1.22-gap*.004,.8,1.18)
           rect.w=rect.h*g.label.material.map.image.width/56
-          // Keep the names of cars in the slipstream clear of the centre stay.
-          const reach=rect.w*.5+.023
-          if(drivingView==='cockpit'&&Math.abs(rect.x)<reach){
-            const shift=(rect.x<0?-reach:reach)-rect.x
-            g.label.center.x=.5-shift/rect.w
-            rect.x+=shift;tagPosition.x+=shift*2*depth*tangent
-          }else g.label.center.x=.5
-          rect.depth=depth
+          const scale=2*depth*tangent
+          projectPlate(rect,tagPosition.x/scale,tagPosition.y/scale,depth,drivingView,now,delta)
+          tagPosition.x=rect.x*scale;tagPosition.y=rect.y*scale
           g.label.scale.set(rect.w*depth*2*tangent,rect.h*depth*2*tangent,1)
           if(towerRect)g.label.material.opacity*=labelClearance(tagPosition,g.label.scale,tangent,canvasRect,towerRect)
           if(g.label.material.opacity>.05&&Math.abs(rect.x)<camera.aspect*.5&&Math.abs(rect.y)<.49)plates.push(rect)
@@ -628,7 +623,7 @@ export async function createGame(view,options,events){
       }
     }
     rival(across,along,speed,speed-c.speed)
-    arrangePlates(plates)
+    arrangePlates(plates,delta)
     return {wake,changed}
   }
   function tunnelDepth(s){return monaco?galleryCover(s):pitCover(s,c.x)}
@@ -728,7 +723,8 @@ export async function createGame(view,options,events){
     pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.16:.29)):1)
     seat=inside&&head?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
     const pushBack=seat*head
-    const moving=gaze!==0||Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
+    helmetTravel(helmet,c,dt,inside&&settle&&head>0&&!repair&&!gridLocked)
+    const moving=Math.abs(helmet.x)+helmet.z>.0001||gaze!==0||Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const hoist=hoistHeight(c.control?.hoist)
@@ -763,14 +759,14 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.052-pushBack*.039).addScaledVector(bank,.876+shake-pushBack*.005+head*motion*c.heave*.25)
+      camera.position.copy(p).addScaledVector(front,-.091-pushBack*.026+head*helmet.z).addScaledVector(side,head*helmet.x).addScaledVector(bank,.897+shake*.64-pushBack*.005+head*motion*c.heave*.25)
       camera.lookAt(focus.copy(camera.position).add(direction))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
-      const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
+      const eyePitch=-.104+.025*clamp((camera.aspect-1.12)/.61,0,1)
       camera.rotateY(-head*gaze)
-      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.66+jolt*.55+shake*.08);camera.rotateZ(roll)
+      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.52+jolt*.41+shake*.065-head*helmet.z*.28);camera.rotateZ(roll)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.253-.019*pull).addScaledVector(bank,1.186+shake*.48+jolt*.54+head*motion*c.heave*.22)
       camera.lookAt(focus.copy(camera.position).addScaledVector(direction,22).addScaledVector(up,-.39))
@@ -798,7 +794,7 @@ export async function createGame(view,options,events){
       }
       dirty=true
     }
-    const fov=inside?2*Math.atan(clamp(.91/camera.aspect,.483,1.42))*180/Math.PI+zoom*.31+pushBack*3.15:
+    const fov=inside?2*Math.atan(clamp(1.055/camera.aspect,.54,1.42))*180/Math.PI+zoom*.31+pushBack*3.15:
       viewMode==='tcam'?58+zoom*.72+Math.max(0,1.25-camera.aspect)*20:
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -864,11 +860,11 @@ export async function createGame(view,options,events){
       const shadowMs=software?43:busy?50:coarse&&options.quality!=='high'?33:options.quality!=='high'&&(ghosts.size>5||frameRate.scale<.95)?24:0
       if(!running||!economical&&now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
       const reflection=options.quality==='high'?2:economical||busy?0:1
-      const gap=eased||reflection===1&&(limited||coarse||frameRate.scale<.95)?48:undefined
+      const gap=eased||reflection===1&&(limited||coarse||frameRate.scale<.95)?32:undefined
       chunks.reflect(renderer,camera,p,bank,now,reflection,!settle,gap)
-      // One face of the surroundings per frame feeds paint, mirrors and glass.
+      // Amortise the surrounding cube across frames outside tunnel portals.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
-      live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined,tunnel)
+      live.update(car.position,now,busy?0:mirrors,env.night,eased?24:undefined,tunnel,env.lightLevel)
       // Sunlit glow leaves gradually on the third step; floodlights keep theirs.
       const shine=eased>2?env.lamp:Math.max(env.lamp,.34*env.sunPower)
       glow=running&&eased?glow+clamp(shine-glow,-delta*.25,delta*.25):shine

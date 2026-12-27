@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {armReach,FOREARM,UPPER} from './arm-reach.js'
 import {assembly,grid,material,surface,V} from './cockpit-mesh.js'
-import {handBones,handGeometry,PAD,placeThumb,restPad,sheet,weltLine} from './hand-shape.js'
+import {handBones,handGeometry,wrist as wristOrigin,PAD,placeThumb,restPad,sheet,weltLine} from './hand-shape.js'
 import {buttons} from './steering-layout.js'
 import {twill} from './finishes.js'
 import {teams} from './teams.js'
@@ -41,6 +41,21 @@ export function backPanel(id){
       fade.addColorStop(0,'#0a060a00');fade.addColorStop(.5,'#0a060a58');fade.addColorStop(1,'#0a060a00')
       g.strokeStyle=fade;g.lineWidth=1.1;g.beginPath();g.moveTo(x,y);g.quadraticCurveTo((x+u)/2+2,(y+v)/2+2,u,v);g.stroke()
     }
+    // Stitched stretch gusset and three woven bars on the back of each
+    // gauntlet. The decal uses the same skin coordinates as the knuckles.
+    const gusset=new Path2D('M16 -8Q15 24 25 60L38 75L48 5Z')
+    g.fillStyle='#07091359';g.fill(gusset)
+    g.lineWidth=1.35;g.strokeStyle=pale;g.stroke(new Path2D('M15 -6Q14 24 24 60L37 75'))
+    stitch(new Path2D('M12 -6Q11 24 21 60L34 75'))
+    for(let i=0;i<3;i++){
+      g.fillStyle=i===2?teams[id].accent:pale
+      g.fill(new Path2D(`M${i*5-10} 31l6 12h3.6l-6-12Z`))
+    }
+    // Contrast fibres crossing the raised thumb seam.
+    for(let y=0;y<128;y+=1.8){
+      g.lineWidth=.32;g.strokeStyle=y%3.6<1.8?'#ffffff26':'#07081133'
+      g.beginPath();g.moveTo(-116,y);g.lineTo(40,y-24);g.stroke()
+    }
     // Uneven dye and wear keep the cloth from reading as moulded plastic.
     g.setTransform(1,0,0,1,0,0)
     let seed=7
@@ -65,7 +80,7 @@ export function gloveMaterials(id){
   const cloth={map:knit,normalMap:twill(6,4),normalScale:new T.Vector2(.16,.16),envMapIntensity:.3}
   const leather=material(teams[id].suit,.74,.015,cloth),suede=material(0x191a1d,.9,0,cloth)
   const thread=material(id==='apex'?0xe9ae5c:0xf2f1e9,.66,.04,cloth)
-  const back=material(0xffffff,.8,0,{map:backPanel(id),normalMap:twill(46,46),normalScale:new T.Vector2(.12,.12),envMapIntensity:.3,vertexColors:true})
+  const back=material(0xffffff,.8,0,{map:backPanel(id),normalMap:twill(12,12),normalScale:new T.Vector2(.24,.24),envMapIntensity:.47,vertexColors:true})
   return {back,leather,suede,thread}
 }
 
@@ -111,7 +126,13 @@ export function driver(wheel,cabin,m,cloth=gloveMaterials(m.id)){
         const t=2*Math.PI*u+sign*twist*v
         const ripple=depth*Math.cos(8*Math.PI*v+3*Math.sin(t))*Math.sin(7*t+v*4)
         const r=sample.y+ripple
-        return [r*Math.cos(t),r*Math.sin(t),sample.x]
+        // The forearm is broader across the flexors, narrowing toward
+        // the wrist. Folds collect on the inside of the bent elbow.
+        const flex=Math.sin(Math.PI*v),crease=Math.exp(-(((v-.86)/.115)**2))
+        const inside=Math.max(0,-Math.sin(t))*crease
+        const width=r*(1+.092*flex)+.0016*sign*flex*Math.cos(t)
+        const thickness=r*(1-.072*flex)+.0025*inside*Math.cos(52*v+2*t)
+        return [width*Math.cos(t),thickness*Math.sin(t),sample.x]
       }
       const count=sections.length*3
       part.add(leather,grid(26,count,point))
@@ -125,10 +146,11 @@ export function driver(wheel,cabin,m,cloth=gloveMaterials(m.id)){
     // The wrist cinch sits over both independently twisted sleeve sections.
     a.skin(leather,[[0,0,0,.027,.0365],[0,0,.009,.031,.037],[0,0,.016,.0355,.0375],[0,0,.02,.0385,.0385],[0,0,.022,.041,.04],[0,0,.029,.042,.041],[0,0,.034,.041,.04],[0,0,.038,.039,.038]],32)
     a.skin(suede,[[0,0,.019,.039,.038],[0,0,.021,.041,.04],[0,0,.023,.0415,.0405]],32)
+    a.skin(thread,[[0,0,.023,.0417,.0407],[0,0,.0244,.042,.041]],32)
     a.finish();sleeve.finish();shoulder.finish();cabin.add(cuff,arm,upper)
     cuff.name=(sign<0?'left':'right')+'Cuff';arm.name=(sign<0?'left':'right')+'Forearm';upper.name=(sign<0?'left':'right')+'UpperArm'
     arms.push({sign,cuff,arm,upper,moveHand:makeHand(wheel,sign,cloth),solve:armReach(sign),
-      wrist:V(.18*sign,-.064,.081),palm:V(.012*sign,-.047,.045).normalize(),back:V(0,.66,.751),seat:V(.205*sign,.6,.185)})
+      wrist:wristOrigin.clone().multiply(V(sign,1,1)),palm:V(.012*sign,-.047,.045).normalize(),back:V(0,.66,.751),seat:V(.205*sign,.6,.185)})
   }
   const from=V(),hand=V(),rest=V(),turned=V(),up=V(),x=V(),y=V(),z=V(),basis=new T.Matrix4()
   // Lay a limb along +z with its seams toward the given side.
@@ -146,7 +168,7 @@ export function driver(wheel,cabin,m,cloth=gloveMaterials(m.id)){
       const {elbow,shoulder}=solve(from,rest.copy(seat).add(sway),hand)
       turned.copy(back).applyQuaternion(wheel.quaternion)
       lay(cuff,from,elbow,turned)
-      lay(arm,from,elbow,up.copy(back).add(turned))
+      lay(arm,from,elbow,up.copy(back).lerp(turned,.63))
       lay(upper,elbow,shoulder,back)
     }
   }
