@@ -32,7 +32,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
   let from={...WEATHER[current]},to={...WEATHER[current]},blend=1
   const rollDuration=()=>WEATHER_MIN+random()*(WEATHER_MAX-WEATHER_MIN)
   let elapsed=0,duration=rollDuration()
-  let wet=0,env
+  let wet=0,env,fastRain=false
   let snowCover=0,slush=0,iceRisk=0,roadTemp=22,seed=317,stationTime=0
   const layerNow=()=>({cloud:env.cloud,rain:env.rain,wind:env.wind,snow:env.snowRate})
   const temperature=(snow,sun,rain)=>mix(22+sun*9-rain*6,2-10*snow,smoothstep(0,.2,snow))
@@ -114,11 +114,11 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
         wet+=(0-wet)*(1-Math.exp(-dt/24))
       }else{
         elapsed+=dt
-        blend=Math.min(1,blend+dt/(to.rain>from.rain?2.4:6))
+        blend=Math.min(1,blend+dt/(to.rain>from.rain?(fastRain?.72:2.4):6))
         if(!follower&&elapsed>=duration){
           from=layerNow()
           current=pick(current);to={...WEATHER[current]}
-          blend=0;elapsed=0;duration=rollDuration()
+          blend=0;elapsed=0;duration=rollDuration();fastRain=false
         }
         // Water follows the visible rain, not the next forecast. Evaporation
         // takes longer under clouds and after sundown.
@@ -158,6 +158,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     if(manual)snowEnabled=!!WEATHER[choice].snow
     from=layerNow()
     current=choice;to={...WEATHER[current]}
+    fastRain=manual&&to.rain>from.rain
     blend=0;elapsed=0;duration=rollDuration()
     env=measure()
     return env
@@ -182,7 +183,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     return env
   }
   function snapshot(){
-    return {winter:1,snowEnabled,seed,snowCover,iceRisk,roadTemp,slush,stationTime,time,current,from:{...from},to:{...to},blend,elapsed,duration,wet,fixedTime:timeLocked,fixedWeather:weatherLocked}
+    return {winter:1,snowEnabled,seed,snowCover,iceRisk,roadTemp,slush,stationTime,time,current,from:{...from},to:{...to},fastRain,blend,elapsed,duration,wet,fixedTime:timeLocked,fixedWeather:weatherLocked}
   }
   function applySnapshot(state){
     if(!state||typeof state!=='object')return env
@@ -197,6 +198,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
       if(state.current)current=state.current
       from=layer(state.from||WEATHER[current]);to=layer(state.to||WEATHER[current])
     }
+    fastRain=state.fastRain===true
     if(Number.isFinite(state.blend))blend=clamp(state.blend,0,1)
     if(Number.isFinite(state.elapsed))elapsed=Math.max(0,state.elapsed)
     if(Number.isFinite(state.duration))duration=clamp(state.duration,WEATHER_MIN,WEATHER_MAX)

@@ -378,7 +378,8 @@ export async function createGame(view,options,events){
   const mapHome=minimap.parentNode
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
-    const full=!!local||ghosts.size>0||sharedGrid
+    const raceMap=!!local||ghosts.size>0||sharedGrid
+    const full=raceMap&&!options.nearMap
     if(fullMap!==full){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
       hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')
@@ -392,40 +393,39 @@ export async function createGame(view,options,events){
       minimap.setAttribute('aria-label',full?'전체 코스와 상대 차량 위치':'진행 방향과 다음 코너')
       if(full){minimap.querySelector('#routeBase').setAttribute('d',fullPath);view.route.setAttribute('d',fullPath);view.line.setAttribute('d','')}
     }
-    if(full){
-      const now=performance.now()
-      if(now-lastMapUpdate<42)return
-      lastMapUpdate=now
+    const now=performance.now()
+    if(now-lastMapUpdate<42)return
+    lastMapUpdate=now
+    const yaw=Math.atan2(direction.z,direction.x)
+    const center=at(s,0,0,mapCenter),dx=Math.cos(yaw),dz=Math.sin(yaw)
+    const project=full?fullPoint:pt=>{
+      const a=pt.x-center.x,b=pt.z-center.z
+      return `${((b*dx-a*dz)*.405).toFixed(1)},${(-(a*dx+b*dz)*.405).toFixed(1)}`
+    }
+    if(raceMap){
       for(const g of ghosts.values()){
         const p=g.bot?g.bot.pose:g.motion,visible=g.mapActive
         g.marker.toggleAttribute('hidden',!visible)
-        if(visible)g.marker.setAttribute('transform',`translate(${fullPoint(at(p.s,p.x,0,samplePoint))})`)
+        if(visible)g.marker.setAttribute('transform',`translate(${project(at(p.s,p.x,0,samplePoint))})`)
       }
       const flags=local?.flags||remote
       const job=flags?.job,sc=flags?.level===4&&flags.sc
       hazard.toggleAttribute('hidden',!job);pacer.toggleAttribute('hidden',!sc)
-      if(job)hazard.setAttribute('transform',`translate(${fullPoint(at(job.s,0,0,samplePoint))})`)
+      if(job)hazard.setAttribute('transform',`translate(${project(at(job.s,0,0,samplePoint))})`)
       if(sc){
-        pacer.setAttribute('transform',`translate(${fullPoint(at(sc.s,sc.x,0,samplePoint))})`)
+        pacer.setAttribute('transform',`translate(${project(at(sc.s,sc.x,0,samplePoint))})`)
         pacer.setAttribute('fill',sc.signal==='green'?'#52ff90':'#ffe435')
       }
-      view.dot.setAttribute('transform',`translate(${fullPoint(at(s,x,0,samplePoint))})`)
-      return
-    }
-    const yaw=Math.atan2(direction.z,direction.x)
+    }else{hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')}
+    view.dot.setAttribute('transform',`translate(${project(at(s,x,0,samplePoint))})`)
+    if(full)return
     if(Math.abs(mapS-s)<.5&&Math.abs(mapYaw-yaw)<.008)return
     mapS=s;mapYaw=yaw
-    const center=at(s,0,0,mapCenter),dx=Math.cos(yaw),dz=Math.sin(yaw)
-    const project=pt=>{
-      const a=pt.x-center.x,b=pt.z-center.z
-      return `${((b*dx-a*dz)*.405).toFixed(1)},${(-(a*dx+b*dz)*.405).toFixed(1)}`
-    }
     let path='M'
     for(let d=-115;d<442;d+=8)path+=project(at(s+d,0,0,samplePoint))+' '
     view.route.setAttribute('d',path)
     const distance=wrap(timingLine-s+115)-115
     view.line.setAttribute('d',distance<442?`M${project(at(timingLine,-37,0,samplePoint))} L${project(at(timingLine,37,0,samplePoint))}`:'')
-    view.dot.setAttribute('transform',`translate(${project(at(s,x,0,samplePoint))})`)
   }
   const ghosts=new Map(),ghostUp=new T.Vector3(0,1,0),ghostFront=new T.Vector3(),ghostSide=new T.Vector3(),ghostBank=new T.Vector3(),ghostBasis=new T.Matrix4(),ghostNeg=new T.Vector3(),ghostAt=new T.Vector3()
   let ghostRoster=[],ownId=null,solid=false,gridSlot=0,local=null
