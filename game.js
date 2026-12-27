@@ -19,7 +19,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
-import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance} from './onboard.js'
+import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -343,7 +343,7 @@ export async function createGame(view,options,events){
     else if(o.isMesh&&!o.material.transparent)o.layers.enable(4)
   })
   for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
-  let drivingView,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
+  let drivingView,gaze=0,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let redMs=RED_MS
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
   const gridSignal=view.root.querySelector('#gridSignal')
@@ -694,6 +694,7 @@ export async function createGame(view,options,events){
     const settle=viewMode===drivingView
     const dt=repair?0:Math.min(delta,.09),amount=settle?-Math.expm1(-dt/.064):1
     const lean=head*cameraBank(c.load,c.bodyRoll,viewMode,c.speed)
+    gaze=cornerLook(gaze,c,dt,inside&&settle&&head>0&&!gridLocked&&!repair)
     const flyingChase=c.air&&viewMode==='chase'
     if(flyingChase)roadAttitude(s,x,c.yaw,0,roadPose)
     mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
@@ -704,7 +705,7 @@ export async function createGame(view,options,events){
     pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.16:.29)):1)
     seat=inside&&head?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
     const pushBack=seat*head
-    const moving=Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
+    const moving=gaze!==0||Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const hoist=hoistHeight(c.control?.hoist)
@@ -745,6 +746,7 @@ export async function createGame(view,options,events){
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
       const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
+      camera.rotateY(-head*gaze)
       camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.66+jolt*.55+shake*.08);camera.rotateZ(roll)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6)

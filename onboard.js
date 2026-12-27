@@ -58,3 +58,20 @@ export function labelClearance(point,scale,tangent,canvas,tower){
   const dy=Math.max(tower.top-y,y-tower.bottom)-scale.y*px*.5
   return clamp(Math.max(dx,dy)/10,0,1)
 }
+
+// Driver gaze follows a deliberate turn, never the curvature ahead.
+// Work in radians and seconds so the response is independent of frame rate.
+export function cornerLook(previous,car,dt,enabled){
+  if(!enabled)return 0
+  let target=0
+  const rate=car.turnRate
+  if(car.speed>4&&!car.pit&&!car.air&&!car.service&&!car.release&&
+     (car.condition.slide||0)<.1&&Math.abs(car.condition.rotation||0)<.05&&car.steer*rate>0){
+    const steering=clamp((Math.abs(car.steer)-.065)/.37,0,1)
+    const turn=clamp((Math.abs(rate)-.038)/.59,0,1)
+    target=Math.sign(rate)*(Math.PI/90)*steering*turn*clamp((car.speed-4)/10,0,1)
+  }
+  const entering=previous*target>=0&&Math.abs(target)>Math.abs(previous)
+  const next=target+(previous-target)*Math.exp(-dt/(entering?.135:.078))
+  return !target&&Math.abs(next)<.0001?0:next
+}

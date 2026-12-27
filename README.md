@@ -97,3 +97,5 @@ Node.js 22.12 이상에서 `npm ci` 후 `npm run dev`로 실행한다. `npm test
 ## 서킷 회귀 검사
 
 Node.js 24에서 `npm ci` 후 `npm test`와 `npm run check:circuits`를 실행한다. 후자는 각 코스를 별도 프로세스에서 열어 표지판과 벽, 지형, 10개 배정 자리, 광고 연결부와 터널을 검사한다. `node tools/check-clearance.mjs monaco`처럼 코스 하나를 지정할 수 있다. [코스별 적용 범위와 시험 조건](docs/CIRCUITS.md)에 한계도 정리했다.
+
+콕핏은 전진 중 조향과 실제 회전 방향이 일치할 때만 코너 안쪽으로 최대 2° 회전한다. 시점 흔들림을 0으로 설정하면 이 효과가 꺼진다.

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {hill,length,heading,angleDelta} from '../track.js'
 import {Vector3} from 'three'
-import {roadAttitude,mountDirection,viewHeading,cameraBank,labelClearance} from '../onboard.js'
+import {roadAttitude,mountDirection,viewHeading,cameraBank,labelClearance,cornerLook} from '../onboard.js'
 
 const attitude=(s,v=85,yaw=0)=>{
   const out={};roadAttitude(s,0,yaw,v,out);return out
@@ -73,4 +73,24 @@ test('Rival labels disappear before a partial name is exposed next to the tower'
   assert.equal(fade(235,94),1)
   assert.equal(fade(119,257),1)
   assert.equal(fade(400,180),1)
+})
+
+test('Cockpit gaze follows only an actual steered turn, with no drift, overshoot or stale offset',()=>{
+  const car={speed:45,turnRate:.74,steer:.8,condition:{}}
+  for(const changes of [{turnRate:0},{steer:0},{steer:-1},{steer:.04},{speed:-15},{speed:0},{pit:true},{air:{}},{condition:{slide:.4}}]){
+    assert.equal(cornerLook(0,{...car,...changes},.05,true),0)
+  }
+  assert.equal(cornerLook(.03,car,.016,false),0)
+  for(const fps of [30,60,120]){
+    let angle=0
+    for(let i=0;i<fps/2;i++){
+      const next=cornerLook(angle,car,1/fps,true)
+      assert.ok(next>angle&&next<Math.PI/90)
+      assert.equal(cornerLook(-angle,{...car,turnRate:-.74,steer:-.8},1/fps,true),-next)
+      angle=next
+    }
+    assert.ok(Math.abs(angle-Math.PI/90*(1-Math.exp(-.5/.135)))<1e-9)
+    for(let i=0;i<fps/2;i++)angle=cornerLook(angle,{...car,steer:0},1/fps,true)
+    assert.equal(angle,0)
+  }
 })
