@@ -60,8 +60,9 @@ vec3 windShift(vec3 origin,float id,vec2 p){
 
 // A tapered trunk and two ranks of folded fronds. At the crown the frond
 // roots and top ring have the same wind weight, so there is no moving gap.
-export function palm(quad,base,seed){
-  const tilt=seed*2.4,h=6.8+1.1*Math.sin(seed*.54),phase=2*(Math.abs(seed)%127)
+function trunkHeight(height,fallback){return height?Math.max(3.4,Math.min(16,height-.8)):fallback}
+export function palm(quad,base,seed,scale=1,height=0){
+  const tilt=seed*2.4,h=trunkHeight(height,(6.8+1.1*Math.sin(seed*.54))*scale),phase=2*(Math.abs(seed)%127)
   const axis=t=>base.clone().add(new Vector3(.41*t*t*Math.cos(tilt),t*h,.41*t*t*Math.sin(tilt)))
   const ring=(j,t)=>{
     const a=j*Math.PI/3,r=.24-.115*t
@@ -75,7 +76,7 @@ export function palm(quad,base,seed){
   for(let i=0;i<13;i++){
     const a=tilt+i*2.4,c=Math.cos(a),s=Math.sin(a)
     const droop=1.45+.4*(i%3)+.32*Math.sin(i+seed)
-    const length=2.3+.43*(i%3)+.24*Math.cos(i*5+seed)
+    const length=(2.3+.43*(i%3)+.24*Math.cos(i*5+seed))*Math.min(1,h/5.5)
     const point=(t,edge)=>{
       const reach=length*t,width=.38*Math.sin(t*Math.PI)*edge
       const rise=t*(2.4-.34*(i%3)-t*droop)-Math.abs(width)*.57
@@ -88,5 +89,20 @@ export function palm(quad,base,seed){
         quad(point(t,0),point(T,0),point(T,edge),point(t,edge),34,tint,t,phase+1,T,phase+1,1.12,.8)
       }
     }
+  }
+}
+
+// Eight folded fronds on a plain trunk, for avenues beyond the circuit fence.
+export function farPalm(quad,base,seed,height=0){
+  const h=trunkHeight(height,8.6+1.6*Math.sin(seed*.54)),phase=2*(seed%127),tilt=seed*2.4
+  const point=(x,y,z)=>new Vector3(base.x+x,base.y+y,base.z+z)
+  for(let j=0;j<2;j++){
+    const x=.24*Math.cos(j*1.571),z=.24*Math.sin(j*1.571)
+    quad(point(-x,0,-z),point(x,0,z),point(x*.6,h,z*.6),point(-x*.6,h,-z*.6),34,0x86654a,0,phase,0,phase+1,.88,1)
+  }
+  for(let i=0;i<8;i++){
+    const a=tilt+i*.785,c=Math.cos(a),s=Math.sin(a),l=(2.9+.5*(i%3))*Math.min(1,h/5.5),drop=.5+1.1*(i%2)
+    const tint=[0x638c46,0x437442,0x517b38][i%3]
+    quad(point(0,h,0),point(c*l*.55-s*.5,h+.75,s*l*.55+c*.5),point(c*l,h-drop,s*l),point(c*l*.55+s*.5,h+.75,s*l*.55-c*.5),34,tint,0,phase+1,1,phase+1,1.1,.82)
   }
 }

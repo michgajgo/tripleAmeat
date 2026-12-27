@@ -22,7 +22,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
-Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:false})
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:false,hud:true,topBar:true})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
 const phone=phoneDisplay(navigator,screen)
@@ -32,7 +32,7 @@ let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','nearMap','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','nearMap','hud','topBar','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
@@ -178,10 +178,12 @@ let raceMode='attack',solid=true,solo=null
 const tower=$('#raceTower'),levels=['보통','상급','프로']
 race.classList.toggle('phone',phone)
 const showTiming=timingTower(tower,phone)
-function setLeaderboard(){
+function applyDisplay(){
   race.classList.toggle('noTiming',!options.leaderboard)
+  race.classList.toggle('noHud',!options.hud)
+  race.classList.toggle('noBar',!options.topBar)
 }
-setLeaderboard()
+applyDisplay()
 function flagChoice(on,locked=false){
   return `<button type="button" class="prefRow prefToggle flagChoice" role="switch" data-toggle="flags" aria-checked="${on}" ${locked?'disabled':''}><span>황색기 <small>${locked?'방장 설정':'VSC · 세이프티 카'}</small></span><span class="switch" aria-hidden="true"></span></button>`
 }
@@ -529,7 +531,8 @@ function settings(reset=false){
     </section>
     <section class="prefGroup">
       <h3>화면 · 성능</h3>
-      <p class="hint">건물 데이터 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">ODbL 1.0</a></p>
+      <p class="hint">건물 · 숲 · 나무 위치 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap 기여자</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/buildings" target="_blank" rel="noopener">건물 자료</a> · <a href="https://github.com/michgajgo/tripleAmeat/tree/main/nature" target="_blank" rel="noopener">식생 자료</a> (ODbL 1.0)</p>
+      <p class="hint">나무 높이는 <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener">WRI·Meta 수관 높이 지도</a> (2024, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, 원본 영상 © 2016 Maxar)를 코스에 맞게 가공했어요. 자료가 없는 곳은 주변 나무를 참고해 추정했어요.</p>
       ${navigator.storage?.persist?'<button class="prefRow" id="keepAssets">게임 데이터 보관 <small>저장소 유지 요청</small></button>':''}
       <div class="prefRow prefSelect"><label for="quality">그래픽 품질</label><select id="quality"><option value="auto">자동</option><option value="high">고화질</option><option value="medium">중간</option><option value="low">성능 우선</option></select></div>
       <div class="prefRow prefSelect"><label for="upscale">화면 업스케일링</label><select id="upscale"><option value="off">끔</option><option value="quality">품질 · 67%</option><option value="balanced">균형 · 58%</option><option value="speed">성능 · 50%</option></select></div>
@@ -540,6 +543,8 @@ function settings(reset=false){
       </div>
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
+      ${flip('hud','주행 정보 <small>랩 · 시간 · 지도 · 속도</small>',options.hud)}
+      ${flip('topBar','위쪽 버튼 <small>타이어 · 내구도 · 시각 · 시점</small>',options.topBar)}
       ${flip('mini','미니맵',options.mini)}
       ${flip('nearMap','레이스 미니맵 · 가까운 구간만',options.nearMap)}
       ${flip('leaderboard','리더보드 · 주행 순위',options.leaderboard)}
@@ -614,7 +619,7 @@ function settings(reset=false){
       if(state&&multi.role==='host')multi.broadcastEnv(state)
     }else{
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
-      if(key==='leaderboard')setLeaderboard()
+      if(['leaderboard','hud','topBar'].includes(key))applyDisplay()
       if(key==='durability')game?.syncDurability()
     }
   }
@@ -633,7 +638,7 @@ function confirmReset(){
     Object.assign(options,defaults,{team:options.team})
     listenTilt(false)
     save()
-    setLeaderboard()
+    applyDisplay()
     game?.resetQuality()
     game?.syncDurability()
     if(multi.role==='host')multi.setFlags(options.flags)
@@ -852,7 +857,7 @@ function restoreAudio(){if(game?.running&&!document.hidden)unlock(false)}
 window.addEventListener('focus',restoreAudio)
 window.addEventListener('pageshow',restoreAudio)
 $('#camera').onclick=camera;$('#pause').onclick=pause
-const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
+const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),place:$('#place'),laps:$('#lapTotal'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
 async function prepare(){
   const overlay=$('#loading'),actions=$('#loadActions'),status=$('#prepare')
   overlay.setAttribute('data-loading','');actions.hidden=true;status.textContent='서킷 준비 중…'

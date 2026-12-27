@@ -7,7 +7,7 @@ const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uDetail,probe;
+uniform float daylight,dusk,cloud,rain,night,uDetail,probe,rose;
 varying vec3 vDir;
 ${cloudPattern}
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -40,14 +40,26 @@ void main(){
   float moon=max(0.,dot(dir,-sunDir));
   nightCol+=vec3(.79,.87,1.)*(smoothstep(.99994,.999974,moon)+.19*pow(moon,245.))*(1.-cloud);
   vec3 col=mix(nightCol,day,daylight);
-  col=mix(col,vec3(.21,.216,.43),.76*dusk*smoothstep(.045,.46,h)*(1.-.78*cloud));
   vec2 flatDir=normalize(vec2(dir.x,dir.z)+1e-5);
   vec2 sunFlat=normalize(vec2(sunDir.x,sunDir.z)+1e-5);
   float toward=max(0.,dot(flatDir,sunFlat));
   float horizon=pow(1.-max(h,0.),5.);
   float twilight=dusk*(1.-cloud*.8);
-  col+=vec3(.64,.255,.09)*twilight*horizon*(.21+.79*toward);
-  col+=vec3(.27,.088,.061)*twilight*exp(-44.*(h-.17)*(h-.17));
+  // Four bands from the horizon to the zenith. The sun's side holds the
+  // warm light, and the far side keeps the pink arch over the earth's shadow.
+  vec3 ember=mix(vec3(1.,.735,.33),vec3(1.,.735,.62),rose);
+  vec3 glow=mix(vec3(.985,.475,.185),vec3(.985,.51,.555),rose);
+  vec3 veilCol=mix(vec3(.665,.375,.42),vec3(.715,.45,.655),rose);
+  vec3 zenith=mix(vec3(.135,.205,.43),vec3(.27,.255,.55),rose);
+  float side=toward*toward;
+  vec3 far=mix(mix(vec3(.40,.38,.53),vec3(.47,.40,.62),rose),mix(vec3(.72,.47,.50),vec3(.83,.55,.65),rose),smoothstep(-.02,.11,h));
+  vec3 near=mix(ember,glow,smoothstep(.0,.115,h));
+  vec3 evening=mix(mix(far,glow,.24+.2*rose),near,clamp(.12+.88*side,0.,1.));
+  evening=mix(evening,veilCol,smoothstep(.05,mix(.24,.40,side),h));
+  evening=mix(evening,zenith,smoothstep(.16,.72,h));
+  evening*=mix(.60,1.,smoothstep(-.16,.09,sunDir.y));
+  float lit=smoothstep(0.,.55,dusk)*(1.-cloud*.72)*(1.-.6*rain);
+  col=mix(col,evening,lit*.94);
   float sd=max(dot(dir,sunDir),0.);
   float clear=1.-cloud*.93;
   float disk=smoothstep(.99994,.999975,sd);
@@ -67,7 +79,7 @@ void main(){
     vec2 jet=mat2(.94,.34,-.34,.94)*cp;
     float cirrus=fbmLow(jet*vec2(.86,5.4)+c2*.56-cloudWind*.46);
     float veil=smoothstep(.48,.86,cirrus)*smoothstep(.01,.32,h)*clear;
-    vec3 ice=mix(vec3(.89,.95,1.),vec3(1.,.55,.32),dusk);
+    vec3 ice=mix(vec3(.89,.95,1.),mix(vec3(1.,.55,.32),vec3(1.,.57,.63),rose),dusk);
     col=mix(col,ice,veil*(.36+.24*dusk)*daylight);
     float tuft=fbmLow(detail*5.6+vec2(c2,c1)*3.4);
     float wisp=noise2(detail*31.+tuft*4.);
@@ -77,8 +89,8 @@ void main(){
     float ridge=fbmLow(flatDir*10.+vec2(0.,h*13.)-cloudWind*.5+tuft*.66);
     float haze=clamp(.5+(ridge-.5)*2.+(tuft-.5)*.87+(wisp-.5)*.27,0.,1.);
     float cumulus=band*smoothstep(.38,.84,haze)*(1.-rain);
-    vec3 lowSun=mix(vec3(.97,.975,1.),vec3(1.,.67,.36),dusk);
-    vec3 under=mix(vec3(.60,.70,.82),vec3(.29,.26,.44),dusk);
+    vec3 lowSun=mix(vec3(.97,.975,1.),mix(vec3(1.,.64,.33),vec3(1.,.60,.66),rose),dusk);
+    vec3 under=mix(vec3(.60,.70,.82),mix(vec3(.36,.27,.40),vec3(.45,.33,.58),rose),dusk);
     float highLight=clamp(.33+(h-.10)*3.+.45*(tuft-.5)+.16*toward,0.,1.);
     vec3 bank=mix(under,lowSun,highLight)+lowSun*(1.-haze)*.23;
     col=mix(col,bank,cumulus*daylight*clear);
@@ -91,16 +103,16 @@ void main(){
     float rimSlope=(c2-.5)*.47+(tuft-.5)*.44+(wisp-.5)*.15;
     float relief=clamp((c1-incident)*4.2+rimSlope,-.59,.62);
     float lining=4.*cover*(1.-cover)*pow(sd,7.)*clear;
-    vec3 lit=mix(vec3(1.,.99,.98),sunColor,clamp(dusk*.85,0.,1.));
-    lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
-    vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
+    vec3 crest=mix(vec3(1.,.99,.98),mix(vec3(1.,.63,.33),vec3(1.,.62,.66),rose),clamp(dusk*.95,0.,1.));
+    crest=mix(crest,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
+    vec3 shade=mix(mix(vec3(.56,.63,.76),mix(vec3(.37,.27,.38),vec3(.47,.34,.57),rose),dusk),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
     float topLight=smoothstep(.035,.36,h)*(.23+.15*sunDir.y);
     float sunSide=clamp(.48+.19*dot(dir,sunDir)+topLight+relief-.33*cover+.21*c2,0.,1.);
-    vec3 cloudCol=mix(shade,lit,sunSide);
+    vec3 cloudCol=mix(shade,crest,sunSide);
     cloudCol=mix(vec3(.052,.069,.108)+sunSide*vec3(.04,.046,.055),cloudCol,daylight);
     cloudCol+=sunColor*((1.-cover)*.16+lining*.56)*daylight;
-    cloudCol+=vec3(.44,.142,.058)*twilight*(.18+.82*toward)*(.73+.54*relief);
-    cloudCol+=vec3(.63,.23,.065)*twilight*(1.-cover)*(.25+.75*toward);
+    cloudCol+=mix(vec3(.30,.10,.03),vec3(.27,.07,.12),rose)*twilight*(.18+.82*toward)*(.73+.54*relief);
+    cloudCol+=mix(vec3(.42,.17,.04),vec3(.36,.12,.17),rose)*twilight*(1.-cover)*(.25+.75*toward);
     cloudCol=mix(cloudCol,fogColor,rain*.19+.36*(1.-smoothstep(.014,.15,h)));
     col=mix(col,cloudCol,mask*mix(.88,1.,cloud));
   }
@@ -233,7 +245,7 @@ export function makeAtmosphere(scene){
   scene.environment=skyLighting()
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
-      fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
+      fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},rose:{value:0},
       uDetail:{value:1},probe:{value:0},...cloudUniforms},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
@@ -259,7 +271,7 @@ export function makeAtmosphere(scene){
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
-    u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
+    u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night;u.rose.value=env.rose||0
     sky.position.copy(cameraPosition);sky.visible=visible
     // Rotate the one cached sky probe instead of rebuilding PMREM for daylight.
     scene.environmentRotation.y=.8+Math.atan2(env.sunDir[2],env.sunDir[0])

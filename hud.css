@@ -1,0 +1,60 @@
+/* Driving read-outs. Lap, clock and map share the upper left, speed the upper
+   right, so the road ahead stays clear. Every size follows one height unit. */
+@font-face{font-family:LapDigits;src:url(/lap-digits.woff2) format('woff2');font-display:swap;unicode-range:U+2D-3A}
+#race{--bar-top:max(2.6dvh,env(safe-area-inset-top));--bar:36px}
+#chase{
+  --unit:clamp(13px,min(4.1dvh,2.35vw),32px);
+  position:absolute;inset:0;z-index:3;pointer-events:none;color:#fff;font-size:var(--unit);
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #05080dd9,0 0 .5em #05080d80
+}
+#chrono,#velocity{position:absolute;top:max(5.4dvh,var(--bar-top));line-height:1.12;white-space:nowrap}
+#chrono{right:72%;text-align:right}
+#velocity{left:71.5%;transform:translateX(-50%);text-align:right}
+#chase :is(b,#time,#lapTotal){font-family:LapDigits,'Barlow Condensed',Pretendard,sans-serif;font-weight:400;-webkit-text-stroke:.028em currentColor;letter-spacing:-.035em}
+#chase :is(em,i){font:italic .72em/1 Georgia,'Times New Roman',serif;letter-spacing:0}
+#lap,#place b{font-size:1.12em}
+#lapTotal{font-size:.6em;opacity:.86}
+#chase #time{display:block;font-size:.86em;letter-spacing:0}
+#time small{font-size:.72em}
+#velocity .speed{font-size:.98em}
+#minimap{position:absolute;left:28%;top:max(4.6dvh,var(--bar-top));height:calc(var(--unit) * 4.4);aspect-ratio:188/221;filter:drop-shadow(0 1px 2px #000b)}
+#minimap.fullCourse{height:auto;width:calc(var(--unit) * 4.8);aspect-ratio:260/180}
+
+/* Compact top row. The invisible margin keeps a 44 px target on touch. */
+#race .hud{top:var(--bar-top);gap:8px;align-items:flex-start}
+#race .hud>:is(.circle,.tyreBox,#health){flex:none}
+#race .hud .circle{width:var(--bar);min-width:var(--bar);height:var(--bar);min-height:var(--bar);position:relative;aspect-ratio:auto}
+#race .hud .circle svg{width:17px;height:17px}
+#race :is(#fitted,#healthToggle){position:relative;height:var(--bar);min-height:0;min-width:0;width:auto;flex-direction:row;gap:5px;padding:0 7px;border-radius:9px;background:#09101eb0}
+#race .hud :is(.circle,#fitted,#healthToggle):after{content:'';position:absolute;inset:-4px}
+#race #tyreCode{width:21px;height:21px;font-size:11px;border-width:2px}
+#race #fitted span{width:auto;display:block}
+#race #tyreMean{font-size:14px}
+#race :is(#tyreState,#healthToggle small){display:none}
+#race #healthToggle svg{width:15px;height:23px}
+#race #healthToggle span{display:block}
+#race #healthToggle b{font-size:13px}
+#race #conditions{height:26px;margin-top:5px;padding:0 5px;font-size:12px;background:#050c1766}
+
+#timeMenu[hidden]{display:none}
+#race .skyMenu:not([hidden]){top:calc(var(--bar-top) + var(--bar) + 6px)}
+
+#race.noHud #chase{display:none}
+#race.noBar .hud>:not(#pause){display:none}
+
+@media(max-width:940px) and (orientation:landscape){
+  /* On a phone the clock moves out of the speed read-out's way. */
+  #race .hud #conditions{position:absolute;left:50%;transform:translateX(-50%);margin:0;top:0}
+  #race .hud #camera{margin-left:auto}
+  #race .hud{gap:7px}
+  #race #healthToggle span{display:none}
+  #velocity{left:73%}
+}
+@media(orientation:portrait){
+  #chase{--unit:clamp(15px,4.6vw,30px)}
+  :is(#chrono,#velocity){top:calc(var(--bar-top) + var(--bar) + 14px)}
+  #chrono{right:auto;left:max(3vw,env(safe-area-inset-left));text-align:left}
+  #velocity{left:auto;right:max(3vw,env(safe-area-inset-right));transform:none}
+  #minimap{left:34%;top:calc(var(--bar-top) + var(--bar) + 10px)}
+  #race{--tower-top:calc(var(--bar-top) + var(--bar) + 6.2em + 14px)}
+}

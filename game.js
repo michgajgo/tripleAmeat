@@ -37,7 +37,7 @@ import {audible,unlock,foamSound,motor,quiet,rival,pitSounds,signalSound} from '
 import {preparePowerUnit} from './power-unit.js'
 import {makeGarage} from './garage.js'
 import {bindPads} from './touch.js'
-import {createConditions,WEATHER} from './conditions.js'
+import {createConditions,WEATHER,MOMENTS} from './conditions.js'
 import {makeAtmosphere} from './atmosphere.js'
 import {moveClouds,cloudShade} from './clouds.js'
 import {rainExposure} from './wet-grip.js'
@@ -154,10 +154,24 @@ export async function createGame(view,options,events){
     boost.style.setProperty('--charge',percent+'%')
     charge.textContent=percent+'%'
   }
-  clockEl.onclick=()=>{if(options.fixTime||events.isGuest())return;conditions.randomizeTime();events.sendEnv(conditions.snapshot());if(running)draw(0)}
-  const weatherMenu=document.createElement('div')
-  weatherMenu.id='weatherMenu';weatherMenu.hidden=true;weatherMenu.setAttribute('role','group');weatherMenu.setAttribute('aria-label','날씨 선택')
-  view.root.append(weatherMenu);weatherEl.setAttribute('aria-controls',weatherMenu.id)
+  const weatherMenu=document.createElement('div'),timeMenu=document.createElement('div')
+  for(const [menu,id,label,opener] of [[weatherMenu,'weatherMenu','날씨 선택',weatherEl],[timeMenu,'timeMenu','시간 선택',clockEl]]){
+    menu.id=id;menu.className='skyMenu';menu.hidden=true;menu.setAttribute('role','group');menu.setAttribute('aria-label',label)
+    view.root.append(menu);opener.setAttribute('aria-controls',id)
+  }
+  const showTime=open=>{timeMenu.hidden=!open;clockEl.setAttribute('aria-expanded',String(open));if(open)timeMenu.firstChild.focus({preventScroll:true})}
+  for(const [key,{label}] of [...Object.entries(MOMENTS),['random',{label:'무작위'}]]){
+    const button=document.createElement('button');button.textContent=label;button.dataset.key=key
+    button.onclick=()=>{
+      showTime(false);clockEl.focus({preventScroll:true})
+      if(options.fixTime||events.isGuest())return
+      if(key==='random')conditions.randomizeTime();else conditions.setMoment(key)
+      events.sendEnv(conditions.snapshot());dirty=true
+      if(running)draw(0)
+    }
+    timeMenu.append(button)
+  }
+  clockEl.onclick=()=>{if(!options.fixTime&&!events.isGuest()){showWeather(false);showTime(timeMenu.hidden)}}
   const showWeather=open=>{
     weatherMenu.hidden=!open;weatherEl.setAttribute('aria-expanded',String(open))
     if(open){
@@ -175,9 +189,9 @@ export async function createGame(view,options,events){
     }
     weatherMenu.append(button)
   }
-  weatherEl.onclick=()=>{if(!options.fixWeather&&!events.isGuest())showWeather(weatherMenu.hidden)}
-  document.addEventListener('pointerdown',e=>{if(!weatherMenu.hidden&&!weatherMenu.contains(e.target)&&e.target!==weatherEl)showWeather(false)},true)
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!weatherMenu.hidden){showWeather(false);weatherEl.focus();e.stopImmediatePropagation()}},true)
+  weatherEl.onclick=()=>{if(!options.fixWeather&&!events.isGuest()){showTime(false);showWeather(weatherMenu.hidden)}}
+  document.addEventListener('pointerdown',e=>{if(!weatherMenu.hidden&&!weatherMenu.contains(e.target)&&e.target!==weatherEl)showWeather(false);if(!timeMenu.hidden&&!timeMenu.contains(e.target)&&e.target!==clockEl)showTime(false)},true)
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!timeMenu.hidden){showTime(false);clockEl.focus();e.stopImmediatePropagation()}else if(e.key==='Escape'&&!weatherMenu.hidden){showWeather(false);weatherEl.focus();e.stopImmediatePropagation()}},true)
   pitLimit.textContent=`피트 ${pitLimitKmh} km/h`
   const pitHint=view.root.querySelector('#pitHint'),fitted=view.root.querySelector('#fitted'),reservation=view.root.querySelector('#tyreReservation'),brakeLabel=view.root.querySelector('#brakeLabel')
   const tyreCode=fitted.querySelector('#tyreCode')
@@ -375,7 +389,7 @@ export async function createGame(view,options,events){
   const mapPlot=minimap.querySelector('#mapPlot'),marks=minimap.querySelector('#sectorMarks')
   marks.querySelectorAll('text').forEach((node,i)=>node.setAttribute('transform','translate('+sectors[i]+')'))
   marks.querySelector('#mapFinish').setAttribute('transform','translate('+finish+') rotate('+angle+')')
-  const mapHome=minimap.parentNode
+  let shownPlace,shownLaps,shownTime=''
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
     const raceMap=!!local||ghosts.size>0||sharedGrid
@@ -384,8 +398,6 @@ export async function createGame(view,options,events){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
       hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')
       minimap.classList.toggle('fullCourse',full)
-      if(full)view.root.querySelector('#chase').append(minimap)
-      else mapHome.prepend(minimap)
       marks.toggleAttribute('hidden',!full)
       if(full)mapPlot.removeAttribute('mask')
       else mapPlot.setAttribute('mask','url(#mapFade)')
@@ -875,13 +887,26 @@ export async function createGame(view,options,events){
     view.root.classList.toggle('onboard',viewMode==='tcam')
     const speed=String(Math.round(Math.abs(v)*3.6))
     if(view.speed.textContent!==speed)view.speed.textContent=speed
-    if(view.gear.textContent!==gear)view.gear.textContent=gear
+    // A solo time trial has no position to report.
+    const rank=local||ownId!=null?c.rank:null
+    if(rank!==shownPlace){
+      shownPlace=rank;view.place.hidden=!rank
+      view.place.firstElementChild.textContent=rank||''
+    }
+    const laps=local?.laps||0
+    if(laps!==shownLaps){
+      shownLaps=laps;view.laps.hidden=!laps;view.laps.textContent=laps?'/'+laps:''
+    }
     const pedal=c.gear<0?'후진':'제동'
     if(brakeLabel.textContent!==pedal)brakeLabel.textContent=pedal
     if(now-lastHud>=30||!running||!v){
       lastHud=now
       const timer=events.format(c.elapsed+(c.timed&&repair?repair.elapsed:0))
-      if(view.timer.textContent!==timer)view.timer.textContent=timer
+      if(timer!==shownTime){
+        shownTime=timer
+        const [whole,part]=timer.replace(/^00:0?/,'').replace(/^0(?=\d:)/,'').split('.')
+        view.timer.firstChild.textContent=whole;view.timer.lastChild.textContent='.'+part
+      }
     }
     const lap=String(c.lap)
     if(view.lap.textContent!==lap)view.lap.textContent=lap

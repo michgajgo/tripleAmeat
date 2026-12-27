@@ -4,6 +4,19 @@ import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER,FIXED_TIME}
 
 function seeded(seed=42){return()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 
+test('automatic sunsets alternate on consecutive days and sync the selected palette',()=>{
+  const sky=createConditions({time:.74,fixedWeather:true})
+  const orange=sky.env.fogColor
+  assert.equal(sky.advance(DAY_SECONDS,true).rose,1)
+  assert.notDeepEqual(sky.env.fogColor,orange)
+  assert.equal(sky.advance(DAY_SECONDS,true).rose,0)
+  const peer=createConditions()
+  sky.setMoment('rose');peer.applySnapshot(sky.snapshot())
+  assert.equal(peer.env.rose,1)
+  assert.ok(Math.abs(peer.env.time-sky.env.time)<1e-12)
+  for(let i=0;i<3;i++)assert.ok(Math.abs(peer.env.fogColor[i]-sky.env.fogColor[i])<1e-12)
+})
+
 test('manually selected rain starts faster without turning the road into a puddle',()=>{
   const host=createConditions(),peer=createConditions(),automatic=createConditions()
   host.changeWeather('storm');automatic.changeWeather('storm',false)

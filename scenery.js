@@ -1,4 +1,6 @@
-import {windVertex,treeCards,palm} from './foliage.js'
+import {windVertex,palm} from './foliage.js'
+import {grove as plantRow,plantBeside,nearStreetTree,farNature,bankCrest} from './nature.js'
+import {terrainGrid,marinaLand,pitExcavation} from './verge.js'
 import {laSource} from './spa-infield.js'
 import {advertising,partnerRows} from './advertising.js'
 import {trackVehicles} from './track-vehicles.js'
@@ -16,10 +18,9 @@ import {makeSea} from './sea.js'
 import * as T from 'three'
 import {snowField,stations,lanes} from './snow-field.js'
 import {cloudUniforms,cloudPattern} from './clouds.js'
-import {ease as easeBank,at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
+import {at as roadPoint,inGallery,pitLimitKmh,onDeck,byOverpass,overpass,chunkCount,apronEnd,trackside as at, steeringCurve, wrap, length, runoff, nearRoad, pitStart, pitBox, pitEntry, pitWall, pitWallEnd, pitWallStart, pitX, pitOuter, timingLine, drsZones, WIDEN, roadHalf, barrierX, lampSpacing, lampX, lampHeight,pitDip} from './track.js'
 
 const W=WIDEN,EDGE=roadHalf,RAIL=barrierX
-const pitExcavation=yas?[541,682,-6,26]:null
 
 function signs(){
   const c=document.createElement('canvas');c.width=2048;c.height=1024
@@ -875,16 +876,7 @@ export function chunk(start,end,backdrop=false){
       }
     }
   }
-  function grove(s,side,base,levels=3){
-    for(let j=0;j<levels;j++){
-      const dist=base+j*10+rand()*8, p=at(s+rand()*4,side*dist,(dist-20)*.21-2.3)
-      if(landmarkLot(p.x,p.z)||nearRoad(p,20)||occupiedByBuilding(p,3))continue
-      const type=Math.floor(rand()*8)
-      const h=9+rand()*13+j*4,w=h*((type>=6?.39:.18)+rand()*.145),r=rand()*Math.PI
-      const shade=.72+rand()*.52
-      treeCards(quad,p,h,w,r,type,j===2?0xb5d4fe:0xe7fbf8,shade,j===0?3:j===1?2:1)
-    }
-  }
+  const grove=(s,side,base,levels,edge)=>plantRow(quad,rand,s,side,base,levels,edge)
   // The Wing's folded aluminium roof runs continuously across the lap seam.
   // Keep the leading edge over the pit balconies and fans outside the fast lane.
   function wing(s,t){
@@ -1190,11 +1182,18 @@ export function chunk(start,end,backdrop=false){
       const curb=a*(s>1130&&s<1320?7.04:10.4)
       strip(s,t,x,curb,0,-.12,10,0xb0aba4)
       wall(s,t,curb,-46,-.12,23,0xb3a792)
+      // Two mapped broadleaves stand on the outside of the descent, just
+      // before the narrow hairpin. Give them a planted retaining terrace.
+      if(a===1&&s>=1152&&s<1186){
+        strip(s,t,curb,8.1,-.12,.02,10,0xc4bcb0)
+        strip(s,t,8.1,11.65,.02,.02,2,0xa6c88a)
+        wall(s,t,11.65,-46,.02,23,0xb3a792)
+        if(s===1152||t===1186)across(s===1152?s:t,curb,11.65,-46,.02,23,0xb3a792)
+      }
       if(s%28===0&&!(s>1110&&s<1420)&&!(a<0&&s>126&&s<222)&&Math.abs(s-crossing)>18){
         const p=at(s,a*9.55,-.14)
         if(s%84!==0&&(s>520&&s<1100||a===1&&s>1930&&s<2790)&&
-           !landmarkLot(p.x,p.z)&&!occupiedByBuilding(p,2)&&!nearRoad(p,8.4))palm(quad,p,s+a)
-        else grove(s,a,19,1)
+           !nearStreetTree(s,p)&&!landmarkLot(p.x,p.z)&&!occupiedByBuilding(p,2)&&!nearRoad(p,8.4))palm(quad,p,s+a)
       }
     }
   }
@@ -1245,36 +1244,22 @@ export function chunk(start,end,backdrop=false){
     }else if(port){
       strip(s,t,a*15.58,a*16,-.04,-.04,0,0xe4e0d5)
       if(s%10===0)across(s,a*15.7,a*15.93,0,.55,0,0x293947)
-    }else if(s%32===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
-      const p=at(s,a*17,-.15)
-      if(!occupiedByBuilding(p,1)&&!nearRoad(p,12))palm(quad,p,s+a)
     }
   }
   if(backdrop){
     makeDistrict(quad);precinct(quad)
     if(circuit==='spa')laSource(quad)
+    farNature(quad)
   }
   if(backdrop&&!yas&&!monaco){
     // A continuous terrain floor hides distant gaps between the streamed
     // banks. A grade envelope keeps every cell below nearby roads.
-    const road=[]
-    let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity
-    for(let i=0;i<length;i+=18){
-      const v=at(i);road.push(v)
-      minX=Math.min(minX,v.x);maxX=Math.max(maxX,v.x)
-      minZ=Math.min(minZ,v.z);maxZ=Math.max(maxZ,v.z)
-    }
-    const stride=silverstone?20:32
+    const {x0,z0,cols,rows,step:stride,elevation}=terrainGrid()
     let last
-    for(let x=minX-416;x<maxX+448;x+=stride){
-      const row=[]
-      for(let z=minZ-416;z<maxZ+448;z+=stride){
-        let floor=Infinity
-        for(const v of road){
-          const dx=v.x-x,dz=v.z-z
-          floor=Math.min(floor,v.y+(silverstone?.045:.19)*Math.sqrt(dx*dx+dz*dz)-(silverstone?2.35:9.4))
-        }
-        const j=row.length
+    for(let i=0;i<cols;i++){
+      const row=[],x=x0+i*stride
+      for(let j=0;j<rows;j++){
+        const z=z0+j*stride,floor=elevation[i*rows+j]
         row.push(new T.Vector3(x,floor,z))
         if(last&&j)quad(last[j-1],row[j-1],row[j],last[j],2,0x97b77f,x,z,x+stride,z+stride)
       }
@@ -1288,10 +1273,8 @@ export function chunk(start,end,backdrop=false){
       const v=(a,b)=>new T.Vector3(a,h,b)
       quad(v(x,z),v(X,z),v(X,Z),v(x,Z),10,0xb4a38b)
     }
-    const [x0,x1,z0,z1]=pitExcavation
-    ground(-120,1240,-1410,z0);ground(-120,1240,z1,244);ground(-120,1240,598,960)
-    ground(-120,x0,z0,z1);ground(x1,1240,z0,z1);ground(x0,x1,z0,z1,-3)
-    ground(-120,320,244,598);ground(944,1240,244,598)
+    for(const rect of marinaLand)ground(...rect)
+    ground(...pitExcavation,-3)
     for(const x of [-5,1060])for(let z=-840;z<832;z+=46){
       const h=6+Math.floor(rand()*6)*3
       const v=(a,b,c)=>new T.Vector3(x+a,b,z+c)
@@ -1306,6 +1289,7 @@ export function chunk(start,end,backdrop=false){
     offsets.push(index.length)
     if(lots?.has(s))for(const [a,offset] of lots.get(s))block(s,a,offset)
     if(backdrop)continue
+    plantBeside(quad,s)
     trackVehicles(s,quad)
     if(monaco)monacoDetails(s,quad)
     if(brakingBoards.some(([corner])=>corner===s+74)){
@@ -1373,7 +1357,7 @@ export function chunk(start,end,backdrop=false){
           else if(!monaco&&!yas){
           strip(s,t,19.7+W,28+W,0,.6,2,0xd2ef98)
           strip(s,t,28+W,51+W,.6,7.2,2,0x9ac278)
-          if(s%4===0)grove(s,1,25+W)
+          if(s%4===0)grove(s,1,25+W,3,51+W)
           }else wall(s,t,19.7+W,-6,0,10,0xa29c91)
         }else if(s>=pitWallEnd&&s<apronEnd){
           if(monaco||yas){
@@ -1382,7 +1366,7 @@ export function chunk(start,end,backdrop=false){
           quad(at(s,outside),at(s,19+W,.19),at(t,19+W,.19),at(t,outsideNext),2,0xc5e989,outside,s,19+W,t)
           if(!nearRoad(at(s,32+W),21)){
             strip(s,t,19+W,46+W,.19,5.2,2,0x97bb74)
-            if(!monaco&&!silverstone&&s%4===0)grove(s,1,22+W,2)
+            if(!monaco&&!silverstone&&s%4===0)grove(s,1,22+W,2,46+W)
           }
           }
           if(s>=176&&!silverstone)fence(s,t,10.86+W,.9,3.95,1)
@@ -1483,10 +1467,10 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
       wall(s,t,a*(25+W),-9,1.2,2,0x879963)
-      const crest=z=>8.5+(a<0?9.5*easeBank(Math.min(z-690,1370-z)/115):0)
       const approach=byOverpass(s)
-      if(!approach&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29)){
-        const inner=a*(25+W),outer=a*(56+W),h=crest(s),H=crest(t)
+      const wideBank=!approach&&!underpass(s)&&!nearRoad(at(s,a*(39+W)),29)
+      if(wideBank){
+        const inner=a*(25+W),outer=a*(56+W),h=bankCrest(s,a),H=bankCrest(t,a)
         quad(at(s,inner,1.2),at(s,outer,h),at(t,outer,H),at(t,inner,1.2),2,0x91b675,inner,s,outer,t)
         quad(at(s,outer,-14),at(t,outer,-14),at(t,outer,H),at(s,outer,h),2,0x6c8a52,s,-14,t,h)
       }
@@ -1511,7 +1495,7 @@ export function chunk(start,end,backdrop=false){
       if(underpass(s))continue
       if(s%lampSpacing===0)floodlight(s,a*lampX)
       if(a<0&&hasStand(s)||suzuka&&Math.abs(s-5520)<110)continue
-      if(s%4===0)grove(s,a,(pit?31:21)+W)
+      if(s%4===0)grove(s,a,(pit?31:21)+W,3,(wideBank?56:25)+W)
     }
     if(spans.has(s)&&!(monaco&&s===crossing))bridge(s,spans.get(s))
     if(s===pitEntry-16||s===pitFace||s===pitWallEnd-2){
