@@ -4,6 +4,18 @@ import {createConditions,DAY_SECONDS,WEATHER_MIN,WEATHER_MAX,WEATHER,FIXED_TIME}
 
 function seeded(seed=42){return()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 
+test('manually selected rain starts faster without turning the road into a puddle',()=>{
+  const host=createConditions(),peer=createConditions(),automatic=createConditions()
+  host.changeWeather('storm');automatic.changeWeather('storm',false)
+  assert.ok(host.advance(.2).rain>automatic.advance(.2).rain)
+  peer.applySnapshot(host.snapshot())
+  const next=host.advance(.53),copy=peer.advance(.53,true)
+  assert.equal(next.rain,1)
+  assert.equal(next.rain,copy.rain)
+  assert.equal(next.wet,copy.wet)
+  assert.ok(next.wet<.32)
+})
+
 test('A passing shower dries more slowly at night; the last daylight is diffuse',()=>{
   function afterRain(time){
     const sky=createConditions({weather:'storm',time})

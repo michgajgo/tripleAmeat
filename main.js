@@ -22,7 +22,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
-Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false})
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:false})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
 const phone=phoneDisplay(navigator,screen)
@@ -32,7 +32,7 @@ let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','nearMap','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
@@ -541,6 +541,7 @@ function settings(reset=false){
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
       ${flip('mini','미니맵',options.mini)}
+      ${flip('nearMap','레이스 미니맵 · 가까운 구간만',options.nearMap)}
       ${flip('leaderboard','리더보드 · 주행 순위',options.leaderboard)}
       ${flip('driverTags','상대 차량 순위와 이름',options.driverTags)}
       ${flip('meter','프레임 수 표시',options.meter)}
