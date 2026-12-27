@@ -40,7 +40,8 @@ Shader "TripleAmeat/CircuitSurface" {
                 bool tree=_Tree>.5;
                 if(tree||abs(v.color.a*255.-34.)<.4){
                     float3 root=mul(unity_ObjectToWorld,float4(0,0,0,1)).xyz;
-                    float h=tree?saturate((p.y-root.y)/max(.01,length(mul((float3x3)unity_ObjectToWorld,float3(0,0,1))))):fmod(v.uv.y,2.);
+                    // Blender FBX keeps the centimetre conversion on the root transform.
+                    float h=tree?saturate(v.vertex.z*100.):fmod(v.uv.y,2.);
                     float wave=dot(p.xz,float2(.044,.031))-_Time.y*1.41;
                     float gust=.12+.13*sin(wave)+.051*sin(2.9*wave+p.y);
                     p.xz+=float2(.88,.47)*h*h*gust;

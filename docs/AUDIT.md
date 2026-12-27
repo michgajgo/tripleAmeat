@@ -135,3 +135,5 @@
 - 웹의 200m 단위 섹션 개수는 반올림한다. 마지막 섹션은 항상 코스 전체 길이까지 이어져야 한다. 야스 마리나의 81m 누락을 재현한 뒤 모든 내보내기에서 연속성과 총 길이를 검사한다. Unity 바이너리를 독립적으로 읽는 테스트에서 다섯 코스의 시작점·마지막 지점·스폰 정렬을 확인한다.
 - 사진의 구도, 시설과 식생은 참고 자료다. OpenStreetMap의 외곽선과 게임의 지형은 부분적인 근사치이며 측량 정확도를 주장하지 않는다.
 - 작업에 사용한 Unity 도구 지침은 new-unity-project, unity-cli, craft-game-floors의 art-direction, scene-lighting, camera-rigs, game-shell, game-audio, visual-scorecard다. Unity 6000.7의 Screen.safeArea, PlayerSettings.defaultInterfaceOrientation, Audio Mixer, URP Volumes 및 Bloom 문서와 Cinemachine 3.1 카메라·가림 처리 문서를 참고했다. 독립 프로젝트의 기존 카메라, 셰이더, 저장 방식을 유지해 URP·Cinemachine 의존성을 추가하지 않았다.
+- 생성한 나무 재질은 런타임에만 사용한다. 빌드에서 인스턴싱 셰이더를 제거하면 모델이 있어도 나무가 안 보인다. GraphicsSettings에서 인스턴싱 변형을 보존하고 해당 설정과 세 FBX 파일을 검사한다. TagManager의 비어 있는 레이어는 Unity가 생성한 공백을 유지한다.
+- Chromium의 9가지 화면 크기에서 HUD를 껐다 켜고 조작 버튼 유지와 설정 저장을 확인했다. 배포용 웹 빌드의 휴대폰 화면에서 타임 트라이얼, AI전 7행과 내 순위, 가속, 일시 정지를 확인했다.

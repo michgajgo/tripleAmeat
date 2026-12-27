@@ -33,3 +33,12 @@ for(const [id,,,,start] of courses){
     if(id!=='yas')assert.ok(trees>0)
   })
 }
+
+test('Unity keeps the instancing variants used only by runtime tree materials',()=>{
+  const settings=new URL('../TripleAmeat-Unity/ProjectSettings/GraphicsSettings.asset',import.meta.url)
+  // Unity 6000.7 serializes Strip Unused, Strip All, Keep All as 0, 1, 2.
+  assert.match(readFileSync(settings,'utf8'),/^  m_InstancingStripping: 2$/m)
+  for(const tree of ['Fir','Broadleaf','Cherry']){
+    assert.equal(readFileSync(new URL(tree+'.fbx',assets)).toString('ascii',0,18),'Kaydara FBX Binary')
+  }
+})
