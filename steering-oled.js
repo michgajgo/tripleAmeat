@@ -87,13 +87,12 @@ export function makeOLED(wheel){
     const charge=energyPercent(car),power=car.ersPower/1000
     cell(0,0,576,360,background)
 
-    // Driver's first scan: speed, gear, gap and current lap time. Blank the
+    // Driver's first scan: speed, gap and current lap time. Blank the
     // gap until we have a complete reference at this point on the circuit.
     cell(42,17,30,38,'#0b1916')
     const pedal=car.brake>.05?car.brake:car.gas
     cell(42,55-38*pedal,30,38*pedal,car.brake>.05?red:green)
-    text(speed,143,65,73,131);text('KPH',224,76,16,35)
-    text(gear,289,86,148,99,gear==='R'?red:white,500)
+    text(speed,171,66,100,209);text('KPH',303,85,23,54)
     text(delta==null?'–:–––':(delta<0?'−':'+')+pad(Math.floor(Math.abs(delta)/1000))+':'+String(Math.abs(delta)%1000).padStart(3,'0'),453,41,46,202,delta<0?green:white)
     text(lapClock(ms),454,102,42,209)
     text(clock?.last==null?'LAST  –:–––':lapClock(Math.round(clock.last*1000)),289,166,23,143)
@@ -101,7 +100,7 @@ export function makeOLED(wheel){
     // Segmented vertical battery, race state and the actual fitted tyre age.
     for(let i=0;i<20;i++)cell(11,334-i*15,27,14,charge>5*i?charge<=10?red:'#849fff':'#131627')
     text('LAP',79,125,24,58);text(car.lap,148,124,37,66)
-    text('POS',79,180,24,58);text(car.rank||'–',148,179,37,66)
+    if(car.rank){text('POS',79,180,24,58);text(car.rank,148,179,37,66)}
     text('TYR',79,235,24,58);text(Math.max(0,car.lap-car.fitted),148,234,37,66,green)
     text('DRS',79,287,24,58);text(car.drs?'ON':car.eligible?'RDY':'–',149,287,28,69,car.drs?green:white)
     text(charge+'%',88,333,28,80)

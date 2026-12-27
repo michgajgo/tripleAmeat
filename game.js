@@ -375,7 +375,6 @@ export async function createGame(view,options,events){
   const mapPlot=minimap.querySelector('#mapPlot'),marks=minimap.querySelector('#sectorMarks')
   marks.querySelectorAll('text').forEach((node,i)=>node.setAttribute('transform','translate('+sectors[i]+')'))
   marks.querySelector('#mapFinish').setAttribute('transform','translate('+finish+') rotate('+angle+')')
-  const mapHome=minimap.parentNode
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
     const raceMap=!!local||ghosts.size>0||sharedGrid
@@ -384,8 +383,6 @@ export async function createGame(view,options,events){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
       hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')
       minimap.classList.toggle('fullCourse',full)
-      if(full)view.root.querySelector('#chase').append(minimap)
-      else mapHome.prepend(minimap)
       marks.toggleAttribute('hidden',!full)
       if(full)mapPlot.removeAttribute('mask')
       else mapPlot.setAttribute('mask','url(#mapFade)')
@@ -561,7 +558,7 @@ export async function createGame(view,options,events){
         g.rig.group.visible=false;continue
       }
       if(g.bot)g.rank=g.bot.rank
-      g.label.visible=options.driverTags&&gap>3.5&&gap<105&&distance>3
+      g.label.visible=options.hud&&options.driverTags&&gap>3.5&&gap<105&&distance>3
       if(g.label.visible&&g.rank!==g.shownRank){
         driverPlate(g.name,g.color,g.rank,g.label.material.map)
         g.shownRank=g.rank
@@ -875,7 +872,12 @@ export async function createGame(view,options,events){
     view.root.classList.toggle('onboard',viewMode==='tcam')
     const speed=String(Math.round(Math.abs(v)*3.6))
     if(view.speed.textContent!==speed)view.speed.textContent=speed
-    if(view.gear.textContent!==gear)view.gear.textContent=gear
+    const place=options.leaderboard?c.rank:null
+    if(view.place.hidden===!!place)view.place.hidden=!place
+    if(place&&view.place.firstElementChild.textContent!==String(place)){
+      view.place.firstElementChild.textContent=place
+      view.place.lastElementChild.textContent=place>=11&&place<=13?'th':(['th','st','nd','rd'][place%10]||'th')
+    }
     const pedal=c.gear<0?'후진':'제동'
     if(brakeLabel.textContent!==pedal)brakeLabel.textContent=pedal
     if(now-lastHud>=30||!running||!v){
@@ -916,7 +918,7 @@ export async function createGame(view,options,events){
     if(drs.disabled===c.eligible)drs.disabled=!c.eligible
     energyHud()
     if(drs.getAttribute('aria-pressed')!==String(c.drs))drs.setAttribute('aria-pressed',String(c.drs))
-    if(options.mini)updateMap(s,x)
+    if(options.hud&&options.mini)updateMap(s,x)
     envClock+=delta
     if(envClock>=1.5){envClock=0;events.sendEnv?.(conditions.snapshot())}
     netClock+=delta
@@ -1145,6 +1147,7 @@ export async function createGame(view,options,events){
     contact(hit){if(solid&&running&&!gridLocked&&!c.service){rivalImpact(c,hit);pulse(clamp(hit?.force||0,0,1),85);dirty=true}},
     ranks(rows){
       if(c&&ownId!=null)c.rank=null
+      if(!rows.length)for(const g of ghosts.values())g.rank=null
       rows.forEach((row,i)=>{
         if(c&&ownId!=null&&row?.id===ownId)c.rank=i+1
         const ghost=ghosts.get(row?.id)

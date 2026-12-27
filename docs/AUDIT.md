@@ -128,3 +128,10 @@
 - 스파 139m 콕핏과 175m 추적 화면에서 라 수스 안쪽의 노출된 지형 밑면을 비교했다. 포장 경계와 경사면의 접합, 면 방향과 인접 행의 높이 차를 자동 검사한다. 다섯 코스의 본선과 피트 통로 표본에서 주행 공간 침범과 횡방향 오프셋 역전은 각각 0건이었다.
 - WebGL 2 소프트웨어 렌더러에서 실제 바람 셰이더의 정점 위치를 0.19초 간격으로 36회 읽었다. 테스트 나무의 밑동과 깃발 고정점은 처음 위치에서 움직이지 않았다. 같은 나무 꼭대기의 처음 위치 대비 최대 변위는 맑음 0.279m, 강한 비 0.519m였다. 수종·위치·날씨에 따라 변위가 다르다.
 - 스파 1,400m 직선의 노면과 경사를 고정하고 자동 제동을 끈 시험에서 정지 후 시속 100km까지 2.466초, 200km까지 4.886초, 16초 시점 350km/h였다. 2,200m 자갈에서 시속 200km로 가속·제동 없이 정지까지 104.36m가 걸렸다. 비교 기준과 동일하다. 시뮬레이션 수치이며 실차 계측값은 아니다.
+
+## Unity 6000.7.1f1과 웹 HUD
+
+- Unity 에디터를 Linux에서 실행하고, 기존 Built-in 파이프라인과 Input Manager를 유지했다. 주행판에서 가속, 감속, 시점, 설정, HUD, 코스 전환을 확인했다. 실제 Windows, iPad, Android, Unreal Editor의 성능과 동작은 별도 확인이 필요하다.
+- 웹의 200m 단위 섹션 개수는 반올림한다. 마지막 섹션은 항상 코스 전체 길이까지 이어져야 한다. 야스 마리나의 81m 누락을 재현한 뒤 모든 내보내기에서 연속성과 총 길이를 검사한다. Unity 바이너리를 독립적으로 읽는 테스트에서 다섯 코스의 시작점·마지막 지점·스폰 정렬을 확인한다.
+- 사진의 구도, 시설과 식생은 참고 자료다. OpenStreetMap의 외곽선과 게임의 지형은 부분적인 근사치이며 측량 정확도를 주장하지 않는다.
+- 작업에 사용한 Unity 도구 지침은 new-unity-project, unity-cli, craft-game-floors의 art-direction, scene-lighting, camera-rigs, game-shell, game-audio, visual-scorecard다. Unity 6000.7의 Screen.safeArea, PlayerSettings.defaultInterfaceOrientation, Audio Mixer, URP Volumes 및 Bloom 문서와 Cinemachine 3.1 카메라·가림 처리 문서를 참고했다. 독립 프로젝트의 기존 카메라, 셰이더, 저장 방식을 유지해 URP·Cinemachine 의존성을 추가하지 않았다.

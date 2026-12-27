@@ -53,3 +53,9 @@
 - `TripleAmeat-Native/Tools/Blender/generate_gallery_fan.py`를 Blender에서 실행하면 `TRIPLE_EXPORT` 경로에 웹용 `gallery-fan.json`과 GLB, Blender 원본이 생성된다. JSON은 웹 프로젝트 루트에서 읽는다.
 - `TripleAmeat-Unity`는 독립된 한 랩 데스크톱 주행 소스다. Unreal Editor용 `TripleAmeat-Native/Tools/Import/import_formula_ue.py`는 같은 FBX를 정적 메시로 가져온다. 두 에디터 실행 및 실제 iPad 성능은 미검증이다.
 - 웹판에서 자동 테스트 213개 통과, 다섯 코스 주행 구역 침범과 경계 반전 0건. Chromium의 터치 화면에서 레이싱 모드, 타이밍 설정, 온보드 광고와 비 반사를 확인했다.
+
+## Unity 타임 트라이얼 및 주행 화면
+
+- 주행 UI 설정을 저장한다. 새 설정의 기본 지도는 랩과 겹치는 가까운 경로이며, 이전에 선택한 전체 지도는 랩 아래에 둔다. UI를 꺼도 일시 정지와 터치 조작이 유지된다. 타임 트라이얼에서는 주행 순위와 기어를 제거했다.
+- 야스 마리나의 관중석 지붕과 야자수 열, 모나코 페어몬트 화단, 스즈카 하행 구간의 식재, 스파 오 루주·라디옹의 포장색을 조정했다. 자연광이 낮아질 때 황금빛에서 분홍빛으로 퍼지는 구름과 안개를 추가했다.
+- Unity 6000.7.1f1에서는 한 랩을 계측한다. 웹에서 내보낸 전체 도로·시설과 Blender의 침엽수·활엽수·벚나무, 시간별 하늘과 경로 지도를 사용한다. 화면 조작과 빌드 방법은 [실행 안내](../TripleAmeat-Unity/README.md)에 있다.

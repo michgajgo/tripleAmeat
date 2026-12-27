@@ -22,7 +22,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
-Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:false})
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,nearMap:true,hud:true})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
 const phone=phoneDisplay(navigator,screen)
@@ -32,7 +32,7 @@ let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','nearMap','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','hud','nearMap','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
@@ -179,7 +179,8 @@ const tower=$('#raceTower'),levels=['보통','상급','프로']
 race.classList.toggle('phone',phone)
 const showTiming=timingTower(tower,phone)
 function setLeaderboard(){
-  race.classList.toggle('noTiming',!options.leaderboard)
+  race.classList.toggle('noTiming',!options.leaderboard||!options.hud)
+  race.classList.toggle('hudOff',!options.hud)
 }
 setLeaderboard()
 function flagChoice(on,locked=false){
@@ -255,11 +256,15 @@ const multi=createMultiplayer({
   onState:(id,state,stamp)=>{game?.peerState?.(id,state,stamp)},
   onHandoff(){game?.stop();board.hidden=tower.hidden=true;paintMulti()},
   onBoard(rows,env,ping,loss){
-    game?.ranks(rows)
+    game?.ranks(env.mode==='attack'?[]:rows)
     const state=multi.getState()
     const seconds=ms=>(Number(ms)/1000).toFixed(3)
     const own=rows.find(r=>r?.id===state.selfId)
     const complete=!!own?.finish&&rows.every(row=>row?.finish)
+    if(env.mode==='attack'&&!complete){
+      board.hidden=tower.hidden=true
+      return
+    }
     if(env.mode!=='attack'&&!complete&&own){
       const drivers=[]
       for(const row of rows){
@@ -540,6 +545,7 @@ function settings(reset=false){
       </div>
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
+      ${flip('hud','주행 UI <small>랩 · 속도 · 지도 · 순위 · 차량 정보</small>',options.hud)}
       ${flip('mini','미니맵',options.mini)}
       ${flip('nearMap','레이스 미니맵 · 가까운 구간만',options.nearMap)}
       ${flip('leaderboard','리더보드 · 주행 순위',options.leaderboard)}
@@ -614,7 +620,7 @@ function settings(reset=false){
       if(state&&multi.role==='host')multi.broadcastEnv(state)
     }else{
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
-      if(key==='leaderboard')setLeaderboard()
+      if(key==='leaderboard'||key==='hud')setLeaderboard()
       if(key==='durability')game?.syncDurability()
     }
   }
@@ -852,7 +858,7 @@ function restoreAudio(){if(game?.running&&!document.hidden)unlock(false)}
 window.addEventListener('focus',restoreAudio)
 window.addEventListener('pageshow',restoreAudio)
 $('#camera').onclick=camera;$('#pause').onclick=pause
-const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),gear:$('#velocity .gear'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
+const view={root:race,canvas:$('#world'),speed:$('#velocity .speed'),place:$('#place'),timer:$('#time'),lap:$('#lap'),fps:$('#fps'),route:$('#route'),line:$('#line'),dot:$('#position')}
 async function prepare(){
   const overlay=$('#loading'),actions=$('#loadActions'),status=$('#prepare')
   overlay.setAttribute('data-loading','');actions.hidden=true;status.textContent='서킷 준비 중…'

@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 
 // Offline native time trial. The route is parameterised by distance so a
 // position at Suzuka's bridge cannot snap to the road on the other level.
-public sealed class CircuitTrial : MonoBehaviour
+public sealed partial class CircuitTrial : MonoBehaviour
 {
     [Serializable] sealed class Route
     {
@@ -26,7 +26,10 @@ public sealed class CircuitTrial : MonoBehaviour
     Route route;
     Camera eye;
     Transform vehicle;
-    MeshFilter strip;
+    CircuitWorld world;
+    float lookIntoTurn;
+    Material sky;
+    Light sun;
     int index;
     bool finished, onboard;
     float s, speed, lateral, yaw, steering, elapsed, best;
@@ -34,7 +37,7 @@ public sealed class CircuitTrial : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
     {
-        if (!FindFirstObjectByType<CircuitTrial>())
+        if (!FindAnyObjectByType<CircuitTrial>())
             new GameObject("TRIPLE A").AddComponent<CircuitTrial>();
     }
 
@@ -44,6 +47,9 @@ public sealed class CircuitTrial : MonoBehaviour
         if (!eye) eye = new GameObject("Track camera").AddComponent<Camera>();
         eye.nearClipPlane = .035f;
         eye.farClipPlane = 1600;
+        eye.allowHDR=false;
+        eye.allowMSAA=true;
+        QualitySettings.antiAliasing=Application.isMobilePlatform?2:4;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogColor = new Color(.7f, .8f, .89f);
@@ -52,15 +58,19 @@ public sealed class CircuitTrial : MonoBehaviour
         RenderSettings.ambientSkyColor = new Color(.76f,.85f,1);
         RenderSettings.ambientEquatorColor = new Color(.58f,.63f,.7f);
         RenderSettings.ambientGroundColor = new Color(.31f,.32f,.31f);
-        if (!FindFirstObjectByType<Light>())
-        {
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.transform.rotation = Quaternion.Euler(37,-45,0);
-            sun.shadows = LightShadows.Soft;
-            sun.intensity = 1.25f;
-            RenderSettings.sun = sun;
-        }
+        sun=FindAnyObjectByType<Light>();
+        if(!sun)sun=new GameObject("Sun").AddComponent<Light>();
+        sun.type=LightType.Directional;
+        sun.shadows=LightShadows.Soft;
+        sun.shadowBias=.025f;
+        sun.shadowNormalBias=.19f;
+        RenderSettings.sun=sun;
+        QualitySettings.shadowDistance=95;
+        sky=new Material(Resources.Load<Shader>("CircuitSky"));
+        RenderSettings.skybox=sky;
+        eye.clearFlags=CameraClearFlags.Skybox;
+        InitControls();
+        Lighting();
         var shader = Resources.Load<Shader>("CircuitPaint");
         vehicle = new GameObject("Car").transform;
         Transform model = Instantiate(Resources.Load<GameObject>("Formula"), vehicle).transform;
@@ -81,97 +91,68 @@ public sealed class CircuitTrial : MonoBehaviour
             if (mesh.name == "RainLight") material.SetColor("_Tint", Color.red);
         }
         if (nose < rear) model.localRotation = Quaternion.Euler(0,180,0);
-        strip = new GameObject("Ribbon").AddComponent<MeshFilter>();
-        strip.gameObject.AddComponent<MeshRenderer>().sharedMaterial = new Material(shader);
-        Load(0);
+        var contact=new GameObject("Floor shadow");
+        contact.transform.SetParent(vehicle,false);
+        var shade=new Mesh { name="Undertray" };
+        shade.vertices=new[]{new Vector3(-1.28f,.022f,-2.7f),new Vector3(1.28f,.022f,-2.7f),
+            new Vector3(1.28f,.022f,2.7f),new Vector3(-1.28f,.022f,2.7f)};
+        shade.triangles=new[]{0,2,1,0,3,2};
+        contact.AddComponent<MeshFilter>().sharedMesh=shade;
+        contact.AddComponent<MeshRenderer>().sharedMaterial=new Material(Resources.Load<Shader>("Contact"));
+        Load(Mathf.Clamp(PlayerPrefs.GetInt("trial.course",0),0,tracks.Length-1));
     }
 
     void Load(int n)
     {
-        index = n;
-        route = JsonUtility.FromJson<Route>(Resources.Load<TextAsset>(tracks[n]).text);
-        if (strip.sharedMesh) Destroy(strip.sharedMesh);
-        strip.sharedMesh = Road();
-        best = PlayerPrefs.GetFloat("trial."+tracks[n], 0);
+        index=n;
+        route=JsonUtility.FromJson<Route>(Resources.Load<TextAsset>(tracks[n]).text);
+        if(world){world.gameObject.SetActive(false);Destroy(world.gameObject);}
+        world=new GameObject(tracks[n]).AddComponent<CircuitWorld>();
+        world.Load(tracks[n],eye);
+        PlayerPrefs.SetInt("trial.course",index);
+        best=PlayerPrefs.GetFloat("trial."+tracks[n],0);
         ResetRun();
-    }
-
-    Mesh Road()
-    {
-        var v = new List<Vector3>();
-        var colors = new List<Color>();
-        var triangles = new List<int>();
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
-        {
-            int k = v.Count;
-            v.Add(a); v.Add(b); v.Add(c); v.Add(d);
-            for(int j=0;j<4;j++) colors.Add(color);
-            triangles.Add(k); triangles.Add(k+1); triangles.Add(k+2);
-            triangles.Add(k); triangles.Add(k+2); triangles.Add(k+3);
-        }
-        float w = route.roadHalf;
-        int m = route.path.Length;
-        for (int i=0; i<m; i++)
-        {
-            float a = i*route.length/m, b = (i+1)*route.length/m;
-            Vector3 x = route.At(a), y = route.At(b);
-            Vector3 r = route.Right(a), t = route.Right(b);
-            void Band(float l, float h, Color color, float height=0)
-            {
-                var lift = height*Vector3.up;
-                Quad(x+l*r+lift, y+l*t+lift, y+h*t+lift, x+h*r+lift, color);
-            }
-            Band(-w,w,new Color(.25f,.265f,.28f));
-            Color kerb = (i%2==0) ? Color.white : new Color(.8f,.06f,.03f);
-            Band(-w,-w+.16f,Color.white,.015f);
-            Band(w-.16f,w,Color.white,.015f);
-            Band(-w-.64f,-w,kerb,.04f);
-            Band(w,w+.64f,kerb,.04f);
-            Band(-w-5,-w-.64f,new Color(.24f,.43f,.12f));
-            Band(w+.64f,w+5,new Color(.27f,.44f,.14f));
-            for (int k=-1;k<=1;k+=2)
-            {
-                Vector3 p=x+r*(w+5)*k, q=y+t*(w+5)*k;
-                if(k<0) (p,q)=(q,p);
-                Quad(p,q,q+Vector3.up,p+Vector3.up,new Color(.64f,.68f,.7f));
-            }
-        }
-        var mesh = new Mesh { indexFormat=IndexFormat.UInt32 };
-        mesh.SetVertices(v); mesh.SetColors(colors); mesh.SetTriangles(triangles,0);
-        mesh.RecalculateNormals(); mesh.RecalculateBounds();
-        return mesh;
     }
 
     void ResetRun()
     {
-        s = speed = elapsed = steering = lateral = yaw = 0;
+        s = speed = elapsed = steering = lateral = yaw = lookIntoTurn = 0;
         finished = false;
         Pose(0);
     }
 
     void Update()
     {
+        ReadControls();
+        if(paused)return;
+        if(mood==0){clock=(clock+Time.deltaTime)%240;Lighting();}
         for(int i=0;i<tracks.Length;i++)
             if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha1+i))) Load(i);
         if(Input.GetKeyDown(KeyCode.R)) ResetRun();
-        if(Input.GetKeyDown(KeyCode.C)) onboard = !onboard;
+        if(Input.GetKeyDown(KeyCode.C)) SwitchCamera();
     }
 
     void FixedUpdate()
     {
-        if(finished) return;
+        if(finished||paused) return;
         float dt = Time.fixedDeltaTime;
-        bool gas = Input.GetKey(KeyCode.UpArrow)||Input.GetKey(KeyCode.W);
-        bool brake = Input.GetKey(KeyCode.DownArrow)||Input.GetKey(KeyCode.S);
+        bool gas = touchGas||Input.GetKey(KeyCode.UpArrow)||Input.GetKey(KeyCode.W);
+        bool brake = touchBrake||Input.GetKey(KeyCode.DownArrow)||Input.GetKey(KeyCode.S);
         float steer = ((Input.GetKey(KeyCode.RightArrow)||Input.GetKey(KeyCode.D))?1:0)
                     - ((Input.GetKey(KeyCode.LeftArrow)||Input.GetKey(KeyCode.A))?1:0);
+        if(touchSteer!=0)steer=touchSteer;
         steering = Mathf.MoveTowards(steering,steer,dt*4.5f);
         if(!gas && elapsed==0) return;
         elapsed += dt;
         speed = Mathf.Clamp(speed + dt*((brake?-29:gas?14:-1.4f)-.00155f*speed*speed),0,97);
         float step = dt*speed;
         float turn = Vector3.SignedAngle(route.Along(s),route.Along(s+step),Vector3.up);
+        float previousYaw=yaw;
         yaw = Mathf.Clamp(yaw*Mathf.Exp(-dt*1.7f)+step*steering*32/(speed+13)-turn*.68f,-38,38);
+        float rotation=turn+yaw-previousYaw;
+        float target=onboard&&steering*rotation>0 && speed>5 ?
+            Mathf.Clamp(rotation/dt*.044f,-1.8f,1.8f)*Mathf.Abs(steering):0;
+        lookIntoTurn=Mathf.Lerp(lookIntoTurn,target,1-Mathf.Exp(-9*dt));
         lateral += step*Mathf.Sin(yaw*Mathf.Deg2Rad);
         float limit = route.roadHalf-.9f;
         if(Mathf.Abs(lateral)>limit)
@@ -183,6 +164,7 @@ public sealed class CircuitTrial : MonoBehaviour
         s += step*Mathf.Cos(yaw*Mathf.Deg2Rad);
         foreach(var wheel in wheels) wheel.Rotate(Vector3.right,step/.364f*Mathf.Rad2Deg,Space.Self);
         if(s<route.length) return;
+        lookIntoTurn=0;
         finished = true;
         speed = 0;
         if(best==0||elapsed<best)
@@ -198,18 +180,11 @@ public sealed class CircuitTrial : MonoBehaviour
         vehicle.SetPositionAndRotation(route.At(s)+route.Right(s)*lateral,
             Quaternion.LookRotation(route.Along(s))*Quaternion.Euler(0,yaw,0));
         Vector3 pos = vehicle.TransformPoint(onboard ? new Vector3(0,1.2f,-.26f) : new Vector3(0,2.04f,-6.8f));
-        Quaternion look = vehicle.rotation*Quaternion.Euler(onboard?6:9,steering*1.7f,steering*-.8f);
+        Quaternion look = vehicle.rotation*Quaternion.Euler(onboard?4:7,onboard?lookIntoTurn:0,0);
         float mix=dt==0||onboard?1:1-Mathf.Exp(-16*dt);
         eye.transform.SetPositionAndRotation(pos, Quaternion.Slerp(eye.transform.rotation,look,mix));
         eye.fieldOfView = (onboard?59:51)+speed*.06f;
     }
 
-    void LateUpdate() { if(route!=null) Pose(Time.deltaTime); }
-    void OnGUI()
-    {
-        if(route==null)return;
-        GUI.Box(new Rect(14,14,345,55),$"TRIPLE A    {tracks[index].ToUpperInvariant()}     {speed*3.6f:0} km/h\nLAP   {elapsed:0.000} s       BEST   {best:0.000} s");
-        GUI.Box(new Rect(14,Screen.height-41,405,28),"1-5  Track     WASD  Drive     C  Camera     R  Restart");
-        if(finished)GUI.Box(new Rect(Screen.width/2-115,Screen.height/2-24,230,48),$"FINISH   {elapsed:0.000} s\nR   New lap");
-    }
+    void LateUpdate() { if(!paused&&route!=null) Pose(Time.deltaTime); }
 }

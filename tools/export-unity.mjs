@@ -16,6 +16,8 @@ if(!id){
   const {at,length,timingLine,roadHalf}=await import('../track.js')
   const {circuit}=await import('../circuit.js')
   if(circuit!==id)throw Error('Unexpected course')
+  const {exportScenery}=await import("./unity-mesh.mjs")
+  exportScenery()
   const count=Math.ceil(length/3)
   const path=Array.from({length:count},(_,i)=>{
     const p=at((timingLine+i*length/count)%length)

@@ -1,3 +1,4 @@
+import {treeCards} from './foliage.js'
 import {Vector3} from 'three'
 import {at,heading,piscineBridge as crossing} from './track.js'
 
@@ -146,7 +147,15 @@ function passerelle(quad){
 }
 
 function hairpin(quad){
-  // Outer arc only: the downhill return leg is just beyond the inner rail.
+  // The island is a rigid planter. Offset strips would fold back on the return leg.
+  const centre=at(1220,-10),ring=(i,r,y)=>point(centre.x+1.44*r*Math.cos(i*Math.PI/10),y,centre.z+1.82*r*Math.sin(i*Math.PI/10))
+  for(let i=0;i<20;i++){
+    quad(ring(i,1,14.4),ring(i+1,1,14.4),ring(i+1,1,17.4),ring(i,1,17.4),0,limestone)
+    quad(ring(i,1,17.4),ring(i+1,1,17.4),ring(i+1,.85,17.4),ring(i,.85,17.4),0,white)
+    quad(ring(i,.85,17.35),ring(i+1,.85,17.35),ring(i,0,17.35),ring(i,0,17.35),0,0x475b32)
+    if(i%3===0)treeCards(quad,ring(i,.65,17.33),.66,.44,i,6,0xb7d471,1,1,true)
+  }
+  treeCards(quad,ring(0,0,17.34),6.2,1.65,1.7,7,0xc0e392,.96,3)
   const p=(s,x,y)=>at(s,x,y+17-at(s).y)
   for(let s=1196;s<1244;s+=2){
     const t=s+2

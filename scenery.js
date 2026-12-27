@@ -1239,13 +1239,19 @@ export function chunk(start,end,backdrop=false){
     wall(s,t,a*ext,-10,-.1,23,0xc7b896)
     if(stands){
       stand(s,t)
-      const h=14.5+2*Math.cos(s*Math.PI/18),H=14.5+2*Math.cos(t*Math.PI/18)
+      // White tensile bays, narrow mast heads and diagonal stays.
+      const crest=m=>13.2+4.1*(1-Math.abs((m%24)-12)/12)**2
+      const h=crest(s),H=crest(t)
+      if(s%24===12){
+        across(s,-12.22,-12,11.54,18.26,0,0xf4f3ea)
+        for(const dx of [-1,1])quad(at(s,-12,18.21),at(s,-12,18.32),at(s+dx*9,-12,13.58),at(s+dx*9,-12,13.45),0,0xd9e3ec)
+      }
       quad(at(s,-12,h),at(t,-12,H),at(t,-28,12.6),at(s,-28,12.6),0,0xf2ede5)
       if(s%12===0)across(s,-21,-20.76,6,13.42,0,0xdee0e1)
     }else if(port){
       strip(s,t,a*15.58,a*16,-.04,-.04,0,0xe4e0d5)
       if(s%10===0)across(s,a*15.7,a*15.93,0,.55,0,0x293947)
-    }else if(s%32===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
+    }else if(s%(s>=650&&s<1100?16:32)===0&&(s<1100||s>1400&&s<2300||s>2700&&s<3310)){
       const p=at(s,a*17,-.15)
       if(!occupiedByBuilding(p,1)&&!nearRoad(p,12))palm(quad,p,s+a)
     }
@@ -1480,7 +1486,11 @@ export function chunk(start,end,backdrop=false){
       strip(s,t,a*EDGE,a*(7.18+W),0,turn?.065:0,9,turn?(s%4?(suzuka?0xffffff:0xffd12e):0xe32138):0x247f65,L,R)
       strip(s,t,a*(7.18+W),a*(8.1+W),turn?.065:0,0,9,turn?0x28a584:0x247f65,L,R)
       if(turn)strip(s,t,a*(7.18+W),a*(7.24+W),.069,.061,9,0xe1e7da)
-      strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
+      if(circuit==='spa'&&((s>=740&&s<842&&a===1)||(s>=842&&s<960&&a===-1))){
+        // Raidillon: coloured paved escape area outside the climbing S.
+        for(const [lo,hi,col] of [[8.1,8.35,0xf3e9cc],[8.35,10.5,0xc72430],[10.5,12.45,0xf1b733],[12.45,14,0xb32030]])
+          strip(s,t,a*(lo+W),a*(hi+W),(lo-8.1)*.005,(hi-8.1)*.005,9,col,L,R)
+      }else strip(s,t,a*(8.1+W),a*(14+W),0,.03,sand?3:2,sand?0xfff5e3:0xcaf495,L,R)
       strip(s,t,a*(14+W),a*(25+W),.03,1.2,2,0xb9d580)
       wall(s,t,a*(25+W),-9,1.2,2,0x879963)
       const crest=z=>8.5+(a<0?9.5*easeBank(Math.min(z-690,1370-z)/115):0)
@@ -1511,7 +1521,13 @@ export function chunk(start,end,backdrop=false){
       if(underpass(s))continue
       if(s%lampSpacing===0)floodlight(s,a*lampX)
       if(a<0&&hasStand(s)||suzuka&&Math.abs(s-5520)<110)continue
-      if(s%4===0)grove(s,a,(pit?31:21)+W)
+      // Keep the downhill sight line to Suzuka’s wheel open. A low planted
+      // bank replaces tall pines along the left of the final approach.
+      if(suzuka&&a<0&&s>=5320&&s<5410){
+        const p=at(s,-23,-.74)
+        if(s%10===0&&!nearRoad(p,18)&&!landmarkLot(p.x,p.z)&&!occupiedByBuilding(p,4))
+          treeCards(quad,p,7.4+.62*Math.cos(s),3.25,s,7,0xffdedc,1.18,3)
+      }else if(s%4===0)grove(s,a,(pit?31:21)+W)
     }
     if(spans.has(s)&&!(monaco&&s===crossing))bridge(s,spans.get(s))
     if(s===pitEntry-16||s===pitFace||s===pitWallEnd-2){
