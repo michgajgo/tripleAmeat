@@ -40,7 +40,13 @@ const fragment=`
     vec3 soft=texture2D(image,uv-bend*.6).rgb;
     // Reflected highlights follow the curvature of the moving bead.
     vec3 reflected=texture2D(image,uv+bend*1.34).rgb;
-    col=mix(col,soft,.17);
+    // Thin flakes of brightness follow reflected sky and trackside lamps.
+    // The water lens compresses the scene near the rim of the droplet.
+    float edgeLight=smoothstep(.32,.86,r2);
+    float brightness=dot(reflected,vec3(.2126,.7152,.0722));
+    col=mix(col,soft,.24+edgeLight*.19);
+    col=mix(col,reflected,.17*edgeLight);
+    col+=reflected*smoothstep(.37,.98,brightness)*edgeLight*.23;
     if(gain>0.)col+=(texture2D(near,uv-bend).rgb*.2+texture2D(wide,uv-bend).rgb*.34)*gain;
     float rim=smoothstep(.34,.75,r2);
     float crown=clamp(.58+q.y*.78,0.,1.);
@@ -50,7 +56,7 @@ const fragment=`
     vec2 a=(q-vec2(-.28,.44))*vec2(.74,1.18);
     float glint=exp(-dot(a,a)*30.);
     float crescent=exp(-abs(r2-.51)*16.)*smoothstep(.28,.67,q.y-q.x*.43);
-    col+=vec3(.87,.94,1.)*(glint*.92+crescent*.7)*(.52+.48*light);
+    col+=vec3(.87,.94,1.)*(glint*.69+crescent*.54)*(.52+.48*light);
     col+=max(reflected-.48,vec3(0.))*(.15+.55*rim)*(1.-.55*light);
     float edge=max(.34,.84-2./max(1.,lens.z));
     gl_FragColor=vec4(col,lens.x*(1.-smoothstep(edge,.96,r2)));

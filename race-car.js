@@ -7,6 +7,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {clamp} from './track.js'
 import {graphite,brass,paintedTexture} from './apx-livery.js'
 import {teams} from './teams.js'
+import {haloPrint,hoopInk,crownInk} from './halo-print.js'
 import {teamMap,reskin} from './team-paint.js'
 import {wheelCover} from './papaya.js'
 
@@ -471,6 +472,22 @@ export function makeCar(initial='apex',slicks=null){
   const neutralFace=wheelGroup.face.clone()
   ghostWheels.traverse(o=>{if(o.material===wheelGroup.face)o.material=neutralFace})
   ghostChassis.traverse(o=>{if(skins.has(o.material))o.geometry=o.geometry.clone()})
+  const helmet=paint.clone()
+  helmet.color.setHex(0xffffff);helmet.map=crownInk(initial)
+  helmet.metalness=.19;helmet.clearcoat=.82;helmet.roughness=.29
+  // One smooth outer shell over the visor seam. The grid shares the
+  // neutral mould already merged into the chassis for the lower LODs.
+  const crown=new T.SphereGeometry(.156,40,16,0,Math.PI*2,0,1.31)
+  const pts=crown.attributes.position
+  for(let i=0;i<pts.count;i++)crown.attributes.uv.setXY(i,.5+pts.getX(i)/.314,.5-pts.getZ(i)/.314)
+  const lid=new T.Mesh(crown.scale(1,1.02,1.11),helmet)
+  lid.position.set(0,.838,-.066);lid.receiveShadow=true;car.add(lid)
+  const lettering=haloPrint(hoop)
+  const ink=new T.MeshStandardMaterial({map:hoopInk(initial),alphaTest:.32,roughness:.38,side:T.DoubleSide})
+  const fieldInk=ink.clone()
+  fieldInk.map=hoopInk('grid')
+  car.add(new T.Mesh(lettering,ink))
+  ghostChassis.add(new T.Mesh(lettering,fieldInk))
   const alloy=wheelGroup.face.map
   const quad=wheelCover(alloy)
   // Use the actual environment on the silver panels. The papaya paint,
@@ -519,6 +536,7 @@ export function makeCar(initial='apex',slicks=null){
   let active
   function setTeam(id){
     if(active===id||!Object.hasOwn(teams,id))return
+    if(active){reskin(ink.map,hoopInk(id));reskin(helmet.map,crownInk(id))}
     if(active)for(const [part,map] of maps)reskin(map,teamMap(id,part))
     active=id
     const f=id==='ferrari',rb=id==='redbull',mc=id==='mclaren'
@@ -607,6 +625,7 @@ export function makeCar(initial='apex',slicks=null){
     }
     for(const part of [chassis,wheels])part.traverse(o=>{if(o.isMesh){
       if(o.name==='slick'&&!solid)o.visible=false
+      if(o.material===fieldInk){o.visible=solid;return}
       if(!solid||o.material===paint||o.material===gold||skins.has(o.material))o.material=material
       else if(o.name==='slick')o.material=own.slick
       else if(wingPrint.has(o.material)||o.material===cameraCap)o.material=trim

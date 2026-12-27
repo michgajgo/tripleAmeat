@@ -25,7 +25,7 @@ float fbmLow(vec2 p){return (noise2(p)+.5*noise2(mat2(.8,.6,-.6,.8)*p*2.03+vec2(
 void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
-  float altitude=1.-exp(-max(0.,h)*3.4);
+  float altitude=1.-exp(-max(0.,h)*2.65);
   vec3 day=mix(fogColor,vec3(.145,.418,.765),altitude);
   vec3 overcast=mix(fogColor,vec3(.335,.406,.515),altitude);
   day=mix(day,overcast,clamp(cloud*.84+rain*.25,0.,1.));
@@ -62,23 +62,46 @@ void main(){
     if(uDetail>.5)c1=.8*c1+.2*fbmLow(base*4.12+3.1);
     vec2 detail=cp*2.5-cloudWind*2.8+vec2(4.7,1.3);
     float c2=uDetail>.5?fbm(detail):fbmLow(detail);
-    float shape=c1*.84+c2*.34;
-    float cover=smoothstep(.831-.563*cloud,1.015-.524*cloud,shape);
+    // Wispy upper deck and denser low cloud. Use the same density thresholds
+    // as the light on the circuit, with finer erosion at the silhouette.
+    vec2 jet=mat2(.94,.34,-.34,.94)*cp;
+    float cirrus=fbmLow(jet*vec2(.86,5.4)+c2*.56-cloudWind*.46);
+    float veil=smoothstep(.48,.86,cirrus)*smoothstep(.01,.32,h)*clear;
+    vec3 ice=mix(vec3(.89,.95,1.),vec3(1.,.55,.32),dusk);
+    col=mix(col,ice,veil*(.36+.24*dusk)*daylight);
+    float tuft=fbmLow(detail*5.6+vec2(c2,c1)*3.4);
+    float wisp=noise2(detail*31.+tuft*4.);
+    // Billows build upwards from a shared condensation level. The wind
+    // stretches their tops as they move across the horizon.
+    float band=smoothstep(.025,.086,h)*(1.-smoothstep(.115,.36,h));
+    float ridge=fbmLow(flatDir*10.+vec2(0.,h*13.)-cloudWind*.5+tuft*.66);
+    float haze=clamp(.5+(ridge-.5)*2.+(tuft-.5)*.87+(wisp-.5)*.27,0.,1.);
+    float cumulus=band*smoothstep(.38,.84,haze)*(1.-rain);
+    vec3 lowSun=mix(vec3(.97,.975,1.),vec3(1.,.67,.36),dusk);
+    vec3 under=mix(vec3(.60,.70,.82),vec3(.29,.26,.44),dusk);
+    float highLight=clamp(.33+(h-.10)*3.+.45*(tuft-.5)+.16*toward,0.,1.);
+    vec3 bank=mix(under,lowSun,highLight)+lowSun*(1.-haze)*.23;
+    col=mix(col,bank,cumulus*daylight*clear);
+    float shape=c1*.84+c2*.34+(tuft-.5)*.23+(wisp-.5)*.064;
+    float cover=smoothstep(cloudEdge.x,cloudEdge.y,shape);
     float mask=cover*smoothstep(.0,.095,dir.y);
     // Sample the sunward edge of the density field for a bright rim and
     // self-shadowing. This uses the same low-frequency layer on mobile.
     float incident=cloudLow(base+sunFlat*.125);
-    float relief=clamp((c1-incident)*3.4,-.6,.58);
+    float rimSlope=(c2-.5)*.47+(tuft-.5)*.44+(wisp-.5)*.15;
+    float relief=clamp((c1-incident)*4.2+rimSlope,-.59,.62);
     float lining=4.*cover*(1.-cover)*pow(sd,7.)*clear;
-    vec3 lit=mix(vec3(.93,.95,1.),sunColor,clamp(dusk*.85,0.,1.));
+    vec3 lit=mix(vec3(1.,.99,.98),sunColor,clamp(dusk*.85,0.,1.));
     lit=mix(lit,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
     vec3 shade=mix(vec3(.56,.63,.76),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
-    float sunSide=clamp(.61+.21*dot(dir,sunDir)+relief-.32*cover+.15*c2,0.,1.);
+    float topLight=smoothstep(.035,.36,h)*(.23+.15*sunDir.y);
+    float sunSide=clamp(.48+.19*dot(dir,sunDir)+topLight+relief-.33*cover+.21*c2,0.,1.);
     vec3 cloudCol=mix(shade,lit,sunSide);
     cloudCol=mix(vec3(.052,.069,.108)+sunSide*vec3(.04,.046,.055),cloudCol,daylight);
-    cloudCol+=sunColor*((1.-cover)*.16+lining*.45)*daylight;
+    cloudCol+=sunColor*((1.-cover)*.16+lining*.56)*daylight;
     cloudCol+=vec3(.44,.142,.058)*twilight*(.18+.82*toward)*(.73+.54*relief);
-    cloudCol=mix(cloudCol,fogColor,rain*.22);
+    cloudCol+=vec3(.63,.23,.065)*twilight*(1.-cover)*(.25+.75*toward);
+    cloudCol=mix(cloudCol,fogColor,rain*.19+.36*(1.-smoothstep(.014,.15,h)));
     col=mix(col,cloudCol,mask*mix(.88,1.,cloud));
   }
   col=mix(col,fogColor,(1.-smoothstep(-.035,.14,dir.y))*(.30+rain*.48));

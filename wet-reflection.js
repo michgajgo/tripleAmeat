@@ -10,15 +10,19 @@ export function wetReflection(scene,uniforms,clip){
   camera.layers.set(1);camera.layers.enable(4)
   const map={value:null},enabled={value:0},capture={value:0}
   Object.assign(uniforms,{reflectedScene:map,reflectionMatrix:{value:projection},mirrorOn:enabled,mirrorPass:capture})
+  const lastEye=new T.Vector3(),lastRotation=new T.Quaternion()
   let target,last=-Infinity
-  function update(renderer,eye,p,normal,now,quality,reset,gap=quality===2?32:66){
-    if(!quality||uniforms.wet.value<.125){
+  function update(renderer,eye,p,normal,now,quality,reset,gap=quality===2?16:32){
+    if(!quality||uniforms.wet.value<.038){
       enabled.value=0;last=-Infinity
       return
     }
-    if(!reset&&now-last<gap)return
+    // Refresh the projection immediately on cuts and sharp turns. Keep the
+    // cheaper cadence for gentle motion on touch devices.
+    if(!reset&&now-last<gap&&lastEye.distanceToSquared(eye.position)<16&&Math.abs(eye.quaternion.dot(lastRotation))>.9995)return
+    lastEye.copy(eye.position);lastRotation.copy(eye.quaternion)
     last=now
-    const width=quality===2?704:352
+    const width=quality===2?640:320
     if(!target)target=new T.WebGLRenderTarget(width,width/2)
     else if(target.width!==width)target.setSize(width,width/2)
     eye.updateMatrixWorld()

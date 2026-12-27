@@ -39,7 +39,7 @@ function noise(x,y){
   const at=(a,b)=>lattice[(b&63)*SIZE+(a&63)]/255,mix=(a,b,t)=>a+(b-a)*t
   return mix(mix(at(i,j),at(i+1,j),u),mix(at(i,j+1),at(i+1,j+1),u),v)
 }
-export const cloudCover=cloud=>[.831-.563*cloud,1.015-.524*cloud]
+export const cloudCover=cloud=>[.742-.474*cloud,.89-.399*cloud]
 
 let elapsed=0,travel=0
 export function moveClouds(env,dt,reduced=false){

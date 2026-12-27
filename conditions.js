@@ -114,7 +114,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
         wet+=(0-wet)*(1-Math.exp(-dt/24))
       }else{
         elapsed+=dt
-        blend=Math.min(1,blend+dt/6)
+        blend=Math.min(1,blend+dt/(to.rain>from.rain?2.4:6))
         if(!follower&&elapsed>=duration){
           from=layerNow()
           current=pick(current);to={...WEATHER[current]}

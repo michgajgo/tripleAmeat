@@ -5,10 +5,12 @@ import {Vector3} from 'three'
 export function treeCards(quad,p,h,w,angle,type,tint,shade,bands=3,bush=false){
   const u=type/8,phase=2*(Math.abs(Math.round(p.x*3.11+p.z*2.23))%127+(bush?128:0))
   const base=bush?.36:0
-  for(const a of [angle,angle+Math.PI/2]){
+  const faces=bands>=3&&!bush?3:2
+  for(let face=0;face<faces;face++){
+    const a=angle+face*Math.PI/faces
     const dx=w*Math.cos(a),dz=w*Math.sin(a)
     const point=(n,t)=>new Vector3(p.x+n*dx,p.y+t*h,p.z+n*dz)
-    const tone=t=>shade*(.81+.19*t)
+    const tone=t=>shade*(.76+.24*t)*(.95+.06*Math.cos(a*2))
     for(let i=0;i<bands;i++){
       const lo=i/bands,hi=(i+1)/bands
       quad(point(-1,lo),point(1,lo),point(1,hi),point(-1,hi),5,tint,
@@ -38,7 +40,10 @@ vec3 windShift(vec3 origin,float id,vec2 p){
     float limb=sin(2.56*uTime+seed+.43*origin.y+gust*.38);
     float flutter=sin(6.2*uTime+seed+dot(origin.xz,vec2(.74,.83)));
     float sail=id==34.?p.x:1.;
-    float response=(.31+uWind*1.12)*(1.-.29*uRain);
+    float response=(.35+uWind*1.24)*(1.-.19*uRain);
+    // Outermost twigs bend separately while the trunk remains rooted.
+    float crown=id==5.?abs(fract(p.x*8.)*2.-1.):0.;
+    flutter+=crown*.77*sin(seed*.57+gust*1.91+uTime*7.2);
     float bend=h*h*(trunk+sail*(.128*limb+.046*h*flutter));
     origin.xz+=response*(flow*bend+vec2(-flow.y,flow.x)*(.062*h*h*sail*limb));
     origin.y+=response*h*h*sail*(.031*flutter-.046*abs(bend));

@@ -191,9 +191,14 @@ void main(){
     float transmission=sunPower*sun*sun*canopy;
     albedo=t.rgb;
     col*=(.54+.61*p.y)*(.88+.23*noise2(world.xz*.38+world.y*.18));
-    col*=vec3(1.)+transmission*vec3(.31,.39,.12);
+    float edgeLight=smoothstep(.4,.84,t.a);
+    col*=vec3(1.)+transmission*vec3(.41,.49,.16)*(1.6-.6*edgeLight);
+    col*=mix(vec3(.81,.87,.95),vec3(1.04,1.03,.94),canopy);
   }else{
-    vec2 lattice=vec2(p.x+p.y,p.x-p.y)*3.5;
+    // Pinned tension wire, tightened against the uprights every four metres.
+    float slack=fract(p.x*.25);
+    float y=p.y+.086*slack*(1.-slack);
+    vec2 lattice=vec2(p.x+y,p.x-y)*4.2;
     vec2 wire=abs(fract(lattice)-.5);
     float aa=max(.008,max(fwidth(lattice.x),fwidth(lattice.y))*.54);
     float bar=min(wire.x,wire.y);
@@ -380,6 +385,10 @@ void main(){
   }else if(id==13){
     albedo=texture2D(media,p,-.28).rgb;
     float seam=abs(fract(p.x*2.)-.5);
+    float vinyl=smoothstep(.82,1.,abs(dot(face,dir)));
+    float highlight=pow(max(0.,dot(reflect(dir,face),sunDir)),32.);
+    col*=.93+.07*vinyl+.06*wet;
+    albedo+=vec3(.96,.94,.86)*(.11+.22*wet)*highlight*sunPower;
     col*=(.95+.08*texture2D(asphalt,world.xy*.43).r)*(1.-.26*smoothstep(.492,.5,seam)*(1.-smoothstep(8.,27.,dist)));
   }else if(id==26){albedo=texture2D(liveTiming,p).rgb;}
   #endif
@@ -468,7 +477,11 @@ void main(){
     float seam=step(.025,fract(p.x*.25));
     float soot=smoothstep(6.2,10.,world.y)*(.2+.22*noise2(world.xz*.55));
     float streak=noise2(vec2(p.x*2.,world.y*.19));
-    col=tone*(.39+.28*grain+.12*seam+.14*streak)*(1.-soot)*vec3(1.,.91,.79);
+    float lightBay=.5+.5*cos(p.x*1.0472);
+    vec3 fixture=mix(vec3(.77,.87,1.),vec3(1.,.79,.56),.5+.5*sin(p.x*.5236));
+    col=tone*(.32+.28*grain+.12*seam+.14*streak)*(1.-soot)*vec3(1.,.91,.79);
+    col+=fixture*(.035+.105*lightBay)*smoothstep(1.2,4.1,p.y);
+    col*=1.-.18*(1.-smoothstep(1.06,1.62,p.y));
   }
   if(id==25){
     vec2 cliff=world.xy+vec2(.32,.51)*world.z;
@@ -564,7 +577,7 @@ void main(){
   }
   // Reuse the lamp footprint and sky colour for shallow pools on the asphalt.
   if(wet>.01){
-    float amount=smoothstep(.03,.73,localWet);
+    float amount=.27*smoothstep(.01,.19,localWet)+.73*smoothstep(.11,.7,localWet);
     if(id!=1)col*=1.-.17*amount*exposed;
     if((id==1||id==9||id==10)&&dist<78.){
       float falling=uRain*exposed;
@@ -583,7 +596,7 @@ void main(){
       if(mirrorOn>.5){
         vec4 clip=reflectionMatrix*vec4(world,1.);
         vec2 uv=clip.xy/max(.01,clip.w)*.5+.5;
-        uv+=vec2((grain-.5)*.016,wave*.018)*(.22+.78*falling);
+        uv+=vec2((grain-.5)*.012,wave*.011)*(.22+.78*falling);
         if(clip.w>.01&&all(greaterThan(uv,vec2(.0)))&&all(lessThan(uv,vec2(1.)))){
           vec4 sampleColor=texture2D(reflectedScene,uv);
           reflectedSky=mix(reflectedSky,sRGBTransferOETF(sampleColor).rgb,min(1.,sampleColor.a)*.93);
@@ -740,6 +753,14 @@ export function chunk(start,end,backdrop=false){
     for(const y of [base+.31,top-.85,top])wall(s,t,x,y,y+.032,0,0x505862)
     wall(s,t,lip,h,h+.036,0,0x5b646b)
     if(s%4!==0)return
+    // Overlapping stay and galvanised turnbuckle at the end of each run.
+    if(s%32===0){
+      const v=(d,y)=>at(s+d,x+a*.078,y)
+      for(const k of [-1,1]){
+        quad(v(.055,top-.08),v(.055,top-.22),v(k*2,base+.1),v(k*2,base+.24),0,0x75828c)
+        quad(v(k*.05,top-.47),v(k*.05,top-.55),v(k*.47,top-.55),v(k*.47,top-.47),0,0xc9d1d4)
+      }
+    }
     const inner=x-a*.10
     strip(s-.09,s+.23,x-a*.17,x+a*.17,base+.025,base+.025,0,0x666b6f)
     for(const h of [base+.28,top-.87,top-.04]){
@@ -1035,11 +1056,39 @@ export function chunk(start,end,backdrop=false){
       floor(2,7,h,h+1.6,-5,0,0x969397,20)
       floor(-.14,d+.14,h,h+.24,-w-.14,w+.14,0xf1e6d2)
       if(key%3===0)floor(1,3,h,h+.95,1,4,0x555e6c,21)
+      if(key%4===1){
+        // Hipped terracotta roofs with a darker fascia and inset chimney.
+        const ridge=(z)=>v(d*.5,h+2.64,z)
+        for(const x of [-.23,d+.23])
+          quad(v(x,h+.25,-w-.2),v(x,h+.25,w+.2),ridge(w-3),ridge(3-w),21,0xbb6c4f,0,0,16,5)
+        for(const k of [-1,1]){
+          const tip=ridge(k*(w-3))
+          quad(v(-.23,h+.25,k*(w+.2)),v(d+.23,h+.25,k*(w+.2)),tip,tip,0,0xa15841)
+        }
+        floor(2,2.8,h,h+2.83,-4,-3.3,color)
+      }else{
+        floor(-.14,.08,h+.24,h+.65,-w,w,0xefe7d9)
+        for(const k of [-w,w-.16])floor(0,d,h+.24,h+.65,k,k+.16,color)
+      }
       return
     }
     if(offset>20)return
     for(let y=6;y<=h;y+=3){
       floor(-1,0,y-.23,y,-w,w,0xeae3d9)
+      if((key+y)%5<2){
+        // Tensioned sunshades over individual bays, with a hanging valance.
+        const z=-7.45+((key+y)%3)*4.8,canvas=[0x8b4841,0xe6d7ad,0x417576][key%3]
+        quad(v(0,y-.34,z),v(0,y-.34,z+4.4),v(-1.17,y-.92,z+4.4),v(-1.17,y-.92,z),0,canvas)
+        quad(v(-1.17,y-.92,z),v(-1.17,y-.92,z+4.4),v(-1.17,y-1.09,z+4.4),v(-1.17,y-1.09,z),0,canvas,0,0,1,1,.74)
+      }
+      if((key+y)%4===0){
+        const z=key%2?-6.9:3.9
+        floor(-.91,-.45,y,y+.42,z,z+2.4,0x94573b)
+        for(let i=0;i<3;i++){
+          const c=z+.8*i
+          quad(v(-.72,y+.39,c),v(-.72,y+.39,c+.81),v(-.68,y+.86,c+.64),v(-.68,y+.71,c+.15),0,0x496333)
+        }
+      }
       for(let z=-w;z<=w;z+=1.5)quad(v(-1,y,z),v(-1,y,z+.045),v(-1,y+1,z+.045),v(-1,y+1,z),0,0x565e60)
       for(const l of [.36,.97])quad(v(-1,y+l,-w),v(-1,y+l,w),v(-1,y+l+.07,w),v(-1,y+l+.07,-w),0,0x485058)
     }
@@ -1064,6 +1113,21 @@ export function chunk(start,end,backdrop=false){
       quad(at(s,0,5.7),at(t,0,5.7),soffit(6,t),soffit(6,s),29,0x646360,s,0,t,5.32)
       wall(s,t,x-a*.045,1.14,1.21,0,0xebad44)
       wall(s,t,x-a*.05,2.76,2.97,0,0x3d464a)
+      // Fire main and cable tray with retaining brackets. Keep the lamp
+      // boxes flush to avoid the player's mirrors brushing the installation.
+      for(const [y,c] of [[2.77,0xb14932],[2.86,0x8c9295],[3.49,0x393f46]]){
+        wall(s,t,x-a*.079,y,y+.056,0,c)
+        strip(s,t,x-a*.079,x,y,y,0,0x22252c)
+      }
+      if(s%40===0){
+        const d=x-a*.18
+        wall(s,s+.94,d,1.28,2.55,0,0xb02e27)
+        wall(s+.10,s+.84,d-a*.012,1.49,2.43,0,0x37292b)
+        for(const u of [.22,.54])wall(s+u,s+u+.17,d-a*.017,1.55,2.20,0,0xd93519)
+        for(const z of [s,s+.94])across(z,x,d,1.28,2.55,0,0x821b13)
+        strip(s,s+.94,d,x,2.55,2.55,0,0x8e3825)
+        wall(s+.23,s+.71,d-a*.01,2.45,2.52,16,0xffede6)
+      }
       for(const r of [2.49,3.23,4.91])wall(s,t,a*r,5.48,5.7,0,0x272b30)
       strip(s,t,a*2.49,a*3.23,5.50,5.50,0,0x222831)
       strip(s+.035,t-.035,a*2.62,a*3.12,5.46,5.46,16,s%12<6?0xffd5a2:0xe0f0fa)
@@ -1797,7 +1861,8 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
     u.skyTint.value.set(env.skyTint[0],env.skyTint[1],env.skyTint[2])
-    u.wet.value=env.wet;u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
+    // A surface film reflects before enough water collects for aquaplaning.
+    u.wet.value=Math.max(env.wet,.34*Math.sqrt(env.rain));u.rainFog.value=env.rainFog;u.lightLevel.value=env.lightLevel;u.sunPower.value=env.sunPower
     u.uWind.value=env.wind*(silverstone?1.18:1);u.uRain.value=env.rain;u.uTime.value+=dt
     u.uLamp.value=env.lamp
     const bu=beams.material.uniforms

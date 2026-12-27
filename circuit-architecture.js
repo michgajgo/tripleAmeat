@@ -1,5 +1,6 @@
+import fan from './gallery-fan.json' with {type:'json'}
 import {Vector3} from 'three'
-import {at,heading,trackside,nearRoad} from './track.js'
+import {at,heading,nearRoad} from './track.js'
 import {circuit} from './circuit.js'
 
 // Landmark lots are rigid tangent frames. A long facade should not bend as it
@@ -132,18 +133,10 @@ export function precinct(q){
 
 // Suspended axial fans: rolled metal rims, open centre, angled impeller blades.
 export function tunnelFans(q,s,a){
-  const centre=a*1.51
-  const tip=(i,r,z=0)=>trackside(s+z,centre+Math.cos(i*Math.PI/8)*r,5.03+Math.sin(i*Math.PI/8)*r)
-  for(let i=0;i<16;i++){
-    q(tip(i,.49),tip(i+1,.49),tip(i+1,.49,3.8),tip(i,.49,3.8),0,i<8?0x818a90:0x616971)
-    q(tip(i,.5),tip(i+1,.5),tip(i+1,.415),tip(i,.415),0,0xb4b6b4)
-    q(tip(i,.418,.12),tip(i+1,.418,.12),tip(i,0,.12),tip(i,0,.12),0,0x13191e)
-    if(i%2===0)q(tip(i,.096,.03),tip(i+.92,.39,.06),tip(i+1.66,.39,.06),tip(i+.9,.096,.03),0,0x616a70)
-  }
-  for(const z of [.4,3.4])for(const x of [-.31,.31]){
-    const p=(d,y)=>trackside(s+z+d,centre+x,y)
-    q(p(0,5.29),p(.1,5.29),p(.1,5.7),p(0,5.7),0,0x838685)
-  }
+  // The baked fan, clear of the road and attached to the soffit. Use
+  // road coordinates here: terrainPoint would sink the mounts on banks.
+  const points=fan.vertices.map(([x,y,z])=>at(s+y*.001,a*1.51+x*.001,5.03+z*.001))
+  for(const [color,i,j,k,l] of fan.faces)q(points[i],points[j],points[k],points[l],0,color)
 }
 
 export function broadcastTower(q,s,x){

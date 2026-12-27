@@ -291,7 +291,7 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .resultHead{justify-content:space-between;text-align:right;font-variant-numeric:tabular-nums}
 .resultHead strong{font-size:36px;color:#60efdf}.finishOrder{overflow:auto;max-height:38dvh;touch-action:pan-y}
 #race{--tower-left:max(2.6vw,env(safe-area-inset-left));--tower-top:max(10dvh,calc(3dvh + 53px),calc(env(safe-area-inset-top) + 52px));--tower-bottom:10dvh;--tower-width:11.8em}
-#raceTower{--available:calc(100dvh - var(--tower-top) - var(--tower-bottom));--row:min(1.92em,calc((var(--available) - 4.45em) / 20));position:absolute;z-index:3;pointer-events:none;left:var(--tower-left);top:var(--tower-top);width:var(--tower-width);background:linear-gradient(90deg,#060609f2,#09090ce8 62%,#09090ccb);color:white;overflow:hidden;font-size:clamp(9px,min(1.95dvh,1.47vw,var(--available) / 32),19px);font-weight:720;font-variant-numeric:tabular-nums;box-shadow:0 3px 14px #0002;line-height:1}
+#raceTower{--available:calc(100dvh - var(--tower-top) - var(--tower-bottom));--row:min(1.92em,calc((var(--available) - 4.45em) / 20));position:absolute;z-index:3;pointer-events:none;left:var(--tower-left);top:var(--tower-top);width:var(--tower-width);background:linear-gradient(90deg,#060609f2,#09090ce8 62%,#09090ccb);color:white;overflow:hidden;font-size:clamp(9px,min(1.7dvh,1.28vw,var(--available) / 32),16px);font-weight:720;font-variant-numeric:tabular-nums;box-shadow:0 3px 14px #0002;line-height:1}
 .towerTop{height:4.3em;display:grid;place-content:center;justify-items:center;gap:.52em;background:#0c0c10e8}
 .towerMark{display:flex;align-items:center;gap:.45em;font:900 .94em/1 Orbitron,sans-serif;transform:skew(-16deg);letter-spacing:-.03em}
 .towerMark:before{content:'';width:1.72em;height:1.05em;background:repeating-linear-gradient(90deg,#fff 0 24%,transparent 24% 38%);transform:skew(-11deg)}
@@ -316,20 +316,20 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .finishOrder .driverRow{height:34px}.driverRow small{margin-left:auto;font-variant-numeric:tabular-nums}
 @media(pointer:coarse),(max-width:860px){
   #race{--tower-bottom:calc(var(--pad-bottom) + var(--steer-h) + 64px)}
-  #raceTower{font-size:clamp(9px,min(2dvh,2.65vw,var(--available) / 32),18px)}
+  #raceTower{font-size:clamp(9px,min(1.78dvh,2.3vw,var(--available) / 32),16px)}
 }
 @media(max-height:500px){.driverRow{height:1.55em}.soloSetup{gap:10px}.soloTrack{padding:7px}.soloTrack svg{height:34px}.soloSetup label span{height:44px}.soloSetup legend{margin-bottom:4px}}
 @media(orientation:landscape) and (max-height:545px){
   #race{--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:max(3dvh,env(safe-area-inset-bottom))}
   #raceTower{font-size:clamp(8px,2.55dvh,11px)}
-  #race:not(.phone):has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
+  #race:not(.phone):not(.noTiming):has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
   #race:not(.phone) #standings:not([hidden])~#powerPair{margin-left:80px}
 }
 @media(max-aspect-ratio:3/4){
-  #race.cockpit:has(#raceTower:not([hidden])) #chase{--delta:2vw;font-size:clamp(13px,3.5vw,18px)}
-  #race.cockpit:has(#raceTower:not([hidden])) #chrono{right:47%}
-  #race.cockpit:has(#raceTower:not([hidden])) #velocity{left:58%}
-  #race.cockpit:has(#raceTower:not([hidden])) #minimap{left:29vw}
+  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #chase{--delta:2vw;font-size:clamp(13px,3.5vw,18px)}
+  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #chrono{right:47%}
+  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #velocity{left:58%}
+  #race.cockpit:not(.noTiming):has(#raceTower:not([hidden])) #minimap{left:29vw}
 }
 @media(max-height:305px){.towerTop{height:2em;display:flex;align-items:center}.towerMark{display:none}#raceTower{--row:calc((var(--available) - 2em) / 20)}}
 #panel[data-kind=solo]{width:min(514px,95vw);background:linear-gradient(145deg,#1b2330,#0a101a 75%);border-radius:18px;word-break:keep-all}
@@ -449,7 +449,7 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #race.phone #raceTower{--row:min(1.57em,calc((var(--available) - 2em) / 7))}
 }
 @media(orientation:landscape) and (max-height:315px){
-  #race.phone:has(#raceTower:not([hidden]),#standings:not([hidden])){--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:3dvh;--pad-left:calc(var(--tower-left) + 121px)}
+  #race.phone:not(.noTiming):has(#raceTower:not([hidden]),#standings:not([hidden])){--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:3dvh;--pad-left:calc(var(--tower-left) + 121px)}
   #race.phone #raceTower{font-size:9px}
 }
 @media(orientation:landscape) and (max-height:420px){
@@ -458,4 +458,37 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   .ranking.phone #rankList li{min-height:clamp(19px,5.4dvh,22px)}
   .ranking.phone .personal{padding:5px 0}
   .ranking.phone #rankList span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Timing, identification and navigation are independent driving aids. */
+#race.noTiming #raceTower,#race.noTiming #standings:not(.podium),
+#minimap:not(.fullCourse) :is(#sectorMarks,#routeBase){display:none!important}
+#race #chase :is(#velocity,#chrono){font-size:.84em}
+#race #chase #minimap.fullCourse:not([hidden]){
+  display:block;top:auto;bottom:max(3.2dvh,env(safe-area-inset-bottom));left:var(--tower-left);
+  width:clamp(98px,min(17vw,25dvh),224px);aspect-ratio:260/180;transform:none;
+  filter:drop-shadow(0 1px 2px #000b);pointer-events:none
+}
+#minimap.fullCourse #routeBase{stroke:#080d18b8;stroke-width:8}
+#minimap.fullCourse #route{stroke:#e8e9ef;stroke-width:2.6}
+#minimap.fullCourse #mapRivals circle{r:5.3px;stroke:#090a11;stroke-width:1.3}
+#minimap.fullCourse #position{r:7px;stroke:#fff;stroke-width:2.2}
+#sectorMarks text{font:700 17px Arial,sans-serif;text-anchor:middle;dominant-baseline:central;fill:white;paint-order:stroke;stroke:#101522;stroke-width:3px}
+@media(pointer:fine) and (min-width:861px){
+  #race{--tower-bottom:22dvh}
+  #race #powerPair{width:184px}
+  #race #powerPair button{font-size:15px}
+}
+@media(pointer:coarse),(max-width:860px){
+  #race #chase #minimap.fullCourse:not([hidden]){
+    left:calc(var(--pad-left) + 2 * var(--pad-size) + var(--pad-gap) + 1.4vw);
+    width:clamp(82px,min(15vw,23dvh),167px);bottom:var(--pad-bottom)
+  }
+}
+@media(orientation:portrait) and (pointer:coarse),(orientation:portrait) and (max-width:860px){
+  #race #chase #minimap.fullCourse:not([hidden]){left:39vw;width:22vw}
+}
+@media(orientation:landscape) and (min-height:390px){
+  #race.onboard:has(.fullCourse) #chase :is(#chrono,#velocity){bottom:auto;top:max(11dvh,57px)}
+  #race.onboard:has(.fullCourse) #chase{--delta:min(17vw,23dvh)}
 }

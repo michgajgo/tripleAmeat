@@ -121,6 +121,12 @@ vec3 curtainWall(vec3 tint,vec2 p,vec3 n,vec3 t,vec3 dir,float dist){
   vec3 inside=vec3(.1,.115,.13)*light+vec3(.42,.31,.18)*lamp;
   if(dist<130.)inside=mix(room(f,vec3(2.,3.4,4.6),inward(dir,n,t),seed,lamp),inside,smoothstep(70.,130.,dist));
   vec3 c=glassPane(inside*mix(vec3(1.),tint*1.6,.5),n,t,dir,id,1.2);
+  // Recessed venetian blinds in a subset of the bays. The same seed
+  // closes a blind across neighbouring panes. Fade slats at subpixel scale.
+  float zone=hash21(vec2(floor(id.x*.5),id.y)+.414);
+  float lowered=step(.68,zone)*smoothstep(.18+.55*fract(zone*17.),.78,f.y);
+  float slats=.5+.5*cos(f.y*113.1)*(1.-smoothstep(.012,.054,ay));
+  c=mix(c,(vec3(.26,.28,.29)+.19*slats)*light+.16*lamp,lowered*.61);
   // Slab edge with a shadow gap below, then slim protruding fins.
   float slab=smoothstep(.885-ay,.885+ay,f.y);
   vec3 metal=(vec3(.4,.43,.47)+mirrorSky(reflect(dir,n),4.)*.16)*relight(n);

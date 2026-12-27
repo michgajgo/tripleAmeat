@@ -94,9 +94,15 @@
               <linearGradient id="mapFadeX" gradientUnits="userSpaceOnUse" x1="-94" y1="0" x2="94" y2="0"><stop offset="0" stop-color="black"/><stop offset=".16" stop-color="white"/><stop offset=".84" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient>
               <mask id="mapFade" maskUnits="userSpaceOnUse" x="-94" y="-175" width="188" height="221"><rect x="-94" y="-175" width="188" height="221" fill="url(#mapFadeX)"/></mask>
             </defs>
-            <g mask="url(#mapFade)">
+            <g id="mapPlot" mask="url(#mapFade)">
+              <path id="routeBase" fill="none" stroke-linejoin="round"/>
               <path id="route" fill="none" stroke="url(#routeFade)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
               <path id="line" stroke="white" stroke-width="5"/>
+              <g id="sectorMarks" hidden>
+                <text>1</text><text>2</text><text>3</text>
+                <g id="mapFinish"><rect x="-3" y="-10" width="6" height="20" fill="#141720"/>
+                  <path d="M-1.5 -10v20M1.5 -7v17" stroke="white" stroke-width="3" stroke-dasharray="3 3"/></g>
+              </g>
               <g id="mapRivals"></g>
               <path id="mapHazard" hidden d="M0 -9L9 7H-9Z" fill="#ffde1b" stroke="#271e04" stroke-width="1.7"/>
               <rect id="mapPacer" hidden x="-6" y="-6" width="12" height="12" rx="2" fill="#ffde1b" stroke="#0b1221" stroke-width="2"/>

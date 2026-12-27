@@ -1,3 +1,4 @@
+import {circuitDiagram,driverPlate,arrangePlates} from './race-graphics.js'
 import {line,speedPlan} from './trajectory.js'
 import {roadProfile} from './road-profile.js'
 import {spectators} from './spectators.js'
@@ -370,21 +371,26 @@ export async function createGame(view,options,events){
     }
   }
   const mapCenter=new T.Vector3(),samplePoint=new T.Vector3(),carPoint=new T.Vector3()
-  const mapCourse=Array.from({length:Math.ceil(length/18)},(_,i)=>at(i*18))
-  const minX=Math.min(...mapCourse.map(p=>p.x)),maxX=Math.max(...mapCourse.map(p=>p.x))
-  const minZ=Math.min(...mapCourse.map(p=>p.z)),maxZ=Math.max(...mapCourse.map(p=>p.z))
-  const mapScale=Math.min(151/(maxX-minX),191/(maxZ-minZ))
-  const fullPoint=p=>`${((p.x-(minX+maxX)/2)*mapScale).toFixed(1)},${((p.z-(minZ+maxZ)/2)*mapScale-64.5).toFixed(1)}`
-  const fullPath=`M${mapCourse.map(fullPoint).join(' L')} Z`
+  const {project:fullPoint,route:fullPath,sectors,finish,angle}=circuitDiagram()
+  const mapPlot=minimap.querySelector('#mapPlot'),marks=minimap.querySelector('#sectorMarks')
+  marks.querySelectorAll('text').forEach((node,i)=>node.setAttribute('transform','translate('+sectors[i]+')'))
+  marks.querySelector('#mapFinish').setAttribute('transform','translate('+finish+') rotate('+angle+')')
+  const mapHome=minimap.parentNode
   let mapS=-1,mapYaw=0,lastEnv='',fullMap=false,lastMapUpdate=-Infinity
   function updateMap(s,x){
-    const full=!!local||ghosts.size>0||sharedFlags
+    const full=!!local||ghosts.size>0||sharedGrid
     if(fullMap!==full){
       fullMap=full;mapS=-1;lastMapUpdate=-Infinity
       hazard.setAttribute('hidden','');pacer.setAttribute('hidden','')
       minimap.classList.toggle('fullCourse',full)
+      if(full)view.root.querySelector('#chase').append(minimap)
+      else mapHome.prepend(minimap)
+      marks.toggleAttribute('hidden',!full)
+      if(full)mapPlot.removeAttribute('mask')
+      else mapPlot.setAttribute('mask','url(#mapFade)')
+      minimap.querySelector('svg').setAttribute('viewBox',full?'-130 -90 260 180':'-94 -175 188 221')
       minimap.setAttribute('aria-label',full?'전체 코스와 상대 차량 위치':'진행 방향과 다음 코너')
-      if(full){view.route.setAttribute('d',fullPath);view.line.setAttribute('d','')}
+      if(full){minimap.querySelector('#routeBase').setAttribute('d',fullPath);view.route.setAttribute('d',fullPath);view.line.setAttribute('d','')}
     }
     if(full){
       const now=performance.now()
@@ -436,20 +442,7 @@ export async function createGame(view,options,events){
     receivedAt=performance.now();remote=state
     c.control=c.service||c.pit?null:rule
   }
-  function labelMap(text,color,texture){
-    const c=texture?.image??document.createElement('canvas')
-    if(!texture){c.width=256;c.height=64}
-    const g=c.getContext('2d')
-    g.clearRect(0,0,256,64)
-    g.fillStyle='rgba(5,9,18,.82)';g.beginPath()
-    if(g.roundRect)g.roundRect(8,10,240,44,22);else g.rect(8,10,240,44)
-    g.fill();g.strokeStyle=color;g.lineWidth=3;g.stroke()
-    g.fillStyle=color;g.beginPath();g.arc(37,32,7,0,Math.PI*2);g.fill()
-    g.fillStyle='#f5f8ff';g.font='700 26px Pretendard, Arial, sans-serif';g.textAlign='center';g.textBaseline='middle'
-    g.fillText(text||'게스트',146,33,174)
-    if(texture){texture.needsUpdate=true;return texture}
-    const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=false;tex.minFilter=T.LinearFilter;return tex
-  }
+  const plates=[]
   function dropGhost(id){
     const g=ghosts.get(id);if(!g)return
     g.marker.remove()
@@ -457,8 +450,8 @@ export async function createGame(view,options,events){
     scene.remove(g.rig.group);g.rig.dispose();g.label.material.map?.dispose();g.label.material.dispose();ghosts.delete(id)
   }
   function paintGhost(g,player){
-    g.caption=null;g.name=player.name||'게스트';g.color=player.color||'#ffb923';g.slot=player.slot??0
-    g.label.material.map?.dispose();g.label.material.map=labelMap(g.name,g.color);g.label.material.needsUpdate=true
+    g.shownRank=null;g.name=player.name||'게스트';g.color=player.color||'#ffb923';g.slot=player.slot??0
+    g.label.material.map?.dispose();g.label.material.map=driverPlate(g.name,g.color,g.rank);g.label.material.needsUpdate=true
     g.rig.material.color.set(g.color);if(!solid)g.rig.material.emissive.set(g.color)
     g.marker.setAttribute('fill',g.color)
   }
@@ -482,12 +475,12 @@ export async function createGame(view,options,events){
         rig.group.updateMatrixWorld=visibleMatrices
         if(solid)reflective(rig.group)
         for(const child of rig.group.children)if(child.isGroup)child.updateMatrixWorld=visibleMatrices
-        const label=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false,toneMapped:false}))
-        label.position.set(0,2.15,0);label.scale.set(2.05,.52,1);label.renderOrder=9;rig.group.add(label)
+        const label=new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:true,toneMapped:false}))
+        label.position.set(0,1.92,0);label.scale.set(2.05,.52,1);label.renderOrder=9;rig.group.add(label)
         rig.group.visible=false;scene.add(rig.group)
         const marker=document.createElementNS('http://www.w3.org/2000/svg','circle')
         marker.setAttribute('r','4.6');marker.setAttribute('hidden','');mapRivals.append(marker)
-        g={rig,label,marker,motion:new MotionBuffer(length)};ghosts.set(id,g)
+        g={rig,label,plate:{label},marker,motion:new MotionBuffer(length)};ghosts.set(id,g)
       }
       if(g.name!==p.name||g.color!==p.color||g.slot!==p.slot)paintGhost(g,p)
     }
@@ -500,7 +493,7 @@ export async function createGame(view,options,events){
   const cameraForward=new T.Vector3(),relative=new T.Vector3()
   function updateGhosts(now,delta,economical){
     camera.getWorldDirection(cameraForward)
-    if(timingPanel.hidden)towerRect=null
+    if(timingPanel.hidden||!options.leaderboard)towerRect=null
     else if(!towerRect&&ghosts.size){
       // Invalidate on a layout change, not on every frame or telemetry update.
       towerRect=timingPanel.getBoundingClientRect()
@@ -508,6 +501,7 @@ export async function createGame(view,options,events){
     }
     let changed=false
     const tangent=Math.tan(camera.fov*Math.PI/360),cone=1/Math.sqrt(1+tangent*tangent*(1+camera.aspect**2))
+    const plateHeight=clamp(16/(canvasRect?.height||window.innerHeight),.023,.038)
     const pixels=Math.min(options.quality==='high'?Infinity:900,renderer.domElement.height)
     const projectionScale=1440*tangent/Math.max(1,pixels)*(economical?1.75:options.quality==='auto'?1.25:1)
     let nearest=70,across=0,along=70,speed=0,wake=0
@@ -566,16 +560,14 @@ export async function createGame(view,options,events){
         if(g.rig.group.visible)changed=true
         g.rig.group.visible=false;continue
       }
-      if(g.bot){g.rank=g.bot.rank;g.label.visible=gap<39&&gap>5&&s!==c.s}
-      if(g.label.visible&&now>=(g.nextLabel||0)){
-        g.nextLabel=now+300
-        const caption=(g.rank?'P'+g.rank+' ':'')+g.name+' '+Math.round(gap)+'m'
-        if(caption!==g.caption){labelMap(caption,g.color,g.label.material.map);g.caption=caption}
-        const scale=clamp(gap/19,1,8)
-        g.label.scale.set(2.4*scale,.6*scale,1)
+      if(g.bot)g.rank=g.bot.rank
+      g.label.visible=options.driverTags&&gap>3.5&&gap<105&&distance>3
+      if(g.label.visible&&g.rank!==g.shownRank){
+        driverPlate(g.name,g.color,g.rank,g.label.material.map)
+        g.shownRank=g.rank
       }
       const fade=clamp((gap-1.9)/2.9,0,1)
-      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade*Math.exp(-((gap*env.rainFog)**2))
+      g.rig.material.opacity=solid?1:.46*fade;g.label.material.opacity=fade*clamp((105-gap)/27,0,1)*Math.exp(-((gap*env.rainFog)**2))
       if(!g.rig.group.visible||g.rig.group.position.distanceToSquared(ghostAt)>.000001)changed=true
       const hd=heading(s)+yaw
       ghostFront.set(Math.cos(hd),(at(s+2,0,0,samplePoint).y-at(s-2,0,0,samplePoint).y)*.25,Math.sin(hd)).normalize()
@@ -591,10 +583,28 @@ export async function createGame(view,options,events){
         g.rig.group.rotateZ(motion.air?.roll||motion.airRoll||0)
         g.rig.group.translateY(-.36);g.rig.group.position.y+=elevation
       }
-      if(towerRect&&g.label.visible){
+      if(g.label.visible){
         tagPosition.copy(g.label.position).applyQuaternion(g.rig.group.quaternion).add(g.rig.group.position)
         tagPosition.applyMatrix4(camera.matrixWorldInverse)
-        g.label.material.opacity*=labelClearance(tagPosition,g.label.scale,tangent,canvasRect,towerRect)
+        const rect=g.plate,depth=-tagPosition.z
+        if(depth<=1)g.label.visible=false
+        else{
+          rect.axis=rect.x=tagPosition.x/(2*depth*tangent);rect.y=tagPosition.y/(2*depth*tangent)
+          rect.h=plateHeight*clamp(1.22-gap*.004,.8,1.18)
+          rect.w=rect.h*g.label.material.map.image.width/56
+          // Keep the names of cars in the slipstream clear of the centre stay.
+          const reach=rect.w*.5+.023
+          if(drivingView==='cockpit'&&Math.abs(rect.x)<reach){
+            const shift=(rect.x<0?-reach:reach)-rect.x
+            g.label.center.x=.5-shift/rect.w
+            rect.x+=shift;tagPosition.x+=shift*2*depth*tangent
+          }else g.label.center.x=.5
+          rect.depth=depth
+          g.label.scale.set(rect.w*depth*2*tangent,rect.h*depth*2*tangent,1)
+          if(towerRect)g.label.material.opacity*=labelClearance(tagPosition,g.label.scale,tangent,canvasRect,towerRect)
+          if(g.label.material.opacity>.05&&Math.abs(rect.x)<camera.aspect*.5&&Math.abs(rect.y)<.49)plates.push(rect)
+          else g.label.visible=false
+        }
       }
       g.rig.group.visible=true
       g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out,g.bot?.discs)
@@ -606,6 +616,7 @@ export async function createGame(view,options,events){
       }
     }
     rival(across,along,speed,speed-c.speed)
+    arrangePlates(plates)
     return {wake,changed}
   }
   function tunnelDepth(s){return monaco?galleryCover(s):pitCover(s,c.x)}
@@ -694,7 +705,7 @@ export async function createGame(view,options,events){
     const settle=viewMode===drivingView
     const dt=repair?0:Math.min(delta,.09),amount=settle?-Math.expm1(-dt/.064):1
     const lean=head*cameraBank(c.load,c.bodyRoll,viewMode,c.speed)
-    gaze=cornerLook(gaze,c,dt,inside&&settle&&head>0&&!gridLocked&&!repair)
+    gaze=cornerLook(gaze,c,dt,(inside||viewMode==='tcam')&&settle&&head>0&&!gridLocked&&!repair)
     const flyingChase=c.air&&viewMode==='chase'
     if(flyingChase)roadAttitude(s,x,c.yaw,0,roadPose)
     mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
@@ -749,9 +760,10 @@ export async function createGame(view,options,events){
       camera.rotateY(-head*gaze)
       camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.66+jolt*.55+shake*.08);camera.rotateZ(roll)
     }else if(viewMode==='tcam'){
-      camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6)
+      camera.position.copy(p).addScaledVector(front,-.253-.019*pull).addScaledVector(bank,1.186+shake*.48+jolt*.54+head*motion*c.heave*.22)
       camera.lookAt(focus.copy(camera.position).addScaledVector(direction,22).addScaledVector(up,-.39))
-      camera.rotateZ(roll*.3);camera.rotateX(jolt*.6+shake*.08+suspension*.67)
+      camera.rotateY(-head*gaze*.45)
+      camera.rotateZ(roll*.85);camera.rotateX(-.092+roadPose.preview*.4+jolt*.52+shake*.06+suspension*.76)
     }else if(viewMode==='hood'){
       // Mount the front-nose camera at the tip of the nose, above the front
       // wing and clear of the halo and bodywork.
@@ -839,8 +851,9 @@ export async function createGame(view,options,events){
       meter?.begin()
       const shadowMs=software?43:busy?50:coarse&&options.quality!=='high'?33:options.quality!=='high'&&(ghosts.size>5||frameRate.scale<.95)?24:0
       if(!running||!economical&&now-lastShadow>=shadowMs){renderer.shadowMap.needsUpdate=true;lastShadow=now}
-      const reflection=options.quality==='high'?2:economical||busy||limited||coarse||frameRate.scale<.95?0:1
-      if(settle||warming)chunks.reflect(renderer,camera,p,bank,now,reflection,false,eased?66:undefined)
+      const reflection=options.quality==='high'?2:economical||busy?0:1
+      const gap=eased||reflection===1&&(limited||coarse||frameRate.scale<.95)?48:undefined
+      chunks.reflect(renderer,camera,p,bank,now,reflection,!settle,gap)
       // One face of the surroundings per frame feeds paint, mirrors and glass.
       const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
       live.update(car.position,now,busy?0:mirrors,env.night,eased?30:undefined,tunnel)
@@ -859,6 +872,7 @@ export async function createGame(view,options,events){
       }
     }
     view.root.classList.toggle('cockpit',inside)
+    view.root.classList.toggle('onboard',viewMode==='tcam')
     const speed=String(Math.round(Math.abs(v)*3.6))
     if(view.speed.textContent!==speed)view.speed.textContent=speed
     if(view.gear.textContent!==gear)view.gear.textContent=gear

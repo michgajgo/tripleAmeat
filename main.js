@@ -21,7 +21,7 @@ icons()
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
-const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
+const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
 Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
@@ -32,7 +32,7 @@ let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
 try{
   const prefs=JSON.parse(localStorage.getItem('triple-settings')||'{}')
-  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
+  for(const key of ['muted','precision','autoBrake','durability','flags','line','haptic','meter','mini','leaderboard','driverTags','fixTime','fixWeather'])if(key in prefs)options[key]=!!prefs[key]
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
@@ -178,6 +178,10 @@ let raceMode='attack',solid=true,solo=null
 const tower=$('#raceTower'),levels=['보통','상급','프로']
 race.classList.toggle('phone',phone)
 const showTiming=timingTower(tower,phone)
+function setLeaderboard(){
+  race.classList.toggle('noTiming',!options.leaderboard)
+}
+setLeaderboard()
 function flagChoice(on,locked=false){
   return `<button type="button" class="prefRow prefToggle flagChoice" role="switch" data-toggle="flags" aria-checked="${on}" ${locked?'disabled':''}><span>황색기 <small>${locked?'방장 설정':'VSC · 세이프티 카'}</small></span><span class="switch" aria-hidden="true"></span></button>`
 }
@@ -537,6 +541,8 @@ function settings(reset=false){
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
       ${flip('mini','미니맵',options.mini)}
+      ${flip('leaderboard','리더보드 · 주행 순위',options.leaderboard)}
+      ${flip('driverTags','상대 차량 순위와 이름',options.driverTags)}
       ${flip('meter','프레임 수 표시',options.meter)}
       <p class="hint">자동 품질은 120 FPS를 우선하고, 어려우면 60 FPS를 목표로 해상도와 세부 표현을 조절해요. 고화질은 60 FPS가 안 나올 때만 주변 반사와 먼 배경부터 줄이고 해상도는 마지막에 조금 낮춰요. 실제 주행 프레임은 기기와 화면 주사율에 따라 최대 240 FPS예요.</p>
     </section>
@@ -607,6 +613,7 @@ function settings(reset=false){
       if(state&&multi.role==='host')multi.broadcastEnv(state)
     }else{
       options[key]=!options[key];b.setAttribute('aria-checked',String(options[key]));save()
+      if(key==='leaderboard')setLeaderboard()
       if(key==='durability')game?.syncDurability()
     }
   }
@@ -625,6 +632,7 @@ function confirmReset(){
     Object.assign(options,defaults,{team:options.team})
     listenTilt(false)
     save()
+    setLeaderboard()
     game?.resetQuality()
     game?.syncDurability()
     if(multi.role==='host')multi.setFlags(options.flags)

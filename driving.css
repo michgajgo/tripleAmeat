@@ -144,7 +144,7 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
 @media(prefers-reduced-motion:reduce){.mpLoading .spin{animation:none}}
 
 /* Track */
-#race{background:#20232b;touch-action:none;--pad-size:clamp(78px,11.5vw,138px);--gas-h:clamp(90px,13.3vw,154px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
+#race{background:#20232b;touch-action:none;--pad-size:clamp(70px,9.5vw,116px);--gas-h:clamp(82px,11.5vw,134px);--steer-h:var(--pad-size);--pad-left:max(2.8vw,env(safe-area-inset-left));--pad-right:max(2.8vw,env(safe-area-inset-right));--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.35vw;--hud-bottom:calc(var(--pad-bottom) + var(--gas-h) + 14px)}
 #world{width:100%;height:100%;display:block}
 
 .hud{position:absolute;top:max(3vh,env(safe-area-inset-top));left:max(2.6vw,env(safe-area-inset-left));right:max(2.6vw,env(safe-area-inset-right));display:flex;gap:10px;align-items:center;z-index:5}
@@ -200,14 +200,14 @@ input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px;border
   #boost svg{width:14px}
 }
 @media(orientation:portrait){
-  #race{--pad-size:clamp(62px,19vw,114px);--gas-h:clamp(82px,22.5vw,132px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
+  #race{--pad-size:clamp(59px,17vw,99px);--gas-h:clamp(73px,20vw,117px);--pad-bottom:max(4.5%,env(safe-area-inset-bottom));--pad-gap:1.8vw}
   #minimap{width:27vw}.hud{gap:6px}#chrono{gap:8px}#fps{font-size:11px;padding:5px}
   #chase{--delta:21vw;font-size:clamp(18px,4.2vw,30px)}
   #race.cockpit #chase{--delta:21vw}
   #pitLimit{top:3.5%}
 }
 @media(max-width:620px) and (orientation:landscape){
-  #race{--pad-size:clamp(60px,18.5vh,80px);--gas-h:clamp(72px,22vh,98px);--pad-gap:1.4vw}
+  #race{--pad-size:clamp(55px,16.4vh,73px);--gas-h:clamp(65px,20vh,88px);--pad-gap:1.4vw}
   #chase{--delta:24vw;font-size:16px}
   .pads button{font-size:14px}
 }
