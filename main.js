@@ -7,7 +7,7 @@ import {active,appleTouch,enter,guide,installed,leave,supported} from './full-sc
 import {unlock} from './engine.js'
 import {tyres} from './tyres.js'
 import {raceLaps,localGridSize} from './standings.js'
-import {timingTower} from './timing-tower.js'
+import {timingTower,phoneDisplay,phoneRanks} from './timing-tower.js'
 import {createMultiplayer,driverName,normalizeCode,CODE_LENGTH} from './multiplayer.js'
 
 if(import.meta.env.PROD&&'serviceWorker' in navigator){
@@ -24,9 +24,9 @@ const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
 Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false})
 const options={...defaults}
-// Only the pause board is shortened. Peer storage and the 20-car race tower
-// still hold their full records, including the owner's personal best.
-const shownRanks=navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<600?5:rankLimit
+// Limit the display only. All timing, saved records and final results remain intact.
+const phone=phoneDisplay(navigator,screen)
+const shownRanks=phone?phoneRanks:rankLimit
 const CAMERAS=['cockpit','tcam','hood','chase'],QUALITIES=['auto','high','medium','low']
 let best=0,game,loading=true,timer,joinDraft=''
 const save=()=>{try{localStorage.setItem('triple-settings',JSON.stringify(options))}catch{}}
@@ -176,7 +176,8 @@ panel.onclick=e=>{if(e.target!==panel)return;const b=panel.getBoundingClientRect
 /* Multiplayer ---------------------------------------------------------- */
 let raceMode='attack',solid=true,solo=null
 const tower=$('#raceTower'),levels=['보통','상급','프로']
-const showTiming=timingTower(tower)
+race.classList.toggle('phone',phone)
+const showTiming=timingTower(tower,phone)
 function flagChoice(on,locked=false){
   return `<button type="button" class="prefRow prefToggle flagChoice" role="switch" data-toggle="flags" aria-checked="${on}" ${locked?'disabled':''}><span>황색기 <small>${locked?'방장 설정':'VSC · 세이프티 카'}</small></span><span class="switch" aria-hidden="true"></span></button>`
 }
@@ -261,6 +262,10 @@ const multi=createMultiplayer({
         const p=state.players.find(p=>p.id===row?.id)
         if(p)drivers.push({id:p.id,name:p.name,color:p.color,self:row===own,tyre:row.tyre,pit:row.pit,finish:row.finish,ahead:row.ahead})
       }
+      if(phone){
+        board.hidden=true
+        return showTiming(drivers,rows[0].lap,env.laps)
+      }
       const info=[env.solid?'충돌':'고스트']
       if(ping!=null)info.push(`${ping} ms · ${loss}% 손실`)
       if(Array.isArray(own.splits))own.splits.slice(0,3).forEach((ms,i)=>info.push(`S${i+1}  ${seconds(ms)}`))
@@ -270,14 +275,20 @@ const multi=createMultiplayer({
     }
     tower.hidden=true
     const lines=[(rows[0]?.finish?'🏁 ': '')+(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(env.solid?' · 충돌':' · 고스트')+(ping===null?'':' · '+ping+' ms · '+loss+'% 손실')]
+    const small=phone&&!complete
+    if(small){
+      const place=rows.indexOf(own)+1
+      lines[0]=(env.mode==='attack'?'TIME ATTACK':(env.laps||1)+' LAP')+(place?'  ·  나 '+place+'위':'')
+    }
     for(const [i,row] of rows.entries()){
+      if(small&&i>=phoneRanks)break
       const p=state.players.find(p=>p.id===row?.id)
       if(!p)continue
       const gap=row.finish?(i?'+'+seconds(row.gap)+'s':seconds(row.finish)+'s'):i?(row.interval!=null?'+'+seconds(row.interval)+'s':'+'+Number(row.gap)+'m'):''
       lines.push('P'+(i+1)+' '+(row===own?'나':p.name)+'  L'+Number(row.lap)+'  '+gap)
     }
-    if(Array.isArray(own?.splits))own.splits.slice(0,3).forEach((ms,i)=>lines.push('S'+(i+1)+'  '+seconds(ms)))
-    if(own?.best)lines.push('BEST '+seconds(own.best))
+    if(!small&&Array.isArray(own?.splits))own.splits.slice(0,3).forEach((ms,i)=>lines.push('S'+(i+1)+'  '+seconds(ms)))
+    if(!small&&own?.best)lines.push('BEST '+seconds(own.best))
     board.classList.toggle('podium',complete)
     if(complete){
       lines.unshift('최종 결과')
@@ -785,7 +796,7 @@ function pause(){
       <button id="guide"><i data-lucide="gamepad-2"></i>조작법</button>
       <button id="restart"><i data-lucide="rotate-ccw"></i>다시 시작</button>
     </div>
-    <section class="ranking" id="rankings" aria-labelledby="rankTitle">
+    <section class="ranking${phone?' phone':''}" id="rankings" aria-labelledby="rankTitle">
       <div class="rankHead">
         <h3 id="rankTitle"><i data-lucide="trophy"></i>랭킹보드</h3>
         <select id="rankCourse" aria-label="랭킹 코스">

@@ -1,17 +1,9 @@
 import {Vector3} from 'three'
-import {circuit,monaco,yas,silverstone} from './circuit.js'
-import {at,heading,tracksideX,nearRoad} from './track.js'
+import {monaco,yas} from './circuit.js'
+import {at,heading,nearRoad} from './track.js'
 import {occupiedByBuilding} from './buildings/index.js'
 
-// Signed chainage (metres). These are scenery placements, not race traffic.
-// Keep a rigid frame per vehicle even when its two ends face different bends.
-const transporters={
-  spa:[500,760,1350,-2030,3210,-4020,5500,-6370],
-  monaco:[-250,-380,-910],
-  yas:[370,920,1830,-1960,2700,3090,3350,-4950],
-  suzuka:[520,690,-1060,1420,-1990,2750,3180,-4360,5250],
-  silverstone:[5088,5108,5128,5148,5168,5188,5208,5228,5368,5388,5408,5428,5488,5508,5528,5548]
-}[circuit]
+// Signed berth stations in metres, positive on the right bank.
 const quays=monaco?[
   [-1924,18,29],[-1960,18,31],[-1996,18,25],[-2044,19,22],
   [-2128,17,26],[-2164,17,28],[-2320,18,26],[-2354,19,23],
@@ -24,23 +16,16 @@ const quays=monaco?[
   [-4580,26,32],[-4624,26,29],[-4484,58,38],[-4554,61,43],[-4634,56,42]
 ]:[]
 const white=0xf2f4f3,dark=0x17222e,glass=0x23405a,alloy=0xaebcc8,coal=0x13171c
-const tint=[0x15385c,0x176c76,0x9f2437,0xc1662c,0x354454,0xd3d7db]
-function frame(s,x,y,scale=1,dir=1,grade=0){
+function frame(s,x,y,scale=1,dir=1){
   const origin=at(s,x),a=heading(s),c=Math.cos(a),d=Math.sin(a),side=Math.sign(x)
   return (u,h,z)=>new Vector3(origin.x+scale*(c*z*dir-d*u*side),
-    y+scale*(h+z*dir*grade),origin.z+scale*(d*z*dir+c*u*side))
+    y+scale*h,origin.z+scale*(d*z*dir+c*u*side))
 }
 
 const plan=new Map()
 function add(s,item){
   if(!plan.has(s))plan.set(s,[])
   plan.get(s).push(item)
-}
-for(const [i,distance] of transporters.entries()){
-  const s=Math.abs(distance),a=Math.sign(distance),x=a*(monaco?14:silverstone?27.9:20)
-  if(Math.abs(tracksideX(s,x)-x)>.24||[-8,0,8].some(k=>occupiedByBuilding(at(s+k,x),2.4)||nearRoad(at(s+k,x),monaco?10:15)))continue
-  const y=at(s,x).y+(silverstone?.26:monaco||yas?.08:.91)
-  add(s,{s,x,y,kind:'truck',a,index:i})
 }
 for(const [i,[distance,offset,size]] of quays.entries()){
   const s=Math.abs(distance),a=Math.sign(distance),x=a*offset,y=yas?.5:2.48
@@ -52,15 +37,11 @@ for(const [i,[distance,offset,size]] of quays.entries()){
   add(s,{s,x,y,kind:'yacht',a,index:i,size})
 }
 export const fleet=[...plan.values()].flat()
-export function serviceLot(s,a){
-  return transporters.some(m=>Math.sign(m)===a&&Math.abs(Math.abs(m)-s)<14)
-}
 
-// Emit into the terrain batch. No per-wheel draws or per-frame JS animation.
+// The hull and all its fittings share a single mooring phase.
 function model(q,p,motion){
   function panel(a,b,c,d,col,id=0){
-    if(motion!==undefined)q(a,b,c,d,id===8?31:id===16?32:30,col,motion,0,motion,1)
-    else q(a,b,c,d,id,col)
+    q(a,b,c,d,id===8?31:id===16?32:30,col,motion,0,motion,1)
   }
   function wall(x,y,Y,z,Z,col,id=0){
     panel(p(x,y,z),p(x,y,Z),p(x,Y,Z),p(x,Y,z),col,id)
@@ -83,64 +64,6 @@ function model(q,p,motion){
     for(const r of [n,n.clone().cross(axis)])panel(a.clone().sub(r),a.clone().add(r),b.clone().add(r),b.clone().sub(r),col)
   }
   return {panel,wall,front,deck,box,rail}
-}
-
-function hauler(q,{s,x,y,index}){
-  const slope=(at(s+9,x).y-at(s-9,x).y)/18
-  const p=frame(s,x,y,1,index%3?1:-1,slope)
-  const {panel,wall,front,deck,box,rail}=model(q,p)
-  const paint=tint[index%tint.length],accent=index%2?0xffc456:0x3ddad0
-  // Concrete service apron, chassis rails, side skirts and reflective tape.
-  if(!silverstone){
-    box(-3.28,3.1,-5,-.024,-10.45,10.45,0x666d70)
-    deck(-2.81,-2.67,-.01,-10.45,10.45,white)
-    for(const z of [-9.2,9.1])deck(-2.8,2.3,-.01,z,z+.11,white)
-  }
-  deck(-1.46,1.46,.004,-8,8,0x45474b)
-  box(-.88,.88,.38,.93,-7.88,7.66,coal)
-  box(-1.27,1.27,1.16,4.04,-8.16,4.7,paint)
-  deck(-1.28,1.28,4.06,-8.16,4.7,0xe0e6ed)
-  for(const side of [-1,1]){
-    const w=side*1.28
-    wall(w,.47,1.16,-3.55,2.02,dark)
-    wall(w,1.17,1.26,-8.16,4.7,alloy)
-    wall(w,3.96,4.045,-8.16,4.7,white)
-    for(let k=0;k<9;k++)wall(w,1.31,1.363,-8.02+1.42*k,-6.81+1.42*k,0xffce55)
-    for(let k=0;k<3;k++){
-      const z=-6.7+k*1.24
-      panel(p(w,1.64,z),p(w,1.64,z+.75),p(w,3.72,z+3.48),p(w,3.72,z+2.73),k===2?accent:white)
-    }
-    wall(w,2.41,2.49,-.32,4.66,accent)
-    for(let k=0;k<3;k++)wall(w,2.63+k*.16,2.73+k*.16,.18+k*.6,4.66,white)
-    // Curved wheel barrels, recessed rims, tyres, hubcaps and wheel nuts.
-    for(const z of [-6.82,-5.56,-4.3,2.87,4.19,6.96]){
-      const v=(k,r,u)=>p(side*u,.54+r*Math.cos(k*Math.PI/7),z+r*Math.sin(k*Math.PI/7))
-      for(let k=0;k<14;k++){
-        panel(v(k,.535,.89),v(k+1,.535,.89),v(k+1,.535,1.24),v(k,.535,1.24),coal)
-        panel(v(k,.535,1.24),v(k+1,.535,1.24),v(k+1,.32,1.26),v(k,.32,1.26),0x282c30)
-        panel(v(k,.31,1.26),v(k+1,.31,1.26),v(k+1,.13,1.265),v(k,.13,1.265),k%2?alloy:0x7a8591)
-        panel(v(k,.13,1.265),v(k+1,.13,1.265),v(k+1,0,1.3),v(k,0,1.3),0x414855)
-      }
-    }
-    // The glass slopes with the cab roof. Mirror stalks carry separate housings.
-    wall(side*1.235,1.12,3.55,5.15,7.63,paint)
-    panel(p(w,2.03,5.92),p(w,1.84,7.96),p(w,3.22,7.7),p(w,3.22,5.92),glass,8)
-    wall(w,1.67,1.74,5.89,6.28,alloy)
-    rail(p(w,2.99,7.57),p(side*1.58,3.05,7.86),.09,dark)
-    box(side*1.46,side*1.66,2.12,3.13,7.75,8.05,coal)
-    for(const z of [5.88,7.82])rail(p(w,1.2,z),p(w,3.43,z-.12),.072,paint)
-    front(side*.72,side*1.16,.72,1.02,8.18,white)
-    front(side*.86,side*1.2,.49,.63,8.18,0xff9d31)
-    front(side*.85,side*1.23,.84,1.04,-8.21,0xc01c29)
-  }
-  box(-1.23,1.23,1.12,1.89,5.13,8.1,paint)
-  box(-1.21,1.21,.4,1.15,7.61,8.13,paint)
-  panel(p(-1.23,1.88,8.11),p(1.23,1.88,8.11),p(1.23,3.22,7.7),p(-1.23,3.22,7.7),glass,8)
-  panel(p(-1.24,3.22,7.7),p(1.24,3.22,7.7),p(1.24,4,5.32),p(-1.24,4,5.32),paint)
-  front(-1.2,1.2,3.18,3.39,7.77,dark)
-  front(-.8,.8,.53,1.64,8.15,coal)
-  for(let k=0;k<7;k++)front(-.76,.76,.59+k*.146,.633+k*.146,8.17,alloy)
-  for(const u of [-1.18,-.59,0,.59,1.18])rail(p(u,1.22,-8.2),p(u,4,-8.2),.055,alloy)
 }
 
 function yacht(q,{s,x,y,size,index}){
@@ -214,5 +137,5 @@ function yacht(q,{s,x,y,size,index}){
 
 export function trackVehicles(s,q){
   const items=plan.get(s)
-  if(items)for(const item of items)(item.kind==='truck'?hauler:yacht)(q,item)
+  if(items)for(const item of items)yacht(q,item)
 }

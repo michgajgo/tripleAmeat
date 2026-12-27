@@ -322,8 +322,8 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 @media(orientation:landscape) and (max-height:545px){
   #race{--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:max(3dvh,env(safe-area-inset-bottom))}
   #raceTower{font-size:clamp(8px,2.55dvh,11px)}
-  #race:has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
-  #standings:not([hidden])~#powerPair{margin-left:80px}
+  #race:not(.phone):has(#raceTower:not([hidden])){--pad-left:calc(var(--tower-left) + clamp(100px,30.1dvh,130px) + 6px)}
+  #race:not(.phone) #standings:not([hidden])~#powerPair{margin-left:80px}
 }
 @media(max-aspect-ratio:3/4){
   #race.cockpit:has(#raceTower:not([hidden])) #chase{--delta:2vw;font-size:clamp(13px,3.5vw,18px)}
@@ -425,3 +425,37 @@ dialog{overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
 .fullGuide svg{width:1.15em;height:1.15em;vertical-align:-.2em}
 .fullGuide .quiet{font-size:14px;color:#b9c1cf}
 .fullActions button{width:100%;min-height:48px;border-radius:9px;border:1px solid #ffffff3d;background:#1c222d;color:#fff;font:inherit;font-weight:600}
+
+/* Fit seven positions above the left controls. Keep the steering pads in
+   the same place when switching from a time trial to a full grid. */
+#race.phone{
+  --tower-left:var(--pad-left);
+  --tower-top:max(calc(3dvh + 51px),calc(env(safe-area-inset-top) + 51px));
+  --tower-bottom:calc(max(4.5dvh,env(safe-area-inset-bottom)) + var(--steer-h) + 59px);
+}
+#race.phone #raceTower{
+  --row:min(1.72em,calc((var(--available) - 3.62em) / 7));
+  font-size:clamp(9px,min(3.25dvh,var(--available) / 14),12px);
+  width:12.3em;border-radius:.38em
+}
+.phone .towerTop{height:3.55em;gap:.3em}
+.phone .towerMark{font-size:.83em}
+.phone .towerLap{gap:.32em;font-size:.93em}
+.towerLap em{font-size:1em;font-style:normal;border-radius:.25em;padding:.16em .32em;background:#fafafa;color:#101320}
+#race.phone #standings:not(.podium){top:var(--tower-top);left:var(--tower-left);font-size:clamp(9px,2.7dvh,12px);line-height:1.37}
+@media(orientation:landscape) and (max-height:365px){
+  #race.phone .towerMark{display:none}
+  #race.phone .towerTop{height:1.95em;display:grid}
+  #race.phone #raceTower{--row:min(1.57em,calc((var(--available) - 2em) / 7))}
+}
+@media(orientation:landscape) and (max-height:315px){
+  #race.phone:has(#raceTower:not([hidden]),#standings:not([hidden])){--tower-left:max(1.4vw,env(safe-area-inset-left));--tower-bottom:3dvh;--pad-left:calc(var(--tower-left) + 121px)}
+  #race.phone #raceTower{font-size:9px}
+}
+@media(orientation:landscape) and (max-height:420px){
+  .ranking.phone{padding-block:7px}
+  .ranking.phone .rankColumns{height:20px}
+  .ranking.phone #rankList li{min-height:clamp(19px,5.4dvh,22px)}
+  .ranking.phone .personal{padding:5px 0}
+  .ranking.phone #rankList span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}

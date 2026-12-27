@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {gapText} from '../timing-tower.js'
+import {gapText,phoneDisplay,phoneRanks} from '../timing-tower.js'
 import {summary} from '../diagnostics.js'
 
 test('tower gaps stay within seven characters',()=>{
@@ -16,4 +16,15 @@ test('the performance panel averages frame time rather than instantaneous rates'
   assert.ok(Math.abs(s.fps-100000/(99*16+50))<1e-9)
   assert.equal(s.low,20)
   assert.equal(s.over33,1)
+})
+
+test('Phones show seven places in either orientation and tablets keep the full field',()=>{
+  assert.equal(phoneRanks,7)
+  const touch={maxTouchPoints:5}
+  for(const [width,height] of [[390,844],[896,414],[568,320],[599,1024]]){
+    assert.ok(phoneDisplay(touch,{width,height}))
+    assert.ok(!phoneDisplay({maxTouchPoints:0},{width,height}))
+  }
+  assert.ok(!phoneDisplay(touch,{width:600,height:960}))
+  assert.ok(!phoneDisplay(touch,{width:1024,height:768}))
 })

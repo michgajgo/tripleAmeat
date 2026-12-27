@@ -1,6 +1,6 @@
+import {treeCards} from './foliage.js'
 // Approximate road stations from the Silverstone OSM extract, in race direction.
 // Scenery is batched into the same two-metre sections as the racing surface.
-import {Vector3} from 'three'
 import {trackside as at,nearRoad,length,barrierX} from './track.js'
 import {occupiedByBuilding} from './buildings/index.js'
 
@@ -40,12 +40,7 @@ export function silverstoneScenery({quad,strip,wall,across,rand}){
     // Use the crowns of the broadleaf species for the hedgerows.
     const shade=.73+rand()*.35,green=rand()<.51?0xe1efa9:0xc8e2bc
     p.y-=bush?.58:.65
-    for(let j=0;j<2;j++){
-      const d=angle+j*Math.PI/2,dx=w*Math.cos(d),dz=w*Math.sin(d)
-      function leaf(side,y){return new Vector3(p.x+dx*side,p.y+y,p.z+dz*side)}
-      quad(leaf(-1,0),leaf(1,0),leaf(1,height),leaf(-1,height),
-        5,green,u+.001,bush?.36:0,u+.124,.998,shade*.73,shade)
-    }
+    treeCards(quad,p,height,w,angle,u*8,green,shade,bush?1:3,bush)
   }
   // Infield service crossings on Wellington and Hangar Straights.
   function crossing(s){
@@ -123,7 +118,6 @@ export function silverstoneScenery({quad,strip,wall,across,rand}){
   }
 
   // The pit entrance runs alongside the paddock rather than the lawn.
-  // Keep the parked race transporters clear of the wall and the Club apex.
   function paddock(s,t){
     strip(s,t,20.3,26,0,.24,10,0x7a7f82)
     strip(s,t,26,42,.24,.25,10,0x858785)

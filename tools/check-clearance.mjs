@@ -35,7 +35,7 @@ for(let slot=0;slot<10;slot++){
   }
 }
 const harbour=circuit==='monaco'||circuit==='yas'
-assert.ok(fleet.some(v=>v.kind==='truck'))
+assert.ok(fleet.every(v=>v.kind==='yacht'))
 assert.equal(fleet.some(v=>v.kind==='yacht'),harbour)
 if(harbour){
   const s=circuit==='monaco'?1640:5251,x=circuit==='monaco'?0:12.7

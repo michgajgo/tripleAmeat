@@ -19,7 +19,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
-import {roadAttitude} from './onboard.js'
+import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -220,7 +220,11 @@ export async function createGame(view,options,events){
   }
   const ratios={quality:.67,balanced:.58,speed:.50}
   const pictureScale=()=>Math.min(ratios[options.upscale]??1,options.quality==='auto'||options.quality==='high'?frameRate.scale:1)
+  const timingPanel=view.root.querySelector('#raceTower'),tagPosition=new T.Vector3()
+  let towerRect,canvasRect
+  if(window.ResizeObserver)new ResizeObserver(()=>{towerRect=null}).observe(timingPanel)
   function resize(){
+    towerRect=null
     if(inspection)return inspection.resize()
     minimap.toggleAttribute('hidden',!options.mini)
     const w=view.canvas.clientWidth,h=view.canvas.clientHeight
@@ -330,10 +334,9 @@ export async function createGame(view,options,events){
   view.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(running)events.pause()})
   view.canvas.addEventListener('webglcontextrestored',resize)
   const side=new T.Vector3(),front=new T.Vector3(),up=new T.Vector3(0,1,0),basis=new T.Matrix4()
-  const bank=new T.Vector3(),aim=new T.Vector3(),lag=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
+  const bank=new T.Vector3(),aim=new T.Vector3(),direction=new T.Vector3(),focus=new T.Vector3()
   const cockpit=makeCockpit(options.team)
-  const roadPose={grade:0,preview:0,gaze:0}
-  let gaze=0
+  const roadPose={grade:0,preview:0}
   car.add(cockpit.mesh);reflective(car)
   car.traverse(o=>{
     if(o.isLight)o.layers.enableAll()
@@ -497,6 +500,12 @@ export async function createGame(view,options,events){
   const cameraForward=new T.Vector3(),relative=new T.Vector3()
   function updateGhosts(now,delta,economical){
     camera.getWorldDirection(cameraForward)
+    if(timingPanel.hidden)towerRect=null
+    else if(!towerRect&&ghosts.size){
+      // Invalidate on a layout change, not on every frame or telemetry update.
+      towerRect=timingPanel.getBoundingClientRect()
+      canvasRect=view.canvas.getBoundingClientRect()
+    }
     let changed=false
     const tangent=Math.tan(camera.fov*Math.PI/360),cone=1/Math.sqrt(1+tangent*tangent*(1+camera.aspect**2))
     const pixels=Math.min(options.quality==='high'?Infinity:900,renderer.domElement.height)
@@ -582,6 +591,11 @@ export async function createGame(view,options,events){
         g.rig.group.rotateZ(motion.air?.roll||motion.airRoll||0)
         g.rig.group.translateY(-.36);g.rig.group.position.y+=elevation
       }
+      if(towerRect&&g.label.visible){
+        tagPosition.copy(g.label.position).applyQuaternion(g.rig.group.quaternion).add(g.rig.group.position)
+        tagPosition.applyMatrix4(camera.matrixWorldInverse)
+        g.label.material.opacity*=labelClearance(tagPosition,g.label.scale,tangent,canvasRect,towerRect)
+      }
       g.rig.group.visible=true
       g.rig.animate(delta,v,steer,brake,distance*projectionScale,tyres[motion.tyre],motion.drs,motion.rear||motion,damage,lift,out,g.bot?.discs)
       if(!elevation&&!service&&!motion.pit&&gap<150)sparks.scrape(g,delta,ghostAt,ghostSide,ghostFront,v,plankContact(s,v,false,env.wet))
@@ -606,7 +620,8 @@ export async function createGame(view,options,events){
     // Interpolate the constrained pose across both the lap seam and yaw wrap.
     const blend=gridLocked||!c.speed?0:1-acc/step
     const s=wrap(c.s+blend*(wrap(prevS-c.s+length/2)-length/2)),x=c.x+(prevX-c.x)*blend,v=Math.abs(c.speed)
-    const headingOffset=c.yaw+(c.condition.rotation||0)+blend*Math.atan2(Math.sin(prevYaw-c.yaw),Math.cos(prevYaw-c.yaw))
+    const yaw=viewHeading(c.s,c.yaw+(c.condition.rotation||0),prevS,prevYaw,blend)
+    const relative=yaw-heading(s),headingOffset=Math.atan2(Math.sin(relative),Math.cos(relative))
     const motion=reduced?0:Math.min(1,v/22)
     const road=c.air?0:motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
     const head=reduced?0:options.headMotion
@@ -642,7 +657,7 @@ export async function createGame(view,options,events){
     const adapt=exposure>renderer.toneMappingExposure?1.7:3.4
     renderer.toneMappingExposure+=(exposure-renderer.toneMappingExposure)*(delta?-Math.expm1(-delta*adapt):1)
     const exitLight=monaco&&!reduced?clamp(renderer.toneMappingExposure-exposure,-.33,.48)*env.day*(1-.6*env.rain):0
-    const p=at(s,x,.028,carPoint),yaw=heading(s)+headingOffset
+    const p=at(s,x,.028,carPoint)
     // The cloud over the road is over the car too: less sun, nearly the same sky.
     moveClouds(env,delta,reduced)
     const overhead=cloudShade(p.x,p.z)
@@ -676,28 +691,20 @@ export async function createGame(view,options,events){
         light.intensity=lampGain*falloff
       }
     }
-    // Two low-pass stages on a unit boom. Looking along the car's actual
-    // heading rather than a point down the circuit prevents hairpin snaps.
     const settle=viewMode===drivingView
-    const dt=repair?0:Math.min(delta,.07),amount=settle?-Math.expm1(-dt/(inside?.047:.099)):1
-    const lean=head*(inside?clamp(c.load*.042+c.bodyRoll*.85,-.061,.061):clamp(c.load*.014+c.bodyRoll*.68,-.032,.032))
-    gaze=inside?(settle?gaze+(roadPose.gaze-gaze)*-Math.expm1(-dt/.105):roadPose.gaze):0
-    aim.copy(front)
-    if(c.air&&viewMode==='chase'){
-      roadAttitude(s,x,c.yaw,0,roadPose)
-      aim.set(Math.cos(heading(s)+c.yaw),roadPose.grade,Math.sin(heading(s)+c.yaw)).normalize()
-    }else if(!inside){
-      aim.y+=roadPose.preview*(viewMode==='chase'?.36:.86);aim.normalize()
-    }
-    lag.lerp(aim,amount).normalize();direction.lerp(lag,amount).normalize()
+    const dt=repair?0:Math.min(delta,.09),amount=settle?-Math.expm1(-dt/.064):1
+    const lean=head*cameraBank(c.load,c.bodyRoll,viewMode,c.speed)
+    const flyingChase=c.air&&viewMode==='chase'
+    if(flyingChase)roadAttitude(s,x,c.yaw,0,roadPose)
+    mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
     roll+=(lean-roll)*amount
-    const spread=reduced?0:9*Math.pow(clamp(v/99,0,1),1.32)
+    const spread=reduced?0:6.5*Math.pow(clamp(v/99,0,1),1.32)
     zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.31:.19)):1)
     const thrust=head*clamp(c.accel/12,0,1)*clamp(v/6,0,1)
     pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.16:.29)):1)
     seat=inside&&head?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
     const pushBack=seat*head
-    const moving=direction.distanceToSquared(aim)>.000001||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
+    const moving=Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const hoist=hoistHeight(c.control?.hoist)
@@ -732,23 +739,22 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.052-pushBack*.039).addScaledVector(bank,.876+shake-pushBack*.005+head*motion*c.heave*.25).addScaledVector(side,roll*.32)
-      camera.lookAt(focus.copy(camera.position).add(front).addScaledVector(direction,.36))
+      camera.position.copy(p).addScaledVector(front,-.052-pushBack*.039).addScaledVector(bank,.876+shake-pushBack*.005+head*motion*c.heave*.25)
+      camera.lookAt(focus.copy(camera.position).add(direction))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
       const eyePitch=-.129+.032*clamp((camera.aspect-1.12)/.61,0,1)
-      camera.rotateY(-gaze)
-      camera.rotateX(eyePitch+roadPose.preview+suspension+jolt+shake*.11);camera.rotateZ(roll*.96)
+      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.66+jolt*.55+shake*.08);camera.rotateZ(roll)
     }else if(viewMode==='tcam'){
-      camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6).addScaledVector(side,roll*.16)
-      camera.lookAt(focus.copy(p).addScaledVector(direction,22).addScaledVector(up,.78))
+      camera.position.copy(p).addScaledVector(front,-.02-.085*pull).addScaledVector(up,1.17+shake*.7+jolt*.6)
+      camera.lookAt(focus.copy(camera.position).addScaledVector(direction,22).addScaledVector(up,-.39))
       camera.rotateZ(roll*.3);camera.rotateX(jolt*.6+shake*.08+suspension*.67)
     }else if(viewMode==='hood'){
       // Mount the front-nose camera at the tip of the nose, above the front
       // wing and clear of the halo and bodywork.
-      camera.position.copy(p).addScaledVector(front,2.5-.14*pull).addScaledVector(bank,.6+shake*.5+jolt*.45+2.5*suspension).addScaledVector(side,roll*.16)
-      camera.lookAt(focus.copy(p).addScaledVector(direction,24).addScaledVector(up,.52))
+      camera.position.copy(p).addScaledVector(front,2.5-.14*pull).addScaledVector(bank,.6+shake*.5+jolt*.45+2.5*suspension)
+      camera.lookAt(focus.copy(camera.position).addScaledVector(direction,21.5).addScaledVector(up,-.08))
       camera.rotateZ(roll*.36);camera.rotateX(jolt*.6+shake*.08+suspension)
     }else{
       const distance=8.65+Math.max(0,1.52-camera.aspect)*1.72+zoom*.087+pull*.84
@@ -823,7 +829,7 @@ export async function createGame(view,options,events){
     if(hadSparks||sparks.active||Math.abs(exitLight)>.005)dirty=true
     atmosphere.update(env,camera.position,delta,true,options.quality==='high'?eased>1?.75:1:0,inside,1-rainExposure(s,x),reduced,c,wake)
     if(wake>0&&inside||env.snowRate>.005)dirty=true
-    // Only drifting clouds change while parked on a dry grid. Input, lights
+    // Foliage and clouds still move while parked on a dry grid. Input, lights
     // and moving cars always get the next display frame.
     const idleRefresh=software?now-lastPaint>1000:now-lastPaint>100||envKey!==lastEnv
     if(repair||dirty||changed||moving||v!==0||smokeWasActive||glassWasActive||env.rain>.02||idleRefresh||lastCamera!==options.camera||c.impact>0||Math.abs(c.steer-lastSteer)>.0004){
@@ -926,7 +932,7 @@ export async function createGame(view,options,events){
   function simulate(duration){
     acc+=duration
     while(acc>=step){
-      prevS=c.s;prevX=c.x;prevYaw=c.yaw;advance(c,input,options,finishLap,pulse)
+      prevS=c.s;prevX=c.x;prevYaw=c.yaw+(c.condition.rotation||0);advance(c,input,options,finishLap,pulse)
       env.field?.wheels(c,c.s-1.58,c.x,c.speed,step,env)
       if(debris.hit(c)){foamSound(c.foam);pulse(.12,24)}
       const wheelHit=debris.hitWheel(c)

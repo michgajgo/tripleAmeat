@@ -6,6 +6,7 @@ import silverstone from './silverstone.json' with {type:'json'}
 import suzuka from './suzuka.json' with {type:'json'}
 import yas from './yas.json' with {type:'json'}
 import {circuit} from '../circuit.js'
+import {nearRoad} from '../track.js'
 import {ShapeUtils,Vector2,Vector3} from 'three'
 
 const sites={spa,monaco,suzuka,yas,silverstone}[circuit]
@@ -89,6 +90,25 @@ export function makeDistrict(quad){
       const at=(u,y,d)=>new Vector3(a.x+(b.x-a.x)*u/w+nx*d,y,a.z+(b.z-a.z)*u/w+nz*d)
       function band(y,Y,d,D,tint,l=.48,r=w-.48){
         quad(at(l,y,d),at(r,y,d),at(r,Y,D),at(l,Y,D),0,tint,0,0,1,1,glow)
+      }
+      // Ground-floor glass sits behind projecting jambs and a soffit. Only
+      // build entrances close enough to be seen from the road.
+      if(w>=10&&sill-base>2.45&&nearRoad(at(w/2,base,0),76)){
+        const mid=w/2,l=mid-2.35,r=mid+2.35,y=sill-.31
+        const metal=city?0x433a36:marina?0x38555a:0x35414f
+        quad(at(l,base,.05),at(r,base,.05),at(r,y,.05),at(l,y,.05),8,0x456374,0,0,4,1,.58,.85)
+        for(const u of [l,r]){
+          quad(at(u,base,.04),at(u,base,.48),at(u,y,.48),at(u,y,.04),0,0x5d676e)
+          band(base,y,.48,.48,metal,u-.11,u+.11)
+        }
+        for(const x of [-1.15,0,1.15])band(base,y,.11,.11,metal,mid+x-.046,mid+x+.046)
+        band(base+.04,base+.04,.04,.74,0x96999a,l-.22,r+.22)
+        band(base-.2,base+.04,.74,.74,0x555960,l-.22,r+.22)
+        band(y,y,.02,1.18,metal,l-.36,r+.36)
+        band(y,y+.18,1.18,1.18,city?0x94734c:0xb9c4c8,l-.36,r+.36)
+        band(y+.18,y+.18,.02,1.18,0x626970,l-.36,r+.36)
+        for(const u of [l-.36,r+.36])quad(at(u,y,.02),at(u,y,1.18),at(u,y+.18,1.18),at(u,y+.18,.02),0,metal)
+        quad(at(l,y-.025,.85),at(r,y-.025,.85),at(r,y-.025,1),at(l,y-.025,1),35,0xffe6bc)
       }
       if(city){
         if(i%3===0||floors<2)continue

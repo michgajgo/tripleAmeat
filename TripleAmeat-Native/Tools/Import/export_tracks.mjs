@@ -37,13 +37,14 @@ if(!id){
   }
   assert.ok(error<.00087)
   const {fleet,trackVehicles}=await import('../../../track-vehicles.js')
+  assert.ok(fleet.every(v=>v.kind==='yacht'))
   const pitSlots=Array.from({length:10},(_,slot)=>{
     const s=t.teamBox(slot)
     assert.ok(t.pitWall(s)&&t.inPitBox(s,t.pitCentre,s))
     return {slot,stationCm:s*100,lateralCm:t.pitCentre*100,centre:asCm(t.at(s,t.pitCentre))}
   })
   const meta={pitSlots,pitLimitKmh:t.pitLimitKmh,pitTargetHalfCm:t.targetHalf*100,
-    trucks:fleet.filter(f=>f.kind==='truck').length,yachts:fleet.filter(f=>f.kind==='yacht').length,
+    trucks:0,yachts:fleet.length,
     course:id,units:'cm',timingLine:t.timingLine*100,grid:asCm(t.at(t.grid.s,t.grid.x)),
     pitEntry:t.pitEntry*100,pitBox:t.pitStart*100,drs:t.drsZones.map(({start,end})=>[start*100,end*100])}
   // Separate pit centreline with continuous distance through the lap seam.
@@ -64,10 +65,18 @@ if(!id){
     assert.ok(xyz.flat().every(Number.isFinite))
     faces.push([material,colour,xyz])
   }
+  const {makeDistrict}=await import('../../../buildings/index.js')
+  makeDistrict(quad)
+  if(id==='spa'){
+    const {laSource}=await import('../../../spa-infield.js')
+    // Export the solid infield without the web renderer's textured tree cards.
+    laSource((a,b,c,d,kind,tint)=>{if(kind===2)quad(a,b,c,d,kind,tint)})
+  }
   precinct(quad)
   for(const s of new Set(fleet.map(f=>f.s)))trackVehicles(s,quad)
   if(id==='monaco')for(let s=1504;s<=1888;s+=64)for(const sign of [-1,1])tunnelFans(quad,s,sign)
-  writeFileSync(resolve(destination,id+'-landmarks.json'),JSON.stringify({course:id,units:'m',axis:'Z_UP',faces}))
+  writeFileSync(resolve(destination,id+'-landmarks.json'),JSON.stringify({course:id,units:'m',axis:'Z_UP',
+    attribution:'Building footprints © OpenStreetMap contributors (ODbL 1.0) https://www.openstreetmap.org/copyright',faces}))
   writeFileSync(resolve(destination,id+'.csv'),ribbon.join('\n')+'\n')
   writeFileSync(resolve(destination,id+'.json'),JSON.stringify(meta,null,2)+'\n')
   console.log(id,t.length,'stations; max error mm:',(error*1000).toFixed(3))
