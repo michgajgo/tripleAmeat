@@ -109,3 +109,12 @@ test('Fixing weather and time gives sunny noon; unlocking resumes the normal flo
   for(let t=0;t<WEATHER_MAX+1;t+=1){if(c.advance(1).weather!=='clear'){changed=true;break}}
   assert.ok(changed,'weather should start changing again after unlock')
 })
+
+test('Western sunset fades through rose into night, with less colour under storm clouds',()=>{
+  const at=(hour,weather='clear')=>createConditions({time:hour/24,weather}).advance(0)
+  for(const h of [6,12,17,20,23])assert.equal(at(h).rose,0)
+  const gold=at(17.5),pink=at(18.12)
+  assert.ok(pink.rose>.6&&pink.rose>at(18.12,'storm').rose)
+  assert.ok(pink.skyTint[2]>gold.skyTint[2]&&pink.fogColor[2]>pink.fogColor[1]&&gold.fogColor[2]<gold.fogColor[1])
+  assert.ok(Math.abs(at(17.999).rose-at(18.001).rose)<.02)
+})

@@ -70,14 +70,16 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
     const direct=smoothstep(-.012,.22,elev)
     const dusk=smoothstep(-.19,.025,elev)*(1-smoothstep(.025,.38,elev))
     const twilight=dusk*(1-.81*cloud)
+    // After the western sun reaches the horizon, the higher clouds stay lit.
+    const rose=time>.5?twilight*(1-smoothstep(-.045,.072,elev)):0
     const night=1-day
     const lightLevel=(.23+.77*day)*(1-.28*cloud)*(1-.16*rain)
     const skyTint=mix3([.66,.76,1.06],[1-.09*rain,1-.045*rain,1],day)
-    const warm=mix3(skyTint,[1.09,.84,.68],twilight*.67)
+    const warm=mix3(mix3(skyTint,[1.09,.84,.68],twilight*.67),[1.08,.76,.91],rose*.76)
     const dark=1-smoothstep(.012,.16,elev),rainy=smoothstep(.025,.19,rain+snowRate),lamp=Math.max(dark,rainy)
     const fogDay=mix3([.77,.854,.935],[.475,.523,.59],clamp(cloud*.54+rain*.51,0,1))
     const horizon=mix3([.057,.081,.137],fogDay,day)
-    const fogColor=mix3(horizon,[.88,.554,.374],twilight*.66)
+    const fogColor=mix3(mix3(horizon,[.88,.554,.374],twilight*.66),[.94,.51,.69],rose*.77)
     const transmission=direct*(1-.94*cloud**1.8)*(1-.55*rain)
     const fogExtinction=.0102*smoothstep(.25,1,rain)+.014*snowRate**1.23
     return {
@@ -86,7 +88,7 @@ export function createConditions({random=Math.random,time=8/24,weather='clear',f
       snowRate,snowCover,iceRisk,roadTemp,slush,seed,airTemp:temperature(snowRate,transmission,rain),
       visibility:Math.min(1000,1.73/Math.max(.001,fogExtinction)),fogExtinction,
       sunDir:[raw[0]/len,raw[1]/len,raw[2]/len],sunElevation:elev,
-      day,night,dusk,lightLevel,skyTint:warm,
+      day,night,dusk,rose,lightLevel,skyTint:warm,
       sunIntensity:2.47*transmission,
       sunColor:mix3([1,.95,.895],[1,.535,.24],twilight),
       hemiIntensity:(.47+.51*day)*(1+.19*cloud-.25*rain),

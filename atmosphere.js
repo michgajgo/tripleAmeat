@@ -7,7 +7,7 @@ const skyVert=`varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`
 
 const skyFrag=`uniform vec3 sunDir,sunColor,fogColor;
-uniform float daylight,dusk,cloud,rain,night,uDetail,probe;
+uniform float daylight,dusk,rose,cloud,rain,night,uDetail,probe;
 varying vec3 vDir;
 ${cloudPattern}
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -48,6 +48,8 @@ void main(){
   float twilight=dusk*(1.-cloud*.8);
   col+=vec3(.64,.255,.09)*twilight*horizon*(.21+.79*toward);
   col+=vec3(.27,.088,.061)*twilight*exp(-44.*(h-.17)*(h-.17));
+  vec3 afterglow=mix(vec3(.99,.51,.62),vec3(.43,.31,.66),smoothstep(.03,.45,h));
+  col=mix(col,afterglow,rose*(.54+.4*toward)*(1.-smoothstep(.22,.75,h)));
   float sd=max(dot(dir,sunDir),0.);
   float clear=1.-cloud*.93;
   float disk=smoothstep(.99994,.999975,sd);
@@ -68,6 +70,7 @@ void main(){
     float cirrus=fbmLow(jet*vec2(.86,5.4)+c2*.56-cloudWind*.46);
     float veil=smoothstep(.48,.86,cirrus)*smoothstep(.01,.32,h)*clear;
     vec3 ice=mix(vec3(.89,.95,1.),vec3(1.,.55,.32),dusk);
+    ice=mix(ice,vec3(1.,.53,.69),rose);
     col=mix(col,ice,veil*(.36+.24*dusk)*daylight);
     float tuft=fbmLow(detail*5.6+vec2(c2,c1)*3.4);
     float wisp=noise2(detail*31.+tuft*4.);
@@ -78,6 +81,7 @@ void main(){
     float haze=clamp(.5+(ridge-.5)*2.+(tuft-.5)*.87+(wisp-.5)*.27,0.,1.);
     float cumulus=band*smoothstep(.38,.84,haze)*(1.-rain);
     vec3 lowSun=mix(vec3(.97,.975,1.),vec3(1.,.67,.36),dusk);
+    lowSun=mix(lowSun,vec3(1.,.5,.63),rose);
     vec3 under=mix(vec3(.60,.70,.82),vec3(.29,.26,.44),dusk);
     float highLight=clamp(.33+(h-.10)*3.+.45*(tuft-.5)+.16*toward,0.,1.);
     vec3 bank=mix(under,lowSun,highLight)+lowSun*(1.-haze)*.23;
@@ -233,7 +237,7 @@ export function makeAtmosphere(scene){
   scene.environment=skyLighting()
   const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
     uniforms:{sunDir:{value:new T.Vector3(-.7,.65,.1)},sunColor:{value:new T.Vector3(1,.945,.867)},
-      fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
+      fogColor:{value:new T.Vector3(.74,.813,.87)},daylight:{value:1},dusk:{value:0},rose:{value:0},cloud:{value:0},rain:{value:0},night:{value:0},
       uDetail:{value:1},probe:{value:0},...cloudUniforms},
     vertexShader:skyVert,fragmentShader:skyFrag})
   const sky=new T.Mesh(new T.SphereGeometry(1,24,12),skyMat)
@@ -259,7 +263,7 @@ export function makeAtmosphere(scene){
     u.sunDir.value.set(env.sunDir[0],env.sunDir[1],env.sunDir[2])
     u.sunColor.value.set(env.sunColor[0],env.sunColor[1],env.sunColor[2])
     u.fogColor.value.set(env.fogColor[0],env.fogColor[1],env.fogColor[2])
-    u.daylight.value=env.day;u.dusk.value=env.dusk;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
+    u.daylight.value=env.day;u.dusk.value=env.dusk;u.rose.value=env.rose;u.cloud.value=env.cloud;u.rain.value=env.rain;u.night.value=env.night
     sky.position.copy(cameraPosition);sky.visible=visible
     // Rotate the one cached sky probe instead of rebuilding PMREM for daylight.
     scene.environmentRotation.y=.8+Math.atan2(env.sunDir[2],env.sunDir[0])
