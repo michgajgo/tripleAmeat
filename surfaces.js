@@ -69,7 +69,7 @@ vec3 masonry(vec3 tint,vec3 n,vec3 t,float dist){
   vec2 e=min(f,1.-f)*vec2(1.35,.58);
   float joint=1.-smoothstep(.012,.032+aa*.4,min(e.x,e.y));
   vec3 m=normalize(n+near*(t*(smoothstep(.1,0.,f.x)-smoothstep(.9,1.,f.x))+vec3(0.,smoothstep(.82,1.,f.y)-smoothstep(.18,0.,f.y),0.))*-.2);
-  float grain=texture2D(concrete,vec2(dot(world,t),world.y)*.31).r;
+  float grain=.22*detailMaps.y+texture2D(concrete,vec2(dot(world,t),world.y)*.31).r;
   vec3 c=tint*(.8+.24*grain+near*.13*(stone-.5));
   c=mix(c,c*vec3(1.07,1.,.9),stone);
   c*=1.-.3*joint*near;
@@ -147,7 +147,7 @@ vec3 streetFront(vec3 tint,vec2 p,vec3 n,vec3 t,vec3 dir,float dist){
   vec2 half_=shutters?vec2(.185,.34):vec2(.345,.27),c0=vec2(.5,shutters?.46:.5);
   vec2 q=f-c0,a=abs(q);
   vec3 light=skyTint*lightLevel;
-  float plaster=texture2D(concrete,p*.62).r,shine=relight(n);
+  float plaster=.22*detailMaps.y+texture2D(concrete,p*.62).r,shine=relight(n);
   // Rain streaks start below the sills and fade before the next floor.
   float streak=noise2(vec2(p.x*9.,p.y*.7))*smoothstep(.5,.1,f.y)*smoothstep(half_.x+.08,half_.x-.05,a.x);
   vec3 wall=tint*(.72+.32*plaster)*(.93+.11*noise2(p*.31))*(1.-.17*streak);

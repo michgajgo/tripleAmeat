@@ -13,14 +13,15 @@ import {wheelCover} from './papaya.js'
 
 // Spanwise sections form a swept, cambered airfoil with a rounded leading edge.
 function foil(halfSpan,chord,rise,sweep,tip){
-  const vertices=[],indices=[],uv=[],sections=32,ring=16
+  const vertices=[],indices=[],uv=[],sections=42,ring=16
   for(let i=0;i<=sections;i++){
     const u=i*2/sections-1,span=Math.abs(u),local=chord*(1-.16*span**3)
+    const gull=halfSpan>.8?Math.exp(-(((span-.61)/.24)**2)):0
     for(let j=0;j<ring;j++){
       const a=j*Math.PI*2/ring,t=(1-Math.cos(a))*.5
       const thickness=Math.sin(a)*(.018-.012*t)
-      const y=rise*(t-.5)+.019*Math.sin(Math.PI*t)+tip*(span**2-.28)-.018*Math.exp(-u*u*12)
-      vertices.push(u*halfSpan,y+thickness,(t-.5)*local+sweep*span**2)
+      const y=rise*(t-.5)*(1+.36*gull)+.029*gull+.019*Math.sin(Math.PI*t)+tip*(span**2-.28)-.018*Math.exp(-u*u*12)
+      vertices.push(u*halfSpan,y+thickness,(t-.5)*local+sweep*span**2+.033*gull)
       uv.push(1-i/sections,t)
       if(i){
         const v=i*ring+j,n=i*ring+(j+1)%ring
@@ -281,9 +282,13 @@ export function makeCar(initial='apex',slicks=null){
       for(let j=0;j<=n;j++){
         const r=(j/n-.5)*2*Math.PI
         const a=Math.sin(r),b=Math.cos(r),pod=Math.abs(x)>.5
-        const cut=pod?.56*Math.max(0,-b)*clamp((.93-z)/1.23,0,1):0
+        const cut=pod?.68*Math.max(0,-b)*clamp((.93-z)/1.23,0,1):0
         const profile=pod?.68:x===0&&z<-.5?.79:.92
-        v.push(x+w*Math.sign(a)*Math.abs(a)**profile*(1-cut),y+h*Math.sign(b)*Math.abs(b)**profile,z)
+        // Taper the radiator outlet into the gearbox. Dip the top skin
+        // between the engine spine and the raised outer shoulder.
+        const rear=pod?clamp((z-.09)/1.26,0,1):0
+        const valley=pod?.047*Math.max(0,b)**3*Math.sin(Math.PI*clamp((z+.56)/1.72,0,1)):0
+        v.push(x*(1-.36*rear)+w*Math.sign(a)*Math.abs(a)**profile*(1-cut),y+h*Math.sign(b)*Math.abs(b)**profile-valley,z)
         uv.push(1-j/n,(z-rings[0][0])/(rings.at(-1)[0]-rings[0][0]))
         const k=i*(n+1)+j
         if(i&&j)idx.push(k-1,k,k-n-2,k,k-n-1,k-n-2)
@@ -325,8 +330,18 @@ export function makeCar(initial='apex',slicks=null){
   wingPrint.add(endPrint)
   for(const side of [-1,1]){
     const x=side*.53
-    box(carbon,.88*side,.148,.26,.035,.064,1.86)
-    tube(bright,[side*.88,.18,-.68],[side*.88,.18,.96],.006)
+    // Layered edge blades step up over the floor and roll in at the tyre.
+    const sill=new T.CatmullRomCurve3([[.712,.134,-.884],[.864,.177,-.705],[.894,.197,-.326],[.894,.165,.314],[.871,.167,.808],[.799,.215,1.025]].map(([x,y,z])=>new T.Vector3(side*x,y,z)))
+    for(const h of [0,.031])add(new T.TubeGeometry(sill,26,.021,8).scale(1,.55,1),carbon,0,.067+h,0)
+    add(new T.TubeGeometry(sill,26,.005,6),gold,0,.015,0)
+    for(let n=0;n<4;n++){
+      const blade=new T.Shape()
+      blade.moveTo(-1.01+n*.047,.082)
+      blade.bezierCurveTo(-.96,.21,-.79,.225,-.425,.152)
+      blade.lineTo(-.21,.082);blade.closePath()
+      const fin=new T.ExtrudeGeometry(blade,{depth:.009,bevelEnabled:false,curveSegments:8})
+      add(fin.rotateY(-Math.PI/2+side*.086),carbon,side*(.34+n*.137),0,0)
+    }
     body(paint,x,[[-.65,.212,.07,.538],[-.57,.298,.118,.512],[-.27,.337,.196,.43],[.09,.326,.237,.376],[.46,.267,.199,.328],[.93,.12,.129,.244],[1.35,.031,.051,.169]],panels)
     add(new RoundedBoxGeometry(.419,.13,.063,4,.031),duct,x,.54,-.644)
     // Scalloped inlet lip, floor scroll and canard all follow the undercut.
@@ -355,8 +370,11 @@ export function makeCar(initial='apex',slicks=null){
       tube(trim,[side*.27,.31,z-.22],[side*.65,.33,z-.07],.009)
     }
     for(let j=0;j<3;j++)box(carbon,(.46+j*.14)*side,.082,-2.47,.008,.062,.42,-.16)
-    box(gold,.87*side,.175,.19,.009,.009,1.66)
-    const tip=new T.Shape([[-2.7,.064],[-2.7,.182],[-2.567,.298],[-2.094,.366],[-2.027,.279],[-2.053,.135],[-2.37,.093]].map(p=>new T.Vector2(...p)))
+    const tip=new T.Shape()
+    tip.moveTo(-2.699,.064)
+    tip.bezierCurveTo(-2.696,.266,-2.583,.34,-2.145,.365)
+    tip.quadraticCurveTo(-2.019,.372,-2.033,.239)
+    tip.lineTo(-2.061,.121);tip.quadraticCurveTo(-2.34,.075,-2.699,.064)
     add(new T.ExtrudeGeometry(tip,{depth:.022,bevelThickness:.004,bevelSize:.004,bevelSegments:2}).rotateY(-Math.PI/2).translate(0,0,2.36),carbon,.96*side+.011,0,-2.36)
     const badge=new T.Mesh(new T.PlaneGeometry(.326,.102),endPrint)
     badge.rotation.y=side*Math.PI/2;badge.position.set(.976*side,.239,-2.295).sub(nose.position);nose.add(badge)
@@ -386,7 +404,11 @@ export function makeCar(initial='apex',slicks=null){
     }
     add(new T.CylinderGeometry(.022,.022,.042,16).rotateZ(Math.PI/2),trim,.585*side,.939,2.206)
     for(let i=0;i<3;i++)tube(trim,[.77*side,.125+i*.047,-2.54+i*.117],[.77*side,.145+i*.047,-2.424+i*.117],.005)
-    for(let n=0;n<9;n++)box(carbon,.53*side,.622-n*.004-n*n*.00085,-.112+n*.059,.214-n*.005,.013,.054,.31)
+    for(let n=0;n<9;n++){
+      const z=-.112+n*.059,y=.591-n*.004-n*n*.00092
+      const scoop=new T.CatmullRomCurve3([[.39,y+.013,z],[.457,y+.008,z+.014],[.56,y+.018,z+.015],[.638-n*.003,y+.021,z]].map(([x,y,z])=>new T.Vector3(side*x,y,z)))
+      add(new T.TubeGeometry(scoop,7,.012,5),carbon,0,0,0)
+    }
     for(let n=0;n<3;n++)box(carbon,.69*side,.17,.32+n*.26,.038,.062,.11)
     tube(carbon,[side*.25,.23,1.81],[side*.49,.417,2.11],.023)
     tube(bright,[.24*side,.17,1.95],[.64*side,.4,1.49],.013)
@@ -405,6 +427,12 @@ export function makeCar(initial='apex',slicks=null){
   add(foil(.578,.332,.094,.036,.094),gold,0,.727,2.032)
   add(foil(.55,.167,.071,.026,.054),carbon,0,.375,2.02)
   add(new T.TubeGeometry(new T.CatmullRomCurve3([[0,.508,1.86],[0,.698,1.966],[0,.824,2.014],[0,.918,2.17]].map(p=>new T.Vector3(...p))),24,.03,10).scale(.72,1,1),carbon,0,0,0,tail)
+  for(const side of [-1,1]){
+    // Curved edge of each venturi throat, visible from the chase camera.
+    const arch=new T.CatmullRomCurve3([[.07,.167,2.28],[.153,.251,2.286],[.255,.278,2.277],[.47,.271,2.274],[.526,.215,2.241],[.563,.087,2.192]].map(([x,y,z])=>new T.Vector3(side*x,y,z)))
+    add(new T.TubeGeometry(arch,25,.014,8),carbon,0,0,0)
+    add(foil(.239,.113,.048,.013,.038).rotateZ(side*.102),carbon,side*.298,.43,2.063,tail)
+  }
   box(carbon,0,.172,1.89,1.141,.093,.31,-.155)
   box(carbon,0,.191,2.048,1.14,.027,.533,-.231)
   box(trim,0,.1,2.139,1.202,.017,.296,-.118)

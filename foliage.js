@@ -29,6 +29,11 @@ vec2 breeze(vec3 origin){
   return vec2(.879,.476)+vec2(-.476,.879)*crosswind;
 }
 vec3 windShift(vec3 origin,float id,vec2 p){
+  if(id==36.){
+    float f=p.x*8.-uTime*5.+.22*origin.z;
+    origin.xz+=breeze(origin)*p.x*(.13+.18*uWind)*sin(f+p.y*.53);
+    origin.y+=.067*p.x*cos(.79*f-p.y);
+  }
   if(id==5.||id==34.){
     float h=mod(p.y,2.),seed=floor(p.y*.5);
     if(seed>=128.)h=clamp((h-.361)/.637,0.,1.);

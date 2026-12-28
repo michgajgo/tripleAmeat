@@ -50,6 +50,8 @@ public sealed class CircuitTrial : MonoBehaviour
     readonly List<Transform> wheels = new List<Transform>();
     Route route;
     Camera eye;
+    DriverView cockpit;
+    bool inside;
     Transform vehicle;
     MeshFilter strip;
     CircuitGroves groves;
@@ -63,6 +65,8 @@ public sealed class CircuitTrial : MonoBehaviour
     int index, moment;
     bool finished, onboard, readouts = true;
     float s, speed, lateral, yaw, steering, elapsed, best;
+    float lastSpeed, headRoll, bankSpeed, push, dive, viewSpread, roadPhase;
+    bool mountChanged;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -110,6 +114,7 @@ public sealed class CircuitTrial : MonoBehaviour
             if (mesh.name == "RainLight") material.SetColor("_Tint", Color.red);
         }
         if (nose < rear) model.localRotation = Quaternion.Euler(0,180,0);
+        cockpit = new DriverView(vehicle,model);
         strip = new GameObject("Ribbon").AddComponent<MeshFilter>();
         var ground = new Material(shader);
         ground.SetFloat("_Metal",0);
@@ -123,7 +128,7 @@ public sealed class CircuitTrial : MonoBehaviour
         Load(1);
     }
 
-    void OnDestroy() { groves?.Dispose(); world?.Dispose(); }
+    void OnDestroy() { cockpit?.Dispose(); groves?.Dispose(); world?.Dispose(); }
 
     void SetMoment(int n)
     {
@@ -220,6 +225,8 @@ public sealed class CircuitTrial : MonoBehaviour
     void ResetRun()
     {
         s = speed = elapsed = steering = lateral = yaw = 0;
+        lastSpeed = headRoll = bankSpeed = push = dive = viewSpread = roadPhase = 0;
+        mountChanged = true;
         finished = false;
         Pose(0);
     }
@@ -232,7 +239,12 @@ public sealed class CircuitTrial : MonoBehaviour
             if(kb[(Key)((int)Key.Digit1+i)].wasPressedThisFrame) Load(i);
         if(kb.escapeKey.wasPressedThisFrame) Application.Quit();
         if(kb.rKey.wasPressedThisFrame) ResetRun();
-        if(kb.cKey.wasPressedThisFrame) onboard = !onboard;
+        if(kb.cKey.wasPressedThisFrame) {
+            inside = onboard&&!inside;
+            onboard = !onboard||inside;
+            cockpit.Show(inside);
+            mountChanged = true;
+        }
         if(kb.hKey.wasPressedThisFrame) readouts = !readouts;
         if(kb.vKey.wasPressedThisFrame && world!=null) wet = !wet;
         bool randomTime=kb.yKey.wasPressedThisFrame;
@@ -290,11 +302,42 @@ public sealed class CircuitTrial : MonoBehaviour
     {
         vehicle.SetPositionAndRotation(route.At(s)+route.Right(s)*lateral+Vector3.up*.035f,
             Quaternion.LookRotation(route.Along(s))*Quaternion.Euler(0,yaw,0));
-        Vector3 pos = vehicle.TransformPoint(onboard ? new Vector3(0,1.2f,-.26f) : new Vector3(0,2.04f,-6.8f));
-        Quaternion look = vehicle.rotation*Quaternion.Euler(onboard?6:9,steering*1.7f,steering*-.8f);
-        float mix=dt==0||onboard?1:1-Mathf.Exp(-16*dt);
+        float acceleration = dt>0 ? (speed-lastSpeed)/dt : 0;
+        lastSpeed = speed;
+        float motion = Mathf.Clamp01(speed/15);
+        float accel = Mathf.Clamp01(acceleration/12)*motion;
+        float braking = Mathf.Clamp01(-acceleration/32)*motion;
+        push = Mathf.Lerp(push,accel,1-Mathf.Exp(-dt*(accel>push?6:3.8f)));
+        dive = Mathf.Lerp(dive,braking,1-Mathf.Exp(-dt*(braking>dive?13:5)));
+        float target = Mathf.Pow(speed/97,1.32f);
+        viewSpread = Mathf.Lerp(viewSpread,target,1-Mathf.Exp(-dt*(target>viewSpread?3.3f:5.2f)));
+        roadPhase = Mathf.Repeat(roadPhase+dt*(28+.42f*speed),Mathf.PI*200);
+        float vibration = motion*(.67f*Mathf.Sin(roadPhase)+.27f*Mathf.Sin(roadPhase*.67f)
+            +.21f*Mathf.Sin(roadPhase*.37f))*(.001f+.002f*viewSpread);
+        float bend = Vector3.SignedAngle(route.Along(s-2),route.Along(s+2),Vector3.up)*speed/4;
+        float turn = Mathf.Clamp((bend+steering*motion*24)/62,-1,1)*motion;
+        if(mountChanged) headRoll = bankSpeed = 0;
+        headRoll = Mathf.SmoothDamp(headRoll,turn,ref bankSpeed,.145f,100,dt);
+        if(inside){
+            float vfov=2*Mathf.Atan(Mathf.Clamp(1.168f/eye.aspect,.555f,1.44f))*Mathf.Rad2Deg;
+            cockpit.Update(steering*Mathf.Lerp(1,.31f,viewSpread),speed,elapsed,wet);
+            eye.transform.SetPositionAndRotation(
+                vehicle.TransformPoint(-headRoll*.028f,.913f+vibration-push*.009f,-.112f-.036f*push+.019f*dive),
+                vehicle.rotation*Quaternion.Euler(5.35f+1.16f*dive+vibration*38,headRoll*5.8f,-headRoll*10));
+            eye.fieldOfView=vfov+3.65f*viewSpread+2.9f*push-1.3f*dive;
+            mountChanged=false;
+            return;
+        }
+        Vector3 pos = vehicle.TransformPoint(onboard ?
+            new Vector3(-headRoll*.014f,1.205f+vibration,-.29f-.036f*push+.016f*dive) :
+            new Vector3(0,2.055f+vibration,-6.8f-.56f*viewSpread-.27f*push));
+        Quaternion look = vehicle.rotation*Quaternion.Euler(
+            (onboard?6:9)+dive*.74f-push*.25f+vibration*29,
+            headRoll*(onboard?2.1f:.9f),-headRoll*(onboard?2.25f:.72f));
+        float mix = dt==0||mountChanged||onboard ? 1 : 1-Mathf.Exp(-16*dt);
         eye.transform.SetPositionAndRotation(pos, Quaternion.Slerp(eye.transform.rotation,look,mix));
-        eye.fieldOfView = (onboard?59:51)+speed*.06f;
+        eye.fieldOfView = (onboard?57.2f:51)+viewSpread*(onboard?4:6)+push*1.2f-dive*1.25f;
+        mountChanged = false;
     }
 
     void LateUpdate()

@@ -1,8 +1,14 @@
 Shader "TripleAmeat/Principality" {
  Properties {
+    _Asphalt ("Race surface",2D)="white" {}
+    _Lawn ("Grass",2D)="white" {}
+    _Gravel ("Trap",2D)="white" {}
+    _Plaster ("Plaster",2D)="white" {}
+    _PitLane ("Apron",2D)="white" {}
     _Paving ("Asphalt",2D)="white" {}
     _Trees ("Foliage",2D)="white" {}
     _Signs ("Barrier panels",2D)="white" {}
+    _Supporters ("Fans",2D)="white" {}
     _WetScene ("Reflected world",2D)="black" {}
     _Wet ("Rain film",Float)=0
  }
@@ -15,7 +21,8 @@ Shader "TripleAmeat/Principality" {
    #pragma fragment frag
    #pragma target 3.5
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-   sampler2D _Paving, _Trees, _Signs, _WetScene;
+   sampler2D _Asphalt, _Lawn, _Gravel, _Plaster, _PitLane;
+   sampler2D _Paving, _Trees, _Signs, _WetScene, _Supporters;
    float4x4 _WetVP;
    float _Wet,_HalfWidth,_Monaco;
    float3 _Car,_Heading,_CircuitSun,_CircuitDay;
@@ -24,6 +31,17 @@ Shader "TripleAmeat/Principality" {
    Output vert(Vertex i) {
       Output o; o.world=TransformObjectToWorld(i.pos);
       if(i.uv.z==5) o.world.x+=.22*sin(.4*i.pos.x+_Time.y*1.7)*pow(frac(i.uv.y*.5)*2,2);
+      if(i.uv.z==36) {
+          float f=i.uv.x*8.-_Time.y*5.-.22*i.pos.z;
+          o.world.x+=i.uv.x*.18*sin(f+i.uv.y*.53);
+          o.world.y+=.067*i.uv.x*cos(.79*f-i.uv.y);
+      }
+      if(i.uv.z==51){
+          float top=smoothstep(.16,.45,frac(i.uv.y*2.));
+          float phase=dot(i.pos.xz,float2(.61,1.3))+i.pos.y*4.;
+          float reaction=1.-smoothstep(22.,85.,distance(i.pos,_Car));
+          o.world.y+=top*reaction*sin(phase+_Time.y*4.7)*.043;
+      }
       o.pos=TransformWorldToHClip(o.world); o.col=i.col; o.uv=i.uv;
       return o;
    }
@@ -40,6 +58,8 @@ Shader "TripleAmeat/Principality" {
         float fine=tex2D(_Paving,uv/3.5).r;
         float dry=_Monaco*step(1480.,uv.y)*step(uv.y,1900.);
         c=(.044+.28*fine+.13*tex2D(_Paving,uv*.072).r).xxx;
+        float stone=tex2D(_Asphalt,uv/4.35).r;
+        c*=.74+1.84*stone;
         c*=.87+.13*smoothstep(.08,1.1,abs(abs(uv.x)-1.06));
         c*=1.-.43*dry;
         if(_Wet>0&&dry<.5) {
@@ -57,10 +77,13 @@ Shader "TripleAmeat/Principality" {
         float3 rel=i.world-_Car;
         float2 shadow=float2(dot(rel,_Heading),dot(rel,float3(_Heading.z,0,-_Heading.x)));
         c*=1.-.78*(1.-smoothstep(.66,1.3,length(shadow*float2(.4,.92))))*(1.-smoothstep(.11,.5,abs(rel.y)));
+      } else if(id==10) {
+        c*=.63+5.2*tex2D(_PitLane,uv/5.).r;
       } else if(id==2) {
         c=lerp(float3(.048,.115,.023),float3(.22,.33,.067),.31+tex2D(_Paving,i.world.xz*.065).r)*(.9+.13*cos(i.world.z*.66));
+        c*=.48+3.86*tex2D(_Lawn,uv/6.).g;
       } else if(id==3) {
-        c=float3(.31,.235,.14)*(.73+tex2D(_Paving,i.world.xz*.57).r);
+        c=tex2D(_Gravel,uv/5.).rgb*float3(1.,1.21,1.5)*(.81+.43*tex2D(_Paving,i.world.xz*.57).r);
       } else if(id==4) {
         float2 v=float2(uv.x+uv.y,uv.x-uv.y)*4.;
         float2 wires=abs(frac(v)-.5);
@@ -68,6 +91,28 @@ Shader "TripleAmeat/Principality" {
       } else if(id==5) {
         float4 tree=tex2D(_Trees,float2(uv.x,frac(uv.y*.5)*2));
         clip(tree.a-.45);c=tree.rgb;
+      } else if(id==11) {
+        float2 lens=frac(uv*float2(5,2))-.5;
+        c=lerp(float3(.14,.005,.006),float3(.009,.011,.015),smoothstep(.32,.39,length(lens)));
+        c+=.13*(1-smoothstep(.012,.032,abs(length(lens)-.405)));
+      } else if(id==26) {
+        // Recessed timing display and its aluminium bezel.
+        float2 face=frac(uv*float2(4.,1.));
+        float rim=step(.467,max(abs(face.x-.5),abs(face.y-.5)));
+        c=lerp(float3(.008,.021,.025),float3(.105,.13,.16),rim);
+        if(uv.x<.25){
+          float2 dial=face-.5;
+          c+=.78*(1-smoothstep(.29,.32,length(dial)));
+          c*=1-.97*step(abs(dial.x+.02),.016)*step(0.,dial.y);
+          c*=1-.97*step(abs(dial.y+dial.x*.53),.015)*step(0.,dial.x)*step(dial.x,.18);
+        }else{
+          float tick=step(.46,face.y)*step(face.y,.57)*step(.11,face.x)*step(face.x,.89);
+          c+=float3(.9,.32,.02)*tick;
+        }
+      } else if(id==51) {
+        float4 fan=tex2D(_Supporters,uv);
+        clip(fan.a-.38);
+        c=fan.rgb*i.col.rgb*(.83+.22*abs(dot(n,sun)));
       } else if(id==33) {
         float row=min(4.,floor(uv.y));
         c=tex2D(_Signs,float2(frac(uv.x),1.-(row+1.-clamp(frac(uv.y),.02,.98))*.2)).rgb;
@@ -83,6 +128,7 @@ Shader "TripleAmeat/Principality" {
         float2 f=abs(frac(uv)-.5);
         float glass=(1.-smoothstep(.32,.354,f.x))*(1.-smoothstep(.32,.36,f.y));
         float gleam=.44+.34*sin(floor(uv.x)*6.7+floor(uv.y)*12.7);
+        c*=.82+.91*tex2D(_Plaster,uv*.62).r;
         c=lerp(c,float3(.09,.21,.32)*(gleam+.52*abs(ray.y)),glass);
         c*=1.-.22*smoothstep(.42,.5,f.y);
       } else if(id==16) c*=2.1;

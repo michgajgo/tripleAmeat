@@ -34,6 +34,22 @@ def surface(rows,col,caps=True):
     if caps: fs.extend([tuple(range(start,start+n)),tuple(range(len(vs)-1,len(vs)-n-1,-1))])
 def loft(sections,col,n=14,exp=.72):
     rows=[]
+    if edition and col==white and len(sections)>4:
+        # Smooth mould curves with limited tangents to avoid inflating narrow
+        # sections near a nose/inlet. Keep all the original mounting stations.
+        n=24
+        controls=sections
+        sections=[]
+        for i,(a,b) in enumerate(zip(controls,controls[1:])):
+            prev,nxt=controls[max(0,i-1)],controls[min(i+2,len(controls)-1)]
+            for t in (0,1/3,2/3):
+                def interp(j):
+                    delta=b[j]-a[j]
+                    if j==2:return a[j]+delta*t
+                    def slope(z):return 2*z*delta/(z+delta) if delta*z>0 else 0
+                    return a[j]+delta*t*t*(3-2*t)+t*(1-t)*((1-t)*slope(a[j]-prev[j])-t*slope(nxt[j]-b[j]))
+                sections.append(tuple(interp(k) for k in range(6)))
+        sections.append(controls[-1])
     for x,y,z,w,h,cut in sections:
         row=[]
         for j in range(n):
@@ -49,6 +65,21 @@ def bar(a,b,r,col,n=7):
     surface([[Vector(p)+u*cos(2*pi*i/n)+v*sin(2*pi*i/n) for i in range(n)] for p in (a,b)],col)
 def blade(x,y,z,span,chord,rise,sweep,camber,col):
     rows=[]
+    if edition and chord>.05:
+        # Span-dependent twist, rounded leading edges and a gull-wing front.
+        for i in range(25):
+            f=i/12-1
+            kink=math.exp(-((abs(f)-.61)/.24)**2) if z<0 else 0
+            row=[]
+            for j in range(12):
+                a=pi*j/6
+                t=.5-.5*cos(a)
+                lift=camber*f*f+.029*kink-.014*math.exp(-13*f*f)
+                profile=rise*(t-.5)*(1+.36*kink)+.017*sin(pi*t)+sin(a)*(.015-.011*t)
+                row.append((x+span*f,y+lift+profile,z+chord*(t-.5)*(1-.105*f**4)+sweep*f*f))
+            rows.append(row)
+        surface(rows,col)
+        return
     for i in range(9):
         f=i/4-1
         rows.append([(x+span*f,y+rise*(t-.5)+h+camber*f*f,z+chord*(t-.5)+sweep*f*f)
@@ -114,6 +145,27 @@ loft([(0,.815,z,w,w,0) for z,w in [(-.207,.055),(-.154,.121),(-.06,.143),(.04,.0
 bar((0,.837,-.22),(0,.837,-.18),.082,carbon,10)
 for i in range(-4,5): plate(.133*i,[(.077,1.56),(.164,1.56),(.327,2.27),(.086,2.27)],carbon,.014)
 blade(0,.205,2.031,.575,.49,.093,0,0,carbon)
+if edition:
+    # Venturi exit arches, blade edges and turning fences under each inlet.
+    for side in (-1,1):
+        for k in range(4):
+            sections=[(-1.015+.047*k,.074,.09,.23+k*.147),
+                (-.855+.044*k,.05,.191,.27+k*.145),
+                (-.55,.048,.173,.315+k*.141),(-.21,.076,.12,.36+k*.135)]
+            surface([[(side*(x+d),y,z) for d,y in [(-.004,a),(.004,a),(.004,b),(-.004,b)]] for z,a,b,x in sections],carbon)
+        for level in (0,.041):
+            loft([(side*x,y+level,z,w,.009,0) for x,y,z,w in [
+                (.684,.123,-.93,.02),(.852,.169,-.714,.045),(.875,.193,-.42,.031),
+                (.873,.161,.24,.027),(.854,.15,.81,.046),(.796,.202,1.04,.013)]],carbon,8)
+        # Tapered secondary beam wing rising from the exhaust.
+        surface([[(side*x,y+dy,z+dz) for dy,dz in [(0,-.088),(.026,-.045),(.046,.06),(.033,.065),(.001,-.043)]]
+                 for x,y,z in [(.051,.36,2.067),(.21,.405,2.01),(.42,.414,2.019),(.556,.403,2.061)]],carbon)
+        for k in range(3):
+            x=side*(.26+k*.127)
+            bar((x,.097,1.79),(x,.203,2.27),.008,steel)
+    for z in (2.079,2.118,2.156):
+        surface([[(r*cos(j*pi/14),.51+r*sin(j*pi/14),z+dz) for j in range(28)]
+                 for r,dz in [(.074,-.006),(.082,-.004),(.082,.004),(.074,.006),(.074,-.006)]],steel,False)
 node('FrontWing',(0,.18,-2.4))
 for i in range(4): blade(0,.115+i*.048,-2.614+i*.135,.96,.189,.038+i*.009,.041,.036,carbon if i!=3 else teal)
 for side in [-1,1]:
@@ -122,7 +174,12 @@ for side in [-1,1]:
 node('RearWing',(0,.73,2.08))
 for i in range(2):blade(0,.641+i*.083,1.941+i*.097,.591,.214,.068,.019,.067,carbon)
 for side in [-1,1]:
-    plate(side*.598,[(.531,1.892),(.73,1.78),(.952,2.004),(.956,2.262),(.602,2.278)],carbon,.029)
+    if edition:
+        surface([[(side*(x+d),y,z) for d,z in [(-.011,a),(.011,a),(.011,b),(-.011,b)]] for y,x,a,b in [
+            (.287,.474,1.861,2.14),(.46,.487,1.874,2.14),(.535,.514,1.861,2.16),
+            (.61,.553,1.819,2.18),(.76,.598,1.84,2.244),(.9,.602,1.921,2.268),(.951,.598,2.01,2.261)]],carbon)
+    else:
+        plate(side*.598,[(.531,1.892),(.73,1.78),(.952,2.004),(.956,2.262),(.602,2.278)],carbon,.029)
     bar((side*.603,.953,2.002),(side*.603,.957,2.265),.015,teal)
 node('Flap',(0,.946,2.21))
 blade(0,-.099+.946,2.208,.581,.028,.191,0,0,carbon)
@@ -137,6 +194,10 @@ for i in range(4):
         [(-w,.231),(-w,.312),(-w+.026,.354),(0,.364),(w-.026,.354),(w,.312),(w,.231)]],(.024,.025,.028))
     bar((x+side*w,.365,z),(x+side*(w+.009),.365,z),.213,carbon,18)
     bar((x+side*w,.365,z),(x+side*(w+.016),.365,z),.065,steel,10)
+    if edition:
+        for radius,color in [(.281,(.81,.56,.066)),(.232,steel),(.107,carbon)]:
+            surface([[(x+side*(w+dx),.365+(radius+dr)*cos(j*pi/20),z+(radius+dr)*sin(j*pi/20)) for j in range(40)]
+                     for dx,dr in [(-.002,-.005),(.006,-.004),(.006,.004),(-.002,.005),(-.002,-.005)]],color,False)
     for j in range(7):
         a=j*2*pi/7
         bar((x+side*(w+.011),.365,z),(x+side*(w+.011),.365+.19*cos(a),z+.19*sin(a)),.011,steel,4)
@@ -193,7 +254,7 @@ if edition:
     sub=high.modifiers.new('Continuous loft','SUBSURF');sub.levels=sub.render_levels=2
     high.select_set(True)
     scene.render.engine='CYCLES';scene.cycles.samples=4;scene.render.threads_mode='FIXED';scene.render.threads=2
-    img=bpy.data.images.new('Hull normal',width=512,height=512,alpha=False)
+    img=bpy.data.images.new('Hull normal',width=1024,height=1024,alpha=False)
     img.colorspace_settings.name='Non-Color'
     tree=low.active_material.node_tree
     tex=tree.nodes.new('ShaderNodeTexImage');tex.image=img;tree.nodes.active=tex

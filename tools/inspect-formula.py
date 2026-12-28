@@ -34,8 +34,8 @@ for pos,size,power,color in [((4,3,7),5,940,(1,.97,.93)),((-4,1,3),4,540,(.78,.8
 scene.world=bpy.data.worlds.new('Inspection sky')
 scene.world.color=(.22,.25,.3)
 scene.render.engine='CYCLES'
-scene.cycles.samples=8
-scene.cycles.use_denoising=True
+scene.cycles.samples=20
+scene.cycles.use_denoising=False
 scene.cycles.max_bounces=3
 scene.render.resolution_x=1080;scene.render.resolution_y=660
 scene.render.resolution_percentage=100

@@ -17,8 +17,13 @@ public sealed class CircuitWorld
     public CircuitWorld(string track, TextAsset world, float halfWidth)
     {
         surface = new Material(Resources.Load<Shader>("Principality"));
-        foreach(string key in new[] {"Paving","Trees","Signs"})
+        foreach(string key in new[] {"Paving","Trees","Signs","Supporters"})
             surface.SetTexture("_"+key,Resources.Load<Texture2D>(key));
+        surface.SetTexture("_Asphalt",Resources.Load<Texture2D>("aerial_asphalt_01"));
+        surface.SetTexture("_Lawn",Resources.Load<Texture2D>("grass_ground"));
+        surface.SetTexture("_Gravel",Resources.Load<Texture2D>("gravelly_sand"));
+        surface.SetTexture("_Plaster",Resources.Load<Texture2D>("concrete_wall_004"));
+        surface.SetTexture("_PitLane",Resources.Load<Texture2D>("asphalt_pit_lane"));
         surface.SetFloat("_HalfWidth",halfWidth);
         surface.SetFloat("_Monaco",track=="monaco"?1:0);
         var data = world.bytes;
@@ -109,9 +114,10 @@ public sealed class CircuitWorld
 
     public void Dispose()
     {
-        root.SetActive(false);
+        // Scene shutdown may already have destroyed the track before the controller.
+        if(root) root.SetActive(false);
         if(mirror) mirror.targetTexture=null;
-        water.Release();
+        if(water) water.Release();
         Object.Destroy(water);
         Object.Destroy(surface);
         if(root) foreach(var mesh in root.GetComponentsInChildren<MeshFilter>(true)) Object.Destroy(mesh.sharedMesh);

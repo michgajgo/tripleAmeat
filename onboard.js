@@ -87,3 +87,36 @@ export function helmetTravel(state,car,dt,enabled){
   state.z=mix(state.z,forward,forward>state.z?.071:.158)
   return state
 }
+
+// Body-mounted cameras stay level relative to the car. A driver's helmet
+// turns into a hairpin, lags the steering input and settles on corner exit.
+// The exact critically damped solution avoids a frame-dependent spring.
+export function driverMotion(rig,c,dt,mode,enabled){
+  if(!enabled||c.air||c.pit||c.service||c.release){
+    rig.bank=rig.rate=rig.brake=rig.pulse=rig.phase=0
+    return rig
+  }
+  const v=clamp(c.speed/14,0,1),cockpit=mode==='cockpit'
+  const coordinated=c.steer*c.turnRate>0&&!(c.condition.slide>.1||Math.abs(c.condition.rotation)>.05)
+  const bend=coordinated?clamp((Math.abs(c.turnRate)-.055)/.87,0,1):0
+  const steer=clamp((Math.abs(c.steer)-.04)/.62,0,1)
+  const tilt=-Math.sign(c.turnRate)*steer*bend*v*(cockpit?.243:mode==='tcam'?.016:0)
+  const omega=cockpit?13:18
+  const x=rig.bank-tilt,velocity=rig.rate+omega*x,e=Math.exp(-dt*omega)
+  rig.bank=tilt+(x+velocity*dt)*e
+  rig.rate=(rig.rate-velocity*omega*dt)*e
+  const stop=clamp(-c.accel/32,0,1)*v
+  rig.brake+=(stop-rig.brake)*-Math.expm1(-dt/(stop>rig.brake?.081:.218))
+  // Frequency is speed dependent but band limited for 30 Hz displays.
+  // Kerbs excite the mount briefly even after leaving the painted strip.
+  const shock=c.kerb?1:c.rough?.6:0
+  rig.pulse+=(shock-rig.pulse)*-Math.expm1(-dt/(shock?.027:.093))
+  rig.phase=(rig.phase+dt*(28+.42*Math.min(100,Math.abs(c.speed))))%(Math.PI*200)
+  return rig
+}
+export function mountVibration(rig,s,speed){
+  const p=rig.phase
+  const road=.66*Math.sin(p)+.27*Math.sin(p*.67)+.21*Math.sin(p*.37)
+  const wheel=.68*Math.sin(p*.96)+.32*Math.sin(p*1.23)
+  return clamp(speed/20,0,1)*(.00072*Math.sin(s*.29)+road*(.0008+.00175*speed/96)+.009*rig.pulse*wheel)
+}

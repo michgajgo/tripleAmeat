@@ -110,15 +110,51 @@ export function makeDistrict(quad){
         for(const u of [l-.36,r+.36])quad(at(u,y,.02),at(u,y,1.18),at(u,y+.18,1.18),at(u,y+.18,.02),0,metal)
         quad(at(l,y-.025,.85),at(r,y-.025,.85),at(r,y-.025,1),at(l,y-.025,1),35,0xffe6bc)
       }
+      const nearby=nearRoad(at(w*.5,base,0),90)
+      if(nearby&&w>10){
+        // A recessed roof edge with a coping and a folded rainwater pipe.
+        band(roof+.36,roof+.4,.03,.31,0x898682,.03,w-.03)
+        band(roof+.4,roof+.52,.31,.31,0xf2ebda,.03,w-.03)
+        for(const x of [.27,w-.27]){
+          band(base,roof,.09,.09,0x686961,x-.065,x+.065)
+          band(base,roof,.103,.103,0xb1b0a7,x-.044,x-.009)
+        }
+      }
       if(city){
-        if(i%3===0||floors<2)continue
+        if(floors<2)continue
+        if(nearby&&i%3===0){
+          // Segmental stone arches under the street-facing loggias.
+          const n=Math.min(10,Math.round(w/3.3))
+          for(let bay=0;bay<n;bay++){
+            const mid=(bay+.5)*w/n,r=w/n*.435,top=sill-.76
+            for(let j=0;j<8;j++){
+              const edge=(k,d)=>at(mid+(r+d)*Math.cos(k*Math.PI/8),top+(.58+d)*Math.sin(k*Math.PI/8),.63)
+              quad(edge(j,0),edge(j+1,0),edge(j+1,.16),edge(j,.16),0,j===3||j===4?0xffefcb:0xe3cdad)
+            }
+            for(const x of [mid-r-.08,mid+r+.08])band(base,top,.63,.63,0xe6d6bc,x-.08,x+.08)
+          }
+        }
+        if(i%3===0)continue
         // Projecting balconies and retractable sunblinds, aligned to window bays.
         const dy=(roof-sill)/floors
         for(let j=1;j<floors;j+=Math.max(1,Math.ceil(floors/5))){
           const y=sill+j*dy
           band(y,y,.01,.92,0xb1a391)
           band(y-.19,y,.92,.92,0xf0e4ce)
-          band(y,y+.73,.90,.90,0x87999d)
+          if(nearby){
+            band(y-.19,y-.19,.01,.92,0x716663)
+            band(y+.22,y+.25,.91,.91,0x504d49)
+            const n=Math.max(2,Math.min(24,Math.ceil(w/1.38)))
+            for(let k=0;k<=n;k++){
+              const x=.48+(w-.96)*k/n
+              band(y,y+.74,.91,.91,0x58554d,x-.025,x+.025)
+            }
+            if((i+k+j)%3===1){
+              const l=w*.4,r=l+1.52
+              band(y+.1,y+.42,.83,.83,0x945e42,l,r)
+              band(y+.42,y+.61,.81,.81,0x40532c,l-.1,r+.085)
+            }
+          }else band(y,y+.73,.90,.90,0x87999d)
           band(y+.73,y+.82,.92,.92,0xf6e8cc)
           if((j+i+k)%3===0)band(y+dy-.12,y+dy-.54,.03,.88,[0xb95945,0xe1c490,0x387e79][i%3])
         }

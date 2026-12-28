@@ -122,6 +122,16 @@ function tub(group,m){
       add(m.metal,new T.CylinderGeometry(.003,.003,.004,6).rotateX(Math.PI/2),x*side,edge(x)-.017,back(x)+.004)
     }
   }
+  // Close the return at each shoulder when looking through a hairpin.
+  for(const sign of [-1,1]){
+    add(dashMat,grid(12,3,(u,v)=>{
+      const x=.631+.1*u
+      return [x*sign,edge(.631)+.05*u-v*.84,back(.631)+u*.46+.018*v]
+    },sign>0))
+    add(livery,grid(12,3,(u,v)=>[
+      sign*(.631+.1*u+v*.13),edge(.631)+.05*u-.018*v,back(.631)+u*.46-.27*v
+    ],sign>0))
+  }
   // Steering column behind the wheel.
   tube(carbon,[[0,.672,-.67],[0,.741,-.34]],.021,12,12)
   for(const side of [-1,1]){

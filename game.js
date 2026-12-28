@@ -20,7 +20,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
-import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel} from './onboard.js'
+import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel,driverMotion,mountVibration} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -252,6 +252,7 @@ export async function createGame(view,options,events){
     const scale=Math.min(renderer.capabilities.maxTextureSize/Math.max(w,h),Math.max(.15,ratio))
     if(view.canvas.width!==Math.floor(w*scale)||view.canvas.height!==Math.floor(h*scale))renderer.setDrawingBufferSize(w,h,scale)
     const lean=options.quality==='low'||options.quality==='auto'&&(software||frameRate.scale<.8)
+    chunks.detail(options.quality==='high'&&renderer.capabilities.maxTextureSize>=2048)
     camera.aspect=w/h;camera.far=lean?425:775;camera.updateProjectionMatrix()
     view.fps.hidden=!options.meter
     // Keep the shader variant stable on resolution changes. At low detail
@@ -358,7 +359,7 @@ export async function createGame(view,options,events){
     else if(o.isMesh&&!o.material.transparent)o.layers.enable(4)
   })
   for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
-  const helmet={x:0,z:0}
+  const helmet={x:0,z:0},rig={bank:0,rate:0,brake:0,pulse:0,phase:0}
   let drivingView,gaze=0,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let redMs=RED_MS
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
@@ -641,9 +642,12 @@ export async function createGame(view,options,events){
     const yaw=viewHeading(c.s,c.yaw+(c.condition.rotation||0),prevS,prevYaw,blend)
     const relative=yaw-heading(s),headingOffset=Math.atan2(Math.sin(relative),Math.cos(relative))
     const motion=reduced?0:Math.min(1,v/22)
-    const road=c.air?0:motion*(Math.sin(s*.83)+.49*Math.sin(s*2.4)+.27*Math.sin(s*4.22))
+    const settle=viewMode===drivingView,dt=repair?0:Math.min(delta,.09)
     const head=reduced?0:options.headMotion
-    const shake=head*(road*(.0005+v*.000018+c.skid*.003+(c.kerb?.008:c.rough?.005:0))+(c.impact*.039+c.condition.shake*.028)*Math.sin(c.impact*82)+(c.condition.flat?.011*Math.sin(c.spin)*motion:0))
+    const liveHead=head>0&&!gridLocked&&!repair&&settle
+    driverMotion(rig,c,dt,viewMode,liveHead)
+    const road=liveHead&&!c.air&&!c.pit?mountVibration(rig,s,v):0
+    const shake=head*(road*(1+c.skid*.65)+(c.impact*.039+c.condition.shake*.028)*Math.sin(c.impact*82)+(c.condition.flat?.011*Math.sin(c.spin)*motion:0))
     const jolt=head*c.shift*Math.sin(c.shift*72)*.023
     const serviceApron=c.pit&&s>=pitStart&&s<pitStart+45
     const now=performance.now()
@@ -709,22 +713,21 @@ export async function createGame(view,options,events){
         light.intensity=lampGain*falloff
       }
     }
-    const settle=viewMode===drivingView
-    const dt=repair?0:Math.min(delta,.09),amount=settle?-Math.expm1(-dt/.064):1
+    const amount=settle?-Math.expm1(-dt/.064):1
     const lean=head*cameraBank(c.load,c.bodyRoll,viewMode,c.speed)
     gaze=cornerLook(gaze,c,dt,(inside||viewMode==='tcam')&&settle&&head>0&&!gridLocked&&!repair)
     const flyingChase=c.air&&viewMode==='chase'
     if(flyingChase)roadAttitude(s,x,c.yaw,0,roadPose)
     mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
     roll+=(lean-roll)*amount
-    const spread=reduced?0:6.5*Math.pow(clamp(v/99,0,1),1.32)
+    const spread=head*7.6*Math.pow(clamp(v/99,0,1),1.32)
     zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.31:.19)):1)
-    const thrust=head*clamp(c.accel/12,0,1)*clamp(v/6,0,1)
+    const thrust=(!repair&&!c.pit&&!gridLocked?head:0)*clamp(c.accel/12,0,1)*clamp(v/6,0,1)
     pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.16:.29)):1)
-    seat=inside&&head?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
+    seat=inside&&liveHead&&!c.pit?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
     const pushBack=seat*head
     helmetTravel(helmet,c,dt,inside&&settle&&head>0&&!repair&&!gridLocked)
-    const moving=Math.abs(helmet.x)+helmet.z>.0001||gaze!==0||Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
+    const moving=Math.abs(rig.bank)+Math.abs(rig.rate)+rig.brake>.0002||Math.abs(helmet.x)+helmet.z>.0001||gaze!==0||Math.abs(direction.y-front.y)>.0004||Math.abs(lean-roll)>.00015||Math.abs(zoom-spread)>.002||Math.abs(pull-thrust)>.001||seat>.0005
     drivingView=viewMode
     car.position.copy(p);car.quaternion.setFromRotationMatrix(basis.makeBasis(side,bank.crossVectors(side,front),aim.copy(front).negate()))
     const hoist=hoistHeight(c.control?.hoist)
@@ -759,19 +762,19 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.091-pushBack*.026+head*helmet.z).addScaledVector(side,head*helmet.x).addScaledVector(bank,.897+shake*.64-pushBack*.005+head*motion*c.heave*.25)
+      camera.position.copy(p).addScaledVector(front,-.112-pushBack*.036+head*helmet.z).addScaledVector(side,head*(helmet.x+rig.bank*.076)+shake*.31).addScaledVector(bank,.913+shake*.76-pushBack*.009+head*motion*c.heave*.25)
       camera.lookAt(focus.copy(camera.position).add(direction))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
-      const eyePitch=-.104+.025*clamp((camera.aspect-1.12)/.61,0,1)
-      camera.rotateY(-head*gaze)
-      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.52+jolt*.41+shake*.065-head*helmet.z*.28);camera.rotateZ(roll)
+      const eyePitch=-.113+.021*clamp((camera.aspect-1.12)/.61,0,1)
+      camera.rotateY(head*(-gaze+rig.bank*.37)+shake*.32)
+      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.52+jolt*.62+shake*.68-head*(helmet.z*.28+rig.brake*.013));camera.rotateZ(roll+head*rig.bank+shake*.43)
     }else if(viewMode==='tcam'){
-      camera.position.copy(p).addScaledVector(front,-.253-.019*pull).addScaledVector(bank,1.186+shake*.48+jolt*.54+head*motion*c.heave*.22)
+      camera.position.copy(p).addScaledVector(front,-.184-.029*pull+.014*head*rig.brake).addScaledVector(bank,1.189+shake*.51+jolt*.54+head*motion*c.heave*.22)
       camera.lookAt(focus.copy(camera.position).addScaledVector(direction,22).addScaledVector(up,-.39))
       camera.rotateY(-head*gaze*.45)
-      camera.rotateZ(roll*.85);camera.rotateX(-.092+roadPose.preview*.4+jolt*.52+shake*.06+suspension*.76)
+      camera.rotateZ(roll*.55+head*rig.bank);camera.rotateX(-.143+roadPose.preview*.4+jolt*.54+shake*.39+suspension*.76)
     }else if(viewMode==='hood'){
       // Mount the front-nose camera at the tip of the nose, above the front
       // wing and clear of the halo and bodywork.
@@ -794,8 +797,8 @@ export async function createGame(view,options,events){
       }
       dirty=true
     }
-    const fov=inside?2*Math.atan(clamp(1.055/camera.aspect,.54,1.42))*180/Math.PI+zoom*.31+pushBack*3.15:
-      viewMode==='tcam'?58+zoom*.72+Math.max(0,1.25-camera.aspect)*20:
+    const fov=inside?2*Math.atan(clamp(1.168/camera.aspect,.555,1.44))*180/Math.PI+zoom*.48+pushBack*2.9-head*rig.brake*1.3:
+      viewMode==='tcam'?57.2+zoom*.52+pull*1.1-head*rig.brake*1.15+Math.max(0,1.25-camera.aspect)*20:
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
     const glassWasActive=atmosphere.glass.active
