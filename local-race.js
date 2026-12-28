@@ -11,7 +11,7 @@ import {capacity,powertrain,step,newCar,pitSpeed} from './drive.js'
 import {groundForces} from './ground-contact.js'
 import {heatDiscs} from './brakes.js'
 import {launch as liftOff,flightStep} from './flight.js'
-import {planStop,pitDrive,serviceBox} from './race-pits.js'
+import {startingTyre,planStop,pitDrive,serviceBox} from './race-pits.js'
 import {applyDamage,updateCondition,packCondition,limping,servicePlan} from './damage.js'
 import {raceControl,regulatedDistance} from './race-control.js'
 
@@ -42,6 +42,8 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     r.lastSample=distance
     field.push(r)
     if(!self){
+      r.raceLaps=laps
+      r.tyre=startingTyre(r,car,goal)
       r.prev={s:r.s,x:r.x,yaw:0,st:0,v:0}
       r.pose={};r.neighbours=[];r.scanAt=0;r.scanS=r.s;r.strategyAt=0
       bots.push(r)
@@ -109,7 +111,7 @@ export function localRace(car,{laps,level,flags=false},report,impact){
     const rule=r.control
     if(rule)r.pass=r.coverUntil=r.backUntil=0
     if(!r.launched){
-      r.tyre=car.rain>.8||car.snowRate>.72?4:car.rain>.36||car.snowRate>.32?3:1
+      r.tyre=startingTyre(r,car,goal)
       r.heat=freshHeat(tyres[r.tyre])
       r.launched=true
     }

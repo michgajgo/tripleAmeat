@@ -6,11 +6,11 @@ import {timingLine,wrap,length,pitEntry,inPitBox} from '../track.js'
 import {servicePlan} from '../damage.js'
 
 test('Rivals commit before the split, stop at their own box, serve their actual work and rejoin',()=>{
-  for(const reason of ['repair','wear','weather']){
+  for(const reason of ['repair','wear','weather','battery']){
     const c=newCar(),race=localRace(c,{laps:20,level:2},()=>{},()=>{})
     const [r,...others]=race.bots
     for(const b of others)b.retired=true
-    Object.assign(r,{s:pitEntry-355,distance:wrap(pitEntry-355-timingLine),v:66,energy:0,launched:true})
+    Object.assign(r,{s:pitEntry-355,distance:wrap(pitEntry-355-timingLine),v:66,energy:reason==='battery'?0:capacity,launched:true})
     if(reason==='repair'){r.condition.front=.35;r.condition.mounts[1]=.32;r.condition.flat=2}
     if(reason==='wear')r.condition.rubber.fill(.16)
     if(reason==='weather')Object.assign(c,{raining:true,rain:1,wet:.72})
@@ -157,4 +157,29 @@ test('Rival poses advance every frame at 60–240 Hz across the seam without mov
     }
     assert.ok(last<20)
   }
+})
+
+test('Mixed dry grid runs staggered stops and keeps the chosen tyres until service',()=>{
+  const c=newCar(),race=localRace(c,{laps:3,level:2},()=>{},()=>{})
+  const start=race.bots.map(b=>b.tyre)
+  assert.deepEqual(new Set(start),new Set([0,1,2]))
+  race.advance(.4)
+  assert.deepEqual(race.bots.map(b=>b.tyre),start)
+  for(const [j,r] of race.bots.entries()){
+    r.s=pitEntry-325-j*7;r.distance=wrap(r.s-timingLine);r.v=54;r.x=0
+  }
+  race.advance(3)
+  assert.ok(race.bots.some(b=>b.stop?.reason==='strategy'))
+  assert.ok(race.bots.some(b=>!b.stop))
+  assert.deepEqual(race.bots.map(b=>b.tyre),start)
+})
+
+test('No unnecessary pit detour on the way to the chequered flag',()=>{
+  const race=localRace(newCar(),{laps:3,level:1},()=>{},()=>{})
+  const [r,...rest]=race.bots
+  for(const b of rest)b.retired=true
+  const s=pitEntry-300
+  Object.assign(r,{s,distance:2*length+wrap(s-timingLine),energy:0,v:56,reaction:0})
+  race.advance(2)
+  assert.ok(!r.stop&&!r.pit)
 })

@@ -20,7 +20,7 @@ import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
 import {makeCockpit} from './cockpit.js'
-import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel,driverMotion,mountVibration} from './onboard.js'
+import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel,driverMotion,mountVibration,shiftMotion} from './onboard.js'
 import {openCarView} from './car-view.js'
 import {makeGuidance} from './guidance.js'
 import {makeSmoke,trackFragments} from './effects.js'
@@ -648,7 +648,7 @@ export async function createGame(view,options,events){
     driverMotion(rig,c,dt,viewMode,liveHead)
     const road=liveHead&&!c.air&&!c.pit?mountVibration(rig,s,v):0
     const shake=head*(road*(1+c.skid*.65)+(c.impact*.039+c.condition.shake*.028)*Math.sin(c.impact*82)+(c.condition.flat?.011*Math.sin(c.spin)*motion:0))
-    const jolt=head*c.shift*Math.sin(c.shift*72)*.023
+    const jolt=head*shiftMotion(c.shift)
     const serviceApron=c.pit&&s>=pitStart&&s<pitStart+45
     const now=performance.now()
     // A suspended tab or a late join can miss the entire green phase. Show
@@ -721,9 +721,9 @@ export async function createGame(view,options,events){
     mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
     roll+=(lean-roll)*amount
     const spread=head*7.6*Math.pow(clamp(v/99,0,1),1.32)
-    zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.31:.19)):1)
+    zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.38:.32)):1)
     const thrust=(!repair&&!c.pit&&!gridLocked?head:0)*clamp(c.accel/12,0,1)*clamp(v/6,0,1)
-    pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.16:.29)):1)
+    pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.22:.34)):1)
     seat=inside&&liveHead&&!c.pit?seatLoad(seat,c,repair?0:Math.min(delta,.15)):0
     const pushBack=seat*head
     helmetTravel(helmet,c,dt,inside&&settle&&head>0&&!repair&&!gridLocked)

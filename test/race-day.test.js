@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
-import {driverMotion,mountVibration} from '../onboard.js'
+import {driverMotion,mountVibration,shiftMotion} from '../onboard.js'
 import {trackDetail} from '../track-detail.js'
 import {supporters} from '../stands.js'
 import {length} from '../track.js'
@@ -84,4 +84,10 @@ test('High detail is opt-in, drops stale deliveries and keeps the standard surfa
   assert.deepEqual(u.detailMaps.value.toArray(),[1,1,1])
   await detail(false);assert.equal(dropped,5)
   assert.ok(keys.every(k=>u[k].value===fallback))
+})
+
+test('Gear shifts ease in and out without a camera step on either shift length',()=>{
+  for(const t of [0,.081,.102])assert.equal(shiftMotion(t),0)
+  assert.ok(shiftMotion(.02)>0&&shiftMotion(.06)<0)
+  for(const t of [.001,.080])assert.ok(Math.abs(shiftMotion(t))<1e-6)
 })
