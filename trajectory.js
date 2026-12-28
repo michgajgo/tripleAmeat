@@ -48,7 +48,7 @@ const curvature=Float32Array.from(path,(p,i)=>{
   return 2*cross/(a.distanceTo(p)*p.distanceTo(b)*a.distanceTo(b))
 })
 
-export const lateralGrip=(speed,grip)=>(36+speed*speed*.0062)*grip
+export const lateralGrip=(speed,grip)=>(38.6+speed*speed*.00645)*grip
 export function speedPlan(grip,brakeScale=1){
   const target=new Float32Array(length)
   for(let i=0;i<length;i++){

@@ -44,15 +44,16 @@ test('1% low uses mean slow tail, not reciprocal percentile',()=>{
 test('indexes ground, wire and foliage apart without losing a triangle or a station',()=>{
   const sort=a=>Array.from(a).sort((x,y)=>x-y)
   const far=chunk(0,length,true),split=separate(far)
-  assert.deepEqual(sort([...split.index,...split.groundIndex,...split.cutIndex]),sort(far.index))
+  assert.deepEqual(sort([...split.index,...split.groundIndex,...split.cutIndex,...split.wireIndex]),sort(far.index))
   const mesh=chunk(0,200),parts=separate(mesh),{offsets,index,layer}=mesh
-  assert.equal(parts.index.length+parts.groundIndex.length+parts.cutIndex.length,index.length)
-  assert.ok(parts.index.every(i=>!isCutout(layer[i])&&!isGround(layer[i])));assert.ok(parts.groundIndex.every(i=>isGround(layer[i])));assert.ok(parts.cutIndex.every(i=>isCutout(layer[i])))
+  assert.equal(parts.index.length+parts.groundIndex.length+parts.cutIndex.length+parts.wireIndex.length,index.length)
+  assert.ok(parts.index.every(i=>!isCutout(layer[i])&&!isGround(layer[i])));assert.ok(parts.groundIndex.every(i=>isGround(layer[i])));assert.ok(parts.cutIndex.every(i=>layer[i]===5))
+  assert.ok(parts.wireIndex.every(i=>layer[i]===4));assert.equal(parts.wireOffsets.length,offsets.length)
   assert.equal(parts.offsets.length,offsets.length);assert.equal(parts.cutOffsets.length,offsets.length);assert.equal(parts.groundOffsets.length,offsets.length)
   for(let i=1;i<offsets.length;i++){
     const part=(list,at)=>Array.from(list.slice(at[i-1],at[i]))
     const whole=part(index,offsets),solid=part(parts.index,parts.offsets),cut=part(parts.cutIndex,parts.cutOffsets),ground=part(parts.groundIndex,parts.groundOffsets)
-    assert.deepEqual(sort([...solid,...ground,...cut]),sort(whole))
+    assert.deepEqual(sort([...solid,...ground,...cut,...part(parts.wireIndex,parts.wireOffsets)]),sort(whole))
   }
   // The worker transfers every buffer once.
   const buffers=Object.values(parts).map(a=>a.buffer)

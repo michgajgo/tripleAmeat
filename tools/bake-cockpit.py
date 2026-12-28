@@ -9,6 +9,8 @@ with sync_playwright() as tools:
     page=browser.new_page()
     page.goto(sys.argv[1]+'/game.webmanifest')
     size=page.evaluate("""async()=>{ const m=await import('/tools/bake-cockpit.js')
+      const {loadGlove}=await import('/hand-shape.js')
+      await loadGlove()
       window.result=m.bake()
       return result.length
     }""")

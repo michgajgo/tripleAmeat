@@ -20,7 +20,8 @@ export const step=.002
 export const capacity=3_000_000
 const mass=800
 export const delivery=350_000
-export const speedLimit=(drs,assist=false)=>((drs?365:350)+(assist?7:0))/3.6
+// Without an open rear wing ERS adds torque, not a fourth speed ceiling.
+export const speedLimit=(drs,assist=false)=>(drs?(assist?388:384):378)/3.6
 export const driveForce=(v,grip,drs)=>Math.min(12*grip+.081*v,2000/Math.max(25,v))+(drs?9.5*clamp((v-20)/22,0,1):0)
 export const energyPercent=c=>c.energy>0?Math.max(1,Math.round(100*c.energy/capacity)):0
 export const boostAvailable=c=>c.energy>0&&!c.control&&c.gear>0&&!c.pit&&!c.service&&!limping(c.condition)
@@ -36,7 +37,7 @@ export function motorAssist(c,v,grip,fraction,dt){
 }
 export const pitSpeed=pitLimitKmh/3.6
 const reverseSpeed=11.2
-const ratios=[0,31.5,43,54,65.5,75,85,92,101]
+const ratios=[0,31.5,43,54,65.5,75,85,94,108]
 const approach=(value,target,time)=>value+(target-value)*step/time
 const plan=speedPlan(1)
 export function rivalImpact(c,hit){
@@ -98,14 +99,14 @@ function steering(c,input,options,v,pulse){
   // Progressive digital input and fast release; the reference line is visual only.
   const direction=clamp(input.steer,-1,1)
   const sensitivity=clamp(options.sensitivity??1,.5,2)
-  const baseRise=options.precision?.102+.00123*v:.067+.0006*v
+  const baseRise=options.precision?.086+.00118*v:.058+.00059*v
   const rise=baseRise/(.62+.38*sensitivity)
-  const release=.032+.00035*v
+  const release=.028+.00032*v
   c.axis=approach(c.axis,direction,Math.abs(direction)<.02?release:rise)
   const manual=options.precision?c.axis*(.55+.45*Math.abs(c.axis)):c.axis
-  const lock=monaco?.51:.4
-  const range=clamp(lock/(1+v*v*.00095),.045,lock)
-  c.steer=approach(c.steer,manual,.027)
+  const lock=monaco?.555:.442
+  const range=clamp(lock/(1+v*v*.00104),.045,lock)
+  c.steer=approach(c.steer,manual,.023)
   const d=c.condition
   c.wheelAngle=c.steer*range*(1-.24*(1-d.front))+.014*d.pull*Math.min(1,v/18)
   // Downforce increases cornering grip. Braking and steering draw from the
@@ -197,7 +198,7 @@ function pitBrake(c,v,reverse){
 
 function assistedBrake(c,i,v){
   // Anticipate a falling speed target rather than reacting after turn-in.
-  const lead=Math.max(3,Math.round(v*(.25+.21*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
+  const lead=Math.max(3,Math.round(v*(.29+.21*(1-c.gripScale)))),target=c.limit[wrap(i+lead)]*c.gripScale
   if(v<target-8)return 0
   const decel=clamp((c.limit[i]*c.gripScale-target)*v/lead,0,24)
   return clamp((decel*.8+(v-target+.5)*2.9)/(38*c.grip),0,.9)

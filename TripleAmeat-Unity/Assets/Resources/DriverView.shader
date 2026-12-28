@@ -15,7 +15,7 @@ Shader "TripleAmeat/DriverView" {
    #pragma target 3.5
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    sampler2D _Cloth;
-   float4 _Dye, _Tiling, _Data;
+   float4 _Dye, _Tiling, _Data, _Power;
    float _Panel,_Lap;
    float3 _CircuitSun,_CircuitDay;
    struct Data {float4 pos:SV_POSITION; float3 eye:TEXCOORD0; float3 norm:TEXCOORD1; float2 uv:TEXCOORD2;};
@@ -56,18 +56,26 @@ Shader "TripleAmeat/DriverView" {
             (timer/(j==0?1000:j==1?100:j==2?10:1))%10);
        }
        c+=step(length((p-float2(.866,.41))*float2(1.58,1)),.022);
-       if(p.y>.085&&p.y<.175&&abs(p.x-.5)<.43)c+=_Data.w>.5?float3(.01,.38,1):float3(.98,.54,.015);
+       if(p.y>.085&&p.y<.175&&abs(p.x-.5)<.43){
+         float3 strip=_Power.z>.5?float3(.1,.96,.42):_Data.w>.5?float3(.01,.38,1):float3(.98,.54,.015);
+         c+=strip*lerp(.06,1.,step(p.x,.07+.86*_Power.x));
+       }
+       if(_Power.y>.5&&p.y>.75&&p.y<.81&&abs(p.x-.5)<.14)c+=float3(.05,1,.34);
        return half4(c,1);
      }
      float4 print=tex2D(_Cloth,p);
      clip(print.a-.38);
-     float3 n=normalize(i.norm),dir=normalize(i.eye);
+     float3 n=SafeNormalize(i.norm),dir=SafeNormalize(i.eye);
      if(dot(dir,n)>0)n=-n;
      float3 r=reflect(dir,n);
      float edge=pow(1.-saturate(-dot(n,dir)),4.);
      float3 c=print.rgb*_Dye.rgb*(.59+.5*saturate(dot(n,_CircuitSun)));
-     c+=float3(.52,.66,.85)*(.036+.35*_Dye.w)*(.1+edge)*smoothstep(-.1,.25,r.y);
-     return half4(c*max(.25,_CircuitDay),1);
+     float gloss=.036+.43*_Dye.w;
+     c+=float3(.52,.66,.85)*gloss*(.1+edge)*smoothstep(-.07,.25,r.y);
+     c+=gloss*(.22+.78*edge)*pow(saturate(dot(r,_CircuitSun)),82.);
+     // Reflective trim must stay in display range. Only the active LEDs
+     // above can feed HDR bloom, including when the driver turns the wheel.
+     return half4(saturate(c*max(.25,_CircuitDay)),1);
    }
    ENDHLSL
   }

@@ -19,6 +19,7 @@ import {at,trackside,clamp,heading,wrap,pitStart,pitGuidance,pitLimitKmh,teamBox
 import {makeCar} from './race-car.js'
 import {loadSlicks} from './slicks.js'
 import {makeLapDelta} from './steering-oled.js'
+import {loadGlove} from './hand-shape.js'
 import {makeCockpit} from './cockpit.js'
 import {roadAttitude,viewHeading,mountDirection,cameraBank,labelClearance,cornerLook,helmetTravel,driverMotion,mountVibration,shiftMotion} from './onboard.js'
 import {openCarView} from './car-view.js'
@@ -58,11 +59,13 @@ export async function createGame(view,options,events){
   let contacts,chunks,crowd,atmosphere,live,meter,raf=0
   const coarse=matchMedia('(pointer:coarse)').matches
   const renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance',canvas:view.canvas,stencil:false,alpha:false})
-  // Edges are smoothed in the picture's own target, not on the canvas.
-  const picture=makePicture(renderer,options.quality!=='low'&&(navigator.deviceMemory??8)>4?4:0)
   const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info')
   const software=debug&&/SwiftShader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
   const limited=software||(navigator.deviceMemory??8)<=4
+  // On tiled phone GPUs, avoid a 4x colour/depth buffer and a second full
+  // resolution resolve. Filter the displayed edges in a single final pass.
+  const mobile=coarse||limited
+  const picture=makePicture(renderer,options.quality!=='low'&&!mobile?4:0)
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const camera=new T.PerspectiveCamera(66,1,.08,810),scene=new T.Scene()
   window.addEventListener("pagehide",event=>{
@@ -95,7 +98,7 @@ export async function createGame(view,options,events){
   let dirty=true
   let slicks
   const filtering=options.quality==='high'?16:coarse||limited?2:4
-  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)),renderer.capabilities.getMaxAnisotropy()),loadSlicks()])
+  ;[contacts,chunks,slicks]=await Promise.all([createContacts(step),landscape(scene,software,()=>{dirty=true},picture.samples>0,Math.min(filtering,renderer.capabilities.getMaxAnisotropy()),roadProfile(line,speedPlan(1)),renderer.capabilities.getMaxAnisotropy()),loadSlicks(),loadGlove()])
   const conditions=createConditions()
   conditions.setFixed({time:!!options.fixTime,weather:!!options.fixWeather})
   atmosphere=makeAtmosphere(scene)
@@ -360,7 +363,7 @@ export async function createGame(view,options,events){
   })
   for(const obj of [garage,crew.group,...car.children])obj.updateMatrixWorld=visibleMatrices
   const helmet={x:0,z:0},rig={bank:0,rate:0,brake:0,pulse:0,phase:0}
-  let drivingView,gaze=0,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
+  let lastProbe=-Infinity,drivingView,gaze=0,roll=0,zoom=0,pull=0,seat=0,lights=-1,lastSteer=0
   let redMs=RED_MS
   let gridEpoch=0,pausedAt=0,sharedGrid=false,gridLocked=true,warming=true,lastPaint=0,signalTimer
   const gridSignal=view.root.querySelector('#gridSignal')
@@ -720,7 +723,7 @@ export async function createGame(view,options,events){
     if(flyingChase)roadAttitude(s,x,c.yaw,0,roadPose)
     mountDirection(direction,flyingChase?heading(s)+c.yaw:yaw,roadPose.grade,roadPose.preview,viewMode,dt,settle)
     roll+=(lean-roll)*amount
-    const spread=head*7.6*Math.pow(clamp(v/99,0,1),1.32)
+    const spread=head*7.6*Math.pow(clamp(v/105,0,1),1.32)
     zoom+=(spread-zoom)*(settle?-Math.expm1(-dt/(spread>zoom?.38:.32)):1)
     const thrust=(!repair&&!c.pit&&!gridLocked?head:0)*clamp(c.accel/12,0,1)*clamp(v/6,0,1)
     pull+=(thrust-pull)*(settle?-Math.expm1(-dt/(thrust>pull?.22:.34)):1)
@@ -762,14 +765,14 @@ export async function createGame(view,options,events){
     cockpit.mesh.visible=inside
     if(inside){
       if(cockpit.animate(c,gear,Math.min(delta,.085),camera.aspect,reduced,lapDelta)&&!v)dirty=true
-      camera.position.copy(p).addScaledVector(front,-.112-pushBack*.036+head*helmet.z).addScaledVector(side,head*(helmet.x+rig.bank*.076)+shake*.31).addScaledVector(bank,.913+shake*.76-pushBack*.009+head*motion*c.heave*.25)
+      camera.position.copy(p).addScaledVector(front,-.156-pushBack*.042+head*helmet.z).addScaledVector(side,head*(helmet.x+rig.bank*.076)+shake*.31).addScaledVector(bank,.927+shake*.53-pushBack*.009+head*motion*c.heave*.25)
       camera.lookAt(focus.copy(camera.position).add(direction))
       // A slight downward pitch keeps both the apex and the complete LCD in view.
       // In landscape, frame the opening between the halo and the cowl. The
       // top of the wheel stays visible without filling the middle of the view.
-      const eyePitch=-.113+.021*clamp((camera.aspect-1.12)/.61,0,1)
-      camera.rotateY(head*(-gaze+rig.bank*.37)+shake*.32)
-      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.52+jolt*.62+shake*.68-head*(helmet.z*.28+rig.brake*.013));camera.rotateZ(roll+head*rig.bank+shake*.43)
+      const eyePitch=-.104+.026*clamp((camera.aspect-1.12)/.61,0,1)
+      camera.rotateY(head*(-gaze*1.14+rig.bank*.37)+shake*.23)
+      camera.rotateX(eyePitch+roadPose.preview*.62+suspension*.52+jolt*.53+shake*.43-head*(helmet.z*.28+rig.brake*.013));camera.rotateZ(roll+head*rig.bank+shake*.28)
     }else if(viewMode==='tcam'){
       camera.position.copy(p).addScaledVector(front,-.184-.029*pull+.014*head*rig.brake).addScaledVector(bank,1.189+shake*.51+jolt*.54+head*motion*c.heave*.22)
       camera.lookAt(focus.copy(camera.position).addScaledVector(direction,22).addScaledVector(up,-.39))
@@ -797,7 +800,7 @@ export async function createGame(view,options,events){
       }
       dirty=true
     }
-    const fov=inside?2*Math.atan(clamp(1.168/camera.aspect,.555,1.44))*180/Math.PI+zoom*.48+pushBack*2.9-head*rig.brake*1.3:
+    const fov=inside?2*Math.atan(clamp(1.24/camera.aspect,.555,1.44))*180/Math.PI+zoom*.55+pushBack*3.2-head*rig.brake*1.55:
       viewMode==='tcam'?57.2+zoom*.52+pull*1.1-head*rig.brake*1.15+Math.max(0,1.25-camera.aspect)*20:
       viewMode==='hood'?64+zoom*.9+Math.max(0,1.25-camera.aspect)*20:47+zoom+Math.max(0,1.25-camera.aspect)*24
     if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -866,15 +869,18 @@ export async function createGame(view,options,events){
       const gap=eased||reflection===1&&(limited||coarse||frameRate.scale<.95)?32:undefined
       chunks.reflect(renderer,camera,p,bank,now,reflection,!settle,gap)
       // Amortise the surrounding cube across frames outside tunnel portals.
-      const mirrors=software||options.quality==='low'||economical||limited&&options.quality!=='high'?0:options.quality==='high'||options.quality==='auto'&&!coarse&&frameRate.scale>=.95?2:1
-      live.update(car.position,now,busy?0:mirrors,env.night,eased?24:undefined,tunnel,env.lightLevel)
+      const mirrors=software||options.quality==='low'?0:options.quality==='high'?2:1
+      const deferProbe=busy||economical||limited&&options.quality!=='high'&&now-lastProbe<38||eased>0&&now-lastProbe<24
+      if(live.update(car.position,now,mirrors,env.night,undefined,tunnel,env.lightLevel,deferProbe))lastProbe=now
       // Sunlit glow leaves gradually on the third step; floodlights keep theirs.
       const shine=eased>2?env.lamp:Math.max(env.lamp,.34*env.sunPower)
       glow=running&&eased?glow+clamp(shine-glow,-delta*.25,delta*.25):shine
       const shining=!software&&!busy&&!economical&&glow>.08&&(options.quality==='high'||!coarse||env.lamp>.05)?glow:0
       const resolve=ratios[options.upscale]?{cut:!settle||delta>.15||!delta,sharpness:options.sharpness,
         blur:options.motionBlur&&!reduced,reactive:Math.min(1,env.rain+env.snowRate+wake+(sparks.active?1:0))}:null
-      picture.render(scene,camera,{scale:pictureScale(),glow:shining,glass:atmosphere.glass,resolve})
+      picture.render(scene,camera,{scale:pictureScale(),glow:shining,glass:atmosphere.glass,resolve,
+        smooth:mobile&&options.quality!=='low'&&frameRate.pressure<2,
+        rush:inside&&options.motionBlur&&!reduced&&!resolve&&options.quality!=='low'&&!busy?clamp((v-22)/83,0,1):0})
       meter?.end()
       dirty=false;lastCamera=options.camera;lastSteer=c.steer;lastEnv=envKey
       if(gridLocked&&!pausedAt&&lights===6){

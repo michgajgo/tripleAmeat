@@ -2,6 +2,8 @@
 
 게임은 [현재 웹판](https://michgajgo.github.io/tripleAmeat/)에서 실행한다. 이 폴더에는 게임과 별도로 실행하는 C++20 계산, 코스 변환기, 3D 제작 도구와 측정 자료 판정기가 있다. GitHub Pages에는 이 폴더를 업로드하지 않는다. [이식 설계](../docs/AUDIT_AND_MIGRATION.md)의 UE 5 프로젝트 구성은 설계 단계다. `Config/DefaultEngine.ini`는 설정 후보이며 `.uproject`, 패키징한 PC 게임, DLSS 연동이나 하드웨어 성능 측정 결과가 아니다.
 
+[UE5 운전석 컴포넌트](Plugins/TripleOnboard/)에는 시야각·가속·제동·코너 반응과 최고속도 제한을 계산하는 Blueprint 노드가 있다. 실제 Unreal Editor 빌드는 별도로 필요하다.
+
 ## 재현 방법
 
 저장소에서 `npm ci`를 마친 뒤 `TripleAmeat-Native` 폴더에서 실행한다. 코스 변환기만 상위 저장소의 웹판 데이터와 모듈을 읽는다.
@@ -13,6 +15,8 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror -ISource/TripleVehiclePhysics/Public Te
 ./Generated/physics
 g++ -std=c++20 -O2 -Wall -Wextra -Werror -ISource/TripleRendering/Public -ISource/TripleWeather/Public Tests/Rendering/RuntimeTests.cpp -o Generated/runtime
 ./Generated/runtime
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -IPlugins/TripleOnboard/Source/TripleOnboard/Public Tests/Rendering/OnboardTests.cpp -o Generated/onboard
+./Generated/onboard
 ```
 
 변환기는 매 1m에서 중심선·양쪽 경계의 `100 × (−z, x, y)` 좌표(cm), 경사, DRS와 입체교차로, 세 점의 강수 노출 비율을 기록한다. 계측선과 출발 위치, 피트, DRS 경계는 별도 JSON에 있다. `pitEntry`, `pitBox`, `timingLine`은 코스를 따른 거리다. 스파·모나코·야스 마리나·스즈카·실버스톤 총 27,320개 지점의 최대 반올림 오차는 0.863mm였다. 이는 원본 코스의 측량 정확도가 아니다. [원본 좌표 고지](../public/circuit-license.txt).

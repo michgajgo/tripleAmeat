@@ -134,6 +134,26 @@ export function distance(x,y,z){
 
 const ramp=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)}
 let cached
+// Blender reprojects the original cloth UVs, normals and four weights.
+export function decodeGlove(data){
+  const [magic,n,m]=new Uint32Array(data,0,3)
+  if(magic!==0x31505247||!n||n>65535||!m||m%3||12+n*68+m*2!==data.byteLength)
+    throw Error('Invalid glove mesh')
+  let offset=12
+  function read(count,Type=Float32Array){
+    const view=new Type(data,offset,count)
+    offset+=view.byteLength
+    return view
+  }
+  return {position:read(n*3),normal:read(n*3),uv:read(n*2),shade:read(n*3),
+    joints:read(n*4,Uint16Array),weights:read(n*4),triangles:Array.from(read(m,Uint16Array))}
+}
+export async function loadGlove(url=new URL('./art/glove.bin',import.meta.url)){
+  try{
+    const response=await fetch(url)
+    if(response.ok)cached=decodeGlove(await response.arrayBuffer())
+  }catch{/* A stale cache or offline start can still generate the surface. */}
+}
 // Surface nets on a 2.4 mm lattice. Coarse cells far from the skin are skipped.
 export function handShape(){
   if(cached)return cached

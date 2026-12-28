@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // One small cube around the car holds the passing stands, trees, kerbs and
-// sky. Its faces refresh in turn, so a frame never pays for more than one.
+// sky. Refresh one or two faces per frame, even when entering a tunnel.
 // Paint, carbon, mirrors and window panes all read the same picture.
 const shared={liveCube:{value:null},liveOn:{value:0},liveGain:{value:1},liveLod:{value:7},
   liveCentre:{value:new T.Vector3()},liveRadius:{value:18}}
@@ -46,12 +46,12 @@ export function reflective(root){
 }
 
 export function liveReflections(renderer,scene,uniforms,sky){
-  let target,rig,size=0,face=0,last=-Infinity,cover=0,brightness=0
+  let target,rig,size=0,face=0,filled=0,last=-Infinity,cover=0,brightness=0
   const at=new T.Vector3(Infinity,0,0),place=new T.Vector3()
   const float=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float')
   sky.layers.enable(3)
   function off(){
-    shared.liveOn.value=uniforms.cubeOn.value=0;at.x=Infinity
+    shared.liveOn.value=uniforms.cubeOn.value=0
   }
   function allocate(next){
     target?.dispose();size=next
@@ -60,12 +60,12 @@ export function liveReflections(renderer,scene,uniforms,sky){
     rig.coordinateSystem=renderer.coordinateSystem;rig.updateCoordinateSystem()
     rig.layers.set(1);rig.layers.enable(3)
     shared.liveLod.value=Math.log2(size)-1
-    at.x=Infinity
+    at.x=Infinity;filled=face=0
   }
   // The cube keeps its size during transient load. Publish filtered levels
   // after each batch so even rough paint responds to the current frame.
-  const order=[0,4,2,1,5,3]
-  function update(position,now,quality,night,gap=quality===2?7:15,tunnel=0,light=1){
+  const order=[0,1,4,5,2,3]
+  function update(position,now,quality,night,gap=quality===2?7:15,tunnel=0,light=1,paused=false){
     if(!quality)return off(),false
     const wanted=quality===2?256:128
     if(size!==wanted)allocate(wanted)
@@ -75,12 +75,18 @@ export function liveReflections(renderer,scene,uniforms,sky){
     const jump=!(travel<2500)
     const portal=(tunnel>=.5)!==(cover>=.5)
     const changed=Math.abs(light-brightness)>.18
-    if(!jump&&!portal&&!changed&&travel<2.25&&now-last<gap)return false
-    // Six faces on initialisation or teleport only. At speed update two
-    // faces per frame in high quality. Finish portal changes in two batches.
-    const urgent=portal||changed
-    if(urgent)face=0
-    const count=jump?6:urgent?3:quality===2&&travel>.36?2:1
+    if(jump)face=filled=0
+    // Never publish unfilled cube faces. A brief load spike freezes a
+    // complete probe in place, without reallocating or invalidating it.
+    if(paused){
+      if(jump||portal||changed)off()
+      return false
+    }
+    if(filled===6&&!portal&&!changed&&travel<2.25&&now-last<gap){
+      shared.liveOn.value=uniforms.cubeOn.value=1
+      return false
+    }
+    const count=quality===2&&(travel>.36||portal||changed||filled<6)?2:1
     cover=tunnel;brightness=light
     last=now
     rig.position.copy(position);rig.position.y+=.9;rig.updateMatrixWorld()
@@ -103,11 +109,12 @@ export function liveReflections(renderer,scene,uniforms,sky){
       uniforms.mirrorOn.value=mirror;sky.material.uniforms.probe.value=0
       sky.position.copy(place);sky.visible=visible
     }
-    face=jump?0:(face+count)%6
+    face=(face+count)%6
+    filled=Math.min(6,filled+count)
     at.copy(position)
     shared.liveCube.value=uniforms.skyCube.value=target.texture
-    shared.liveOn.value=uniforms.cubeOn.value=1
-    shared.liveGain.value=1.03+.93*night
+    shared.liveOn.value=uniforms.cubeOn.value=Number(filled===6)
+    shared.liveGain.value=1.13+.88*night
     return true
   }
   return {update,dispose(){target?.dispose()}}

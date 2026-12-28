@@ -13,7 +13,7 @@ if(!id){
 }else{
   globalThis.window=globalThis
   globalThis.location=new URL('https://localhost/?circuit='+id)
-  const {at,length,timingLine,roadHalf}=await import('../track.js')
+  const {at,length,timingLine,roadHalf,drsZones}=await import('../track.js')
   const {circuit,splits}=await import('../circuit.js')
   if(circuit!==id)throw Error('Unexpected course')
   const count=Math.ceil(length/3)
@@ -21,7 +21,7 @@ if(!id){
     const p=at((timingLine+i*length/count)%length)
     return {x:+p.x.toFixed(3),y:+p.y.toFixed(3),z:+(-p.z).toFixed(3)}
   })
-  const data=JSON.stringify({length,roadHalf,split1:splits[0],split2:splits[1],path})
+  const data=JSON.stringify({length,roadHalf,timingLine,drsZones,split1:splits[0],split2:splits[1],path})
   if(data.includes('null'))throw Error('Invalid coordinates')
   writeFileSync(new URL('../TripleAmeat-Unity/Assets/Resources/'+id+'.json',import.meta.url),data+'\n')
   const {bakeGroves}=await import('./unity-groves.mjs')

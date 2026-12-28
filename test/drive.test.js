@@ -256,7 +256,7 @@ test('Corner assist can be switched during the lap independently of the line and
   assert.ok(car.brake>assisted)
 })
 
-test('Manual controls reach 270 on approach and about 350 on a long straight, with more speed under DRS',()=>{
+test('Manual controls reach 270 on approach and 378 on a long straight, with more speed under DRS',()=>{
   for(const drs of [false,true]){
     const {drive,laps}=session({precision:false})
     let peak=0,approach=0,maxX=0,hairpin=Infinity
@@ -268,7 +268,7 @@ test('Manual controls reach 270 on approach and about 350 on a long straight, wi
       return c.lap===2
     })
     assert.ok(approach>=270&&hairpin<110)
-    assert.ok(drs?peak>=362&&peak<=374:peak>=348&&peak<=360,`Peak: ${peak} km/h (DRS: ${drs})`)
+    assert.ok(Math.abs(peak-(drs?384:378))<.1,`Peak: ${peak} km/h (DRS: ${drs})`)
     assert.ok(maxX<6.2);assert.equal(laps.length,1);assert.ok(laps[0]>88&&laps[0]<105)
   }
 })
@@ -380,10 +380,10 @@ test('Independent spring loads respond to a kerb and settle on straight asphalt'
 })
 
 test('Normal, DRS and overtake limits are sustainable and dropping assist coasts back down',()=>{
-  for(const [drs,boost,limit] of [[false,false,350],[true,false,365],[false,true,357],[true,true,372]]){
+  for(const [drs,boost,limit] of [[false,false,378],[true,false,384],[false,true,378],[true,true,388]]){
     const {car:c,drive}=session({autoBrake:false})
     Object.assign(c,{s:1650,x:0,release:false,gear:8,speed:94,gas:1,boost,drs})
-    drive(gas,1.25)
+    drive(gas,1.65)
     assert.equal(Math.round(c.speed*3.6),limit)
     const stored=c.energy
     drive(gas,.2)
@@ -392,7 +392,7 @@ test('Normal, DRS and overtake limits are sustainable and dropping assist coasts
     drive(gas,step)
     assert.ok(c.speed*3.6>=limit-.2)
     drive(gas,2)
-    assert.equal(Math.round(c.speed*3.6),350)
+    assert.equal(Math.round(c.speed*3.6),378)
   }
 })
 

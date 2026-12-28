@@ -11,6 +11,8 @@ for(let i=0,seed=0x2f6e2b1;i<lattice.length;i++){
   lattice[i]=(seed^seed>>>14)>>>24;seed=seed+0x6d2b79f5|0
 }
 const texture=new T.DataTexture(lattice,SIZE,SIZE,T.RedFormat)
+texture.wrapS=texture.wrapT=T.RepeatWrapping
+texture.magFilter=texture.minFilter=T.LinearFilter
 texture.needsUpdate=true
 export const cloudUniforms={cloudLattice:{value:texture},cloudWind:{value:new T.Vector2()},cloudSun:{value:new T.Vector2()},
   cloudEdge:{value:new T.Vector2(1,2)},cloudDim:{value:0}}
@@ -20,10 +22,9 @@ uniform sampler2D cloudLattice;
 uniform vec2 cloudWind,cloudSun,cloudEdge;
 uniform float cloudDim;
 float cloudNoise(vec2 p){
-  ivec2 i=ivec2(floor(p));vec2 f=fract(p);f=f*f*(3.-2.*f);
-  float a=texelFetch(cloudLattice,i&63,0).r,b=texelFetch(cloudLattice,(i+ivec2(1,0))&63,0).r;
-  float c=texelFetch(cloudLattice,(i+ivec2(0,1))&63,0).r,d=texelFetch(cloudLattice,(i+1)&63,0).r;
-  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+  vec2 f=fract(p);f=f*f*(3.-2.*f);
+  // Precisely the CPU lattice, interpolated by one hardware bilinear tap.
+  return texture2D(cloudLattice,(floor(p)+f+.5)/64.).r;
 }
 float cloudLow(vec2 p){return (cloudNoise(p)+.5*cloudNoise(mat2(.8,.6,-.6,.8)*p*2.03+vec2(1.7,9.2)))*.6667;}
 // 0 in the sun, 1 where a cloud stands between this point and the sun.

@@ -22,7 +22,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 
 const defaults={team:"apex",volume:1,sfx:1,engine:1,muted:false,deadzone:.06,curve:.4,precision:true,autoBrake:true,durability:true,line:true,haptic:true,meter:false,mini:true,leaderboard:true,driverTags:true,camera:'cockpit',quality:'auto',sensitivity:1,fixTime:false,fixWeather:false,flags:true,version:11}
-Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:false,tilt:false,fullRaceMap:false,hud:true,topBar:true})
+Object.assign(defaults,{upscale:'off',sharpness:.45,headMotion:1,motionBlur:true,tilt:false,fullRaceMap:false,hud:true,topBar:true})
 const options={...defaults}
 // Limit the display only. All timing, saved records and final results remain intact.
 const phone=phoneDisplay(navigator,screen)
@@ -36,7 +36,7 @@ try{
   if(Object.hasOwn(teams,prefs.team))options.team=prefs.team
   if(QUALITIES.includes(prefs.quality))options.quality=prefs.quality
   if(['quality','balanced','speed'].includes(prefs.upscale))options.upscale=prefs.upscale
-  if(prefs.motionBlur===true)options.motionBlur=true
+  if(typeof prefs.motionBlur==='boolean')options.motionBlur=prefs.motionBlur
   if(prefs.tilt===true&&window.DeviceOrientationEvent&&!window.DeviceOrientationEvent.requestPermission){
     options.tilt=true;listenTilt(true)
   }
@@ -539,8 +539,8 @@ function settings(reset=false){
       <div id="resolveOptions" ${options.upscale==='off'?'hidden':''}>
         <p class="hint">3D 화면을 낮은 해상도로 그린 뒤 이전 화면의 디테일을 더해요. 숫자와 버튼은 원래 해상도로 표시해요.</p>
         <label class="rangeRow">선명도<input id="sharpness" type="range" min="0" max="1" step=".05"></label>
-        ${flip('motionBlur','모션 블러',options.motionBlur)}
       </div>
+      ${flip('motionBlur','모션 블러',options.motionBlur)}
       <div class="prefRow prefSelect"><label for="perspective">주행 시점</label><select id="perspective"><option value="cockpit">콕핏</option><option value="tcam">T캠</option><option value="hood">프론트 노즈</option><option value="chase">후방 추적</option></select></div>
       <label class="rangeRow">시점 흔들림<input id="headMotion" type="range" min="0" max="1" step=".05"></label>
       ${flip('hud','주행 정보 <small>랩 · 시간 · 지도 · 속도</small>',options.hud)}

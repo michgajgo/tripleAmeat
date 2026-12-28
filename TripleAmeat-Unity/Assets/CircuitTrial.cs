@@ -9,10 +9,22 @@ using UnityEngine.Rendering;
 // position at Suzuka's bridge cannot snap to the road on the other level.
 public sealed class CircuitTrial : MonoBehaviour
 {
+    [Serializable] sealed class DrsZone { public float start, end; }
     [Serializable] sealed class Route
     {
         public Vector3[] path;
-        public float length, roadHalf, split1, split2;
+        public float length, roadHalf, split1, split2, timingLine;
+        public DrsZone[] drsZones;
+        public bool InZone(float metres)
+        {
+            // The native route starts at the timing line, the web zones
+            // use absolute track stations, including the wrap at zero.
+            float station = Mathf.Repeat(metres + timingLine, length);
+            foreach(var zone in drsZones)
+                if(zone.start<zone.end ? station>=zone.start && station<zone.end
+                    : station>=zone.start || station<zone.end) return true;
+            return false;
+        }
         public Vector3 At(float metres)
         {
             float u = Mathf.Repeat(metres, length) * path.Length / length;
@@ -66,7 +78,9 @@ public sealed class CircuitTrial : MonoBehaviour
     bool finished, onboard, readouts = true;
     float s, speed, lateral, yaw, steering, elapsed, best;
     float lastSpeed, headRoll, bankSpeed, push, dive, viewSpread, roadPhase;
-    bool mountChanged;
+    bool mountChanged, drs, deploying;
+    const float Capacity = 3000000f;
+    float charge;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -227,6 +241,8 @@ public sealed class CircuitTrial : MonoBehaviour
         s = speed = elapsed = steering = lateral = yaw = 0;
         lastSpeed = headRoll = bankSpeed = push = dive = viewSpread = roadPhase = 0;
         mountChanged = true;
+        charge = Capacity;
+        drs = deploying = false;
         finished = false;
         Pose(0);
     }
@@ -260,23 +276,29 @@ public sealed class CircuitTrial : MonoBehaviour
                     - ((kb.leftArrowKey.isPressed||kb.aKey.isPressed)?1:0);
         float dt = Time.deltaTime;
         int steps = Mathf.Max(1,Mathf.CeilToInt(dt*120));
-        for(int j=0;j<steps&&!finished;j++) Drive(dt/steps,gas,brake,steer);
+        for(int j=0;j<steps&&!finished;j++) Drive(dt/steps,gas,brake,steer,kb.eKey.isPressed,kb.leftShiftKey.isPressed);
     }
 
-    void Drive(float dt,bool gas,bool brake,float steer)
+    void Drive(float dt,bool gas,bool brake,float steer,bool wing,bool boost)
     {
-        steering = Mathf.MoveTowards(steering,steer,dt*4.5f);
+        steering = Mathf.MoveTowards(steering,steer,dt*5.4f);
         if(!gas && elapsed==0) return;
         elapsed += dt;
         float grip = wet && world!=null ? .76f : 1f;
         float curve = Vector3.Angle(route.Along(s+speed*.48f),route.Along(s+speed*.48f+14))*Mathf.Deg2Rad/14;
-        float target = Mathf.Sqrt(34*grip/Mathf.Max(.0036f,curve));
-        float thrust = brake ? -29*grip : gas ? 14*grip : -1.4f;
+        float target = Mathf.Sqrt(37*grip/Mathf.Max(.0019f,curve-.0048f*grip));
+        drs = wing && !brake && grip==1 && route.InZone(s);
+        deploying = boost && charge>0 && gas && !brake && speed<=target;
+        float power = deploying ? Mathf.Min(charge/Mathf.Max(.00001f,dt),Mathf.Min(350000,5200*Mathf.Max(7,speed))) : 0;
+        charge = Mathf.Max(0,charge-power*dt);
+        float cap = (drs ? (deploying ? 388 : 384) : 378)/3.6f;
+        float thrust = brake ? -29*grip : gas ? Mathf.Min(12*grip+.081f*speed,2000/Mathf.Max(25,speed))
+            +(drs?9.5f*Mathf.Clamp01((speed-20)/22):0)+power/(800*Mathf.Max(7,speed)) : -1.4f;
         if(speed>target)thrust=Mathf.Min(thrust,Mathf.Max(-31,(target-speed)*4));
-        speed = Mathf.Clamp(speed + dt*(thrust-.00155f*speed*speed),0,97);
+        speed = Mathf.Clamp(speed + dt*(thrust-(drs?.000875f:.001025f)*speed*speed-.43f),0,cap);
         float step = dt*speed;
         float turn = Vector3.SignedAngle(route.Along(s),route.Along(s+step),Vector3.up);
-        yaw = Mathf.Clamp(yaw*Mathf.Exp(-dt*3.4f)+step*steering*38*grip/(speed+13)-turn*.22f,-38,38);
+        yaw = Mathf.Clamp(yaw*Mathf.Exp(-dt*3.4f)+step*steering*43*grip/(speed+13)-turn*.22f,-38,38);
         lateral += step*Mathf.Sin(yaw*Mathf.Deg2Rad);
         float limit = route.roadHalf-.9f;
         if(Mathf.Abs(lateral)>limit)
@@ -309,22 +331,22 @@ public sealed class CircuitTrial : MonoBehaviour
         float braking = Mathf.Clamp01(-acceleration/32)*motion;
         push = Mathf.Lerp(push,accel,1-Mathf.Exp(-dt*(accel>push?6:3.8f)));
         dive = Mathf.Lerp(dive,braking,1-Mathf.Exp(-dt*(braking>dive?13:5)));
-        float target = Mathf.Pow(speed/97,1.32f);
-        viewSpread = Mathf.Lerp(viewSpread,target,1-Mathf.Exp(-dt*(target>viewSpread?3.3f:5.2f)));
+        float target = Mathf.Pow(Mathf.Clamp01(speed/105),1.32f);
+        viewSpread = Mathf.Lerp(viewSpread,target,1-Mathf.Exp(-dt*(target>viewSpread?2.63f:3.125f)));
         roadPhase = Mathf.Repeat(roadPhase+dt*(28+.42f*speed),Mathf.PI*200);
         float vibration = motion*(.67f*Mathf.Sin(roadPhase)+.27f*Mathf.Sin(roadPhase*.67f)
-            +.21f*Mathf.Sin(roadPhase*.37f))*(.001f+.002f*viewSpread);
+            +.21f*Mathf.Sin(roadPhase*.37f))*(.00065f+.0011f*viewSpread);
         float bend = Vector3.SignedAngle(route.Along(s-2),route.Along(s+2),Vector3.up)*speed/4;
         float turn = Mathf.Clamp((bend+steering*motion*24)/62,-1,1)*motion;
         if(mountChanged) headRoll = bankSpeed = 0;
         headRoll = Mathf.SmoothDamp(headRoll,turn,ref bankSpeed,.145f,100,dt);
         if(inside){
-            float vfov=2*Mathf.Atan(Mathf.Clamp(1.168f/eye.aspect,.555f,1.44f))*Mathf.Rad2Deg;
-            cockpit.Update(steering*Mathf.Lerp(1,.31f,viewSpread),speed,elapsed,wet);
+            float vfov=2*Mathf.Atan(Mathf.Clamp(1.24f/eye.aspect,.555f,1.44f))*Mathf.Rad2Deg;
+            cockpit.Update(steering*Mathf.Lerp(1,.43f,viewSpread),speed,elapsed,wet,charge/Capacity,drs,deploying);
             eye.transform.SetPositionAndRotation(
-                vehicle.TransformPoint(-headRoll*.028f,.913f+vibration-push*.009f,-.112f-.036f*push+.019f*dive),
-                vehicle.rotation*Quaternion.Euler(5.35f+1.16f*dive+vibration*38,headRoll*5.8f,-headRoll*10));
-            eye.fieldOfView=vfov+3.65f*viewSpread+2.9f*push-1.3f*dive;
+                vehicle.TransformPoint(-headRoll*.028f,.927f+vibration-push*.009f,-.156f-.042f*push+.019f*dive),
+                vehicle.rotation*Quaternion.Euler(4.47f+.96f*dive+vibration*29,headRoll*7.1f,-headRoll*10));
+            eye.fieldOfView=vfov+4.18f*viewSpread+3.2f*push-1.55f*dive;
             mountChanged=false;
             return;
         }
@@ -347,8 +369,9 @@ public sealed class CircuitTrial : MonoBehaviour
         world?.Reflect(eye,route.At(s),route.Along(s),wet,vehicle);
         int sector = s<route.split1 ? 1 : s<route.split2 ? 2 : 3;
         string info = finished ? "완주    R 다시 시작" :
-            elapsed==0 ? "1–5 코스     WASD 운전     C 시점     V 노면     T 시간     Y 무작위     H 정보     R 재시작     Esc 종료" :
-            names[index]+"    /    "+moments[moment].name+"     "+(world!=null?(wet?"젖은 노면":"마른 노면")+"   V 전환":"");
+            elapsed==0 ? "1–5 코스   WASD 운전   E DRS   Shift ERS   C 시점   V 노면   T 시간   H 정보   R 재시작   Esc 종료" :
+            names[index]+"    /    "+moments[moment].name+"     "+(world!=null?(wet?"젖은 노면":"마른 노면")+"   V 전환":"")
+            +(drs?"     DRS ON":!wet&&route.InZone(s)?"     E DRS":"")+"     ERS "+Mathf.CeilToInt(charge*100/Capacity)+"%";
         hud.Draw(readouts,names[index],sector,Clock(elapsed),best>0?"최고   "+Clock(best):"첫 기록 도전",
             Mathf.RoundToInt(speed*3.6f),info,s,sample,route.Right(s),route.Along(s));
     }

@@ -196,10 +196,15 @@ void main(){
     vec4 t=texture2D(trees,p);if(t.a<.4)discard;
     float canopy=smoothstep(.18,.82,p.y);
     float transmission=sunPower*sun*sun*canopy;
-    albedo=t.rgb;
+    // Break up repeated crowns with large-scale cool/warm variation and
+    // boost transmission only on the sun-facing leaf edges.
+    float patchTone=noise2(world.xz*.047+world.y*.02);
+    albedo=t.rgb*mix(vec3(.79,.87,1.05),vec3(1.19,1.05,.76),patchTone);
+    albedo+=skyTint*transmission*vec3(.074,.046,.009)*(1.-smoothstep(.4,.98,t.a));
     col*=(.54+.61*p.y)*(.88+.23*noise2(world.xz*.38+world.y*.18));
     float edgeLight=smoothstep(.4,.84,t.a);
-    col*=vec3(1.)+transmission*vec3(.41,.49,.16)*(1.6-.6*edgeLight);
+    if(coverage>.5)alpha=smoothstep(.23,.78,t.a);
+    col*=vec3(1.)+transmission*vec3(.63,.56,.13)*(1.6-.6*edgeLight);
     col*=mix(vec3(.81,.87,.95),vec3(1.04,1.03,.94),canopy);
   }else{
     // Pinned tension wire, tightened against the uprights every four metres.
@@ -207,15 +212,19 @@ void main(){
     float y=p.y+.086*slack*(1.-slack);
     vec2 lattice=vec2(p.x+y,p.x-y)*4.2;
     vec2 wire=abs(fract(lattice)-.5);
-    float aa=max(.008,max(fwidth(lattice.x),fwidth(lattice.y))*.54);
+    vec2 footprint=clamp(fwidth(lattice),.002,1.);
+    // Integrate each wire over the footprint of this pixel. At distance
+    // the diamond mesh resolves to a faint steady veil, never a dotted line.
+    vec2 extent=.5*footprint;
+    vec2 area=(min(wire+extent,.021)-max(wire-extent,-.021))/footprint;
+    area=mix(max(area,vec2(0.)),vec2(.042),smoothstep(.28,.75,footprint));
+    alpha=(area.x+area.y-area.x*area.y)*(1.-smoothstep(28.,94.,dist));
+    if(alpha<.014)discard;
+    float aa=max(footprint.x,footprint.y)*.54;
     float bar=min(wire.x,wire.y);
-    if(coverage>.5){
-      alpha=(1.-smoothstep(.02-aa,.02+aa,bar))*min(1.,.089/aa);
-      if(alpha<.09)discard;
-    }else if(bar>.026*(1.-smoothstep(.12,.35,aa))||aa>.35)discard;
     float braid=sin((lattice.x+lattice.y)*3.14159);
     float gleam=(1.-smoothstep(.03,.24,aa))*clamp(1.-bar*37.,0.,1.);
-    col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist))+vec3(.21,.23,.245)*gleam*(.62+.38*braid);
+    col=mix(col,vec3(.4,.47,.55),smoothstep(5.,37.,dist))+(vec3(.21,.23,.245)+skyTint*sun*sun*.4)*gleam*(.62+.38*braid);
   }
   #else
   #ifdef CLIP
@@ -284,7 +293,10 @@ void main(){
       float glint=pow(max(0.,dot(reflect(dir,grainNormal),sunDir)),mix(12.,34.,polish));
       col+=vec3(.11,.115,.124)*glint*sunPower*detail*polish;
     }
-    col+=vec3(.056,.066,.086)*pow(1.-abs(dir.y),4.);
+    // Fine stones in the mobile material use the already filtered grit.
+    float groundView=pow(1.-abs(dir.y),4.);
+    col*=1.+(grit-.46)*.19*(1.-smoothstep(8.,37.,dist));
+    col+=mix(vec3(.049,.061,.082),skyTint*.21,sun*sun*sunPower)*groundView*(.91+.18*streak);
     col-=.145*marbles*smoothstep(.36,.56,grit);
     col*=mix(1.,.59,localWet*exposed);
     ${monaco?`if(dist<38.&&(p.y<1472.||p.y>1908.)){
@@ -1602,18 +1614,19 @@ export function chunk(start,end,backdrop=false){
 // all). Index them apart so the road and buildings can be drawn without it.
 export const isCutout=id=>id===4||id===5
 export const isGround=id=>id===1||id===2||id===3||id===9||id===10
-const family=id=>isCutout(id)?1:isGround(id)?2:0
+const family=id=>id===4?3:id===5?1:isGround(id)?2:0
 export function separate(mesh){
-  const {index,layer,offsets}=mesh,parts=[0,1,2].map(()=>({index:[],offsets:[]}))
+  const {index,layer,offsets}=mesh,parts=[0,1,2,3].map(()=>({index:[],offsets:[]}))
   // Whole districts come before the first station of the far backdrop.
   let k=0
   for(const end of offsets){
     for(;k<end;k+=3)parts[family(layer[index[k]])].index.push(index[k],index[k+1],index[k+2])
     for(const part of parts)part.offsets.push(part.index.length)
   }
-  const [solid,cut,ground]=parts,list=a=>new index.constructor(a)
+  const [solid,cut,ground,wire]=parts,list=a=>new index.constructor(a)
   return {...mesh,index:list(solid.index),offsets:new Uint32Array(solid.offsets),
     groundIndex:list(ground.index),groundOffsets:new Uint32Array(ground.offsets),
+    wireIndex:list(wire.index),wireOffsets:new Uint32Array(wire.offsets),
     cutIndex:list(cut.index),cutOffsets:new Uint32Array(cut.offsets)}
 }
 
@@ -1677,6 +1690,10 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
   mat.alphaToCoverage=coverage;mat.defines={CUTOUT:1}
   const variant=defines=>new T.ShaderMaterial({vertexShader:vert,fragmentShader:frag,side:T.DoubleSide,lights:true,uniforms:mat.uniforms,defines})
   const solidMat=variant({}),groundMat=variant({GROUND:1}),clipMat=variant({CLIP:1})
+  // Draw wire after opaque foliage. Shared vertex buffers and shared shader
+  // program, with continuous coverage even on single-sample mobile targets.
+  const wireMat=variant({CUTOUT:1})
+  wireMat.transparent=true;wireMat.depthWrite=false;wireMat.forceSinglePass=true
   const solidDepth=new T.ShaderMaterial({vertexShader:solidDepthVertex,fragmentShader:solidDepthPixel,side:T.DoubleSide,uniforms:wind})
   const solids=new Set()
   Object.assign(mat.uniforms,{racingLine:{value:racingLine},aggregate:{value:aggregate},concrete:{value:concrete},pitSurface:{value:pitSurface}})
@@ -1787,14 +1804,14 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     const shared=new T.BufferGeometry()
     for(const name of ['position','uv','tint','layer'])shared.setAttribute(name,new T.BufferAttribute(attributes[name],name==='uv'?2:name==='layer'?1:3))
     shared.computeBoundingSphere()
-    return [['index','offsets',solidMat,solidDepth],['groundIndex','groundOffsets',groundMat,solidDepth],['cutIndex','cutOffsets',mat,depth]].filter(([index])=>attributes[index].length).map(([index,offsets,material,shadow])=>{
+    return [['index','offsets',solidMat,solidDepth],['groundIndex','groundOffsets',groundMat,solidDepth],['cutIndex','cutOffsets',mat,depth],['wireIndex','wireOffsets',wireMat,depth]].filter(([index])=>attributes[index].length).map(([index,offsets,material,shadow])=>{
       const geo=new T.BufferGeometry()
       Object.assign(geo.attributes,shared.attributes);geo.boundingSphere=shared.boundingSphere
       geo.setIndex(new T.BufferAttribute(attributes[index],1))
       const obj=new T.Mesh(geo,material);obj.userData.offsets=attributes[offsets];obj.layers.enable(material===groundMat?3:1);scene.add(obj)
       obj.castShadow=true;obj.receiveShadow=true;obj.customDepthMaterial=shadow
       if(material===solidMat)solids.add(obj)
-      else obj.renderOrder=obj.userData.order=material===mat?cutOrder:groundOrder
+      else obj.renderOrder=obj.userData.order=material===mat?cutOrder:material===wireMat?-2000:groundOrder
       return obj
     })
   }
@@ -1871,7 +1888,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
         const from=offsets[start],count=end>start?offsets[end]-from:0
         obj.visible=count>0
         // Flat ground casts nothing. Only the pit wall shares its material.
-        obj.castShadow=(crossing||(delta<80&&delta> -277))&&(obj.material!==groundMat||n*200>=pitEntry-200||n*200<apronEnd)
+        obj.castShadow=obj.material!==wireMat&&(crossing||(delta<80&&delta> -277))&&(obj.material!==groundMat||n*200>=pitEntry-200||n*200<apronEnd)
         if(obj.visible){obj.geometry.setDrawRange(from,count);obj.renderOrder=Math.round(delta)+(obj.userData.order||0)}
       }
     }
@@ -1940,7 +1957,7 @@ export async function landscape(scene,software,invalidate,coverage,maxAniso=8,ra
     stopWorkers()
     wanted.clear();pending.clear();uploads.clear()
     for(const tex of [racingLine,road,grass,sand,trees,aggregate,concrete,pitSurface,mat.uniforms.labels.value,mat.uniforms.media.value])tex.dispose()
-    display.texture.dispose();ruts.dispose();reflection.dispose();depth.dispose();solidDepth.dispose()
+    wireMat.dispose();display.texture.dispose();ruts.dispose();reflection.dispose();depth.dispose();solidDepth.dispose()
   }
   update(pitStart,3)
   const timeout=setTimeout(fallback,4500)

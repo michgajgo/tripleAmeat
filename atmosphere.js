@@ -11,11 +11,7 @@ uniform float daylight,dusk,cloud,rain,night,uDetail,probe,rose;
 varying vec3 vDir;
 ${cloudPattern}
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float noise2(vec2 p){
-  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  float a=hash21(i),b=hash21(i+vec2(1.,0.)),c=hash21(i+vec2(0.,1.)),d=hash21(i+vec2(1.,1.));
-  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
-}
+float noise2(vec2 p){return cloudNoise(p+vec2(18.5,9.25));}
 float fbm(vec2 p){
   float v=0.,a=.5;
   for(int i=0;i<4;i++){v+=a*noise2(p);p=mat2(.8,.6,-.6,.8)*p*2.03+vec2(1.7,9.2);a*=.5;}
@@ -26,7 +22,7 @@ void main(){
   vec3 dir=normalize(vDir);
   float h=clamp(dir.y,-1.,1.);
   float altitude=1.-exp(-max(0.,h)*2.65);
-  vec3 day=mix(fogColor,vec3(.145,.418,.765),altitude);
+  vec3 day=mix(fogColor,vec3(.207,.426,.691),altitude);
   vec3 overcast=mix(fogColor,vec3(.335,.406,.515),altitude);
   day=mix(day,overcast,clamp(cloud*.84+rain*.25,0.,1.));
   vec3 nightCol=mix(vec3(.06,.085,.14),vec3(.022,.034,.064),clamp(h*1.6,0.,1.));
@@ -48,9 +44,9 @@ void main(){
   // Four bands from the horizon to the zenith. The sun's side holds the
   // warm light, and the far side keeps the pink arch over the earth's shadow.
   vec3 ember=mix(vec3(1.,.735,.33),vec3(1.,.735,.62),rose);
-  vec3 glow=mix(vec3(.985,.475,.185),vec3(.985,.51,.555),rose);
-  vec3 veilCol=mix(vec3(.665,.375,.42),vec3(.715,.45,.655),rose);
-  vec3 zenith=mix(vec3(.135,.205,.43),vec3(.27,.255,.55),rose);
+  vec3 glow=mix(vec3(1.,.627,.319),vec3(.985,.51,.555),rose);
+  vec3 veilCol=mix(vec3(.599,.509,.512),vec3(.715,.45,.655),rose);
+  vec3 zenith=mix(vec3(.164,.284,.436),vec3(.27,.255,.55),rose);
   float side=toward*toward;
   vec3 far=mix(mix(vec3(.40,.38,.53),vec3(.47,.40,.62),rose),mix(vec3(.72,.47,.50),vec3(.83,.55,.65),rose),smoothstep(-.02,.11,h));
   vec3 near=mix(ember,glow,smoothstep(.0,.115,h));
@@ -63,7 +59,11 @@ void main(){
   float sd=max(dot(dir,sunDir),0.);
   float clear=1.-cloud*.93;
   float disk=smoothstep(.99994,.999975,sd);
-  float glare=.56*pow(sd,520.)+.24*pow(sd,37.)+.09*pow(sd,5.);
+  float glare=.64*pow(sd,520.)+.29*pow(sd,37.)+.11*pow(sd,5.);
+  // Low-angle Mie haze gathers around the solar azimuth, including in
+  // the strip of sky between the halo and the upper visor.
+  col+=vec3(.30,.184,.063)*twilight*horizon*(.21+.79*side);
+  col+=vec3(.22,.124,.068)*daylight*clear*pow(sd,12.)*horizon;
   col+=sunColor*(disk*3.2+glare)*clear*smoothstep(-.025,.038,sunDir.y);
   // Two soft cloud layers drift with the wind on a sky plane above the camera.
   if(dir.y>.004&&cloud>.01){
@@ -78,9 +78,10 @@ void main(){
     // as the light on the circuit, with finer erosion at the silhouette.
     vec2 jet=mat2(.94,.34,-.34,.94)*cp;
     float cirrus=fbmLow(jet*vec2(.86,5.4)+c2*.56-cloudWind*.46);
-    float veil=smoothstep(.48,.86,cirrus)*smoothstep(.01,.32,h)*clear;
+    float filament=noise2(jet*vec2(4.2,24.5)+cirrus*3.-cloudWind*.72);
+    float veil=smoothstep(.43,.86,cirrus+.17*(filament-.5))*smoothstep(.01,.32,h)*clear;
     vec3 ice=mix(vec3(.89,.95,1.),mix(vec3(1.,.55,.32),vec3(1.,.57,.63),rose),dusk);
-    col=mix(col,ice,veil*(.36+.24*dusk)*daylight);
+    col=mix(col,ice,veil*(.47+.19*dusk)*daylight);
     float tuft=fbmLow(detail*5.6+vec2(c2,c1)*3.4);
     float wisp=noise2(detail*31.+tuft*4.);
     // Billows build upwards from a shared condensation level. The wind
@@ -105,12 +106,12 @@ void main(){
     float lining=4.*cover*(1.-cover)*pow(sd,7.)*clear;
     vec3 crest=mix(vec3(1.,.99,.98),mix(vec3(1.,.63,.33),vec3(1.,.62,.66),rose),clamp(dusk*.95,0.,1.));
     crest=mix(crest,vec3(.42,.48,.57),clamp(cloud*.5+rain*.5,0.,1.));
-    vec3 shade=mix(mix(vec3(.56,.63,.76),mix(vec3(.37,.27,.38),vec3(.47,.34,.57),rose),dusk),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
+    vec3 shade=mix(mix(vec3(.393,.485,.614),mix(vec3(.205,.248,.339),vec3(.47,.34,.57),rose),dusk),vec3(.14,.17,.24),clamp(cloud*.5+rain*.35,0.,1.));
     float topLight=smoothstep(.035,.36,h)*(.23+.15*sunDir.y);
-    float sunSide=clamp(.48+.19*dot(dir,sunDir)+topLight+relief-.33*cover+.21*c2,0.,1.);
+    float sunSide=clamp(.48+.19*dot(dir,sunDir)+topLight+relief-.41*cover+.21*c2,0.,1.);
     vec3 cloudCol=mix(shade,crest,sunSide);
     cloudCol=mix(vec3(.052,.069,.108)+sunSide*vec3(.04,.046,.055),cloudCol,daylight);
-    cloudCol+=sunColor*((1.-cover)*.16+lining*.56)*daylight;
+    cloudCol+=sunColor*((1.-cover)*.16+lining*.75)*daylight;
     cloudCol+=mix(vec3(.30,.10,.03),vec3(.27,.07,.12),rose)*twilight*(.18+.82*toward)*(.73+.54*relief);
     cloudCol+=mix(vec3(.42,.17,.04),vec3(.36,.12,.17),rose)*twilight*(1.-cover)*(.25+.75*toward);
     cloudCol=mix(cloudCol,fogColor,rain*.19+.36*(1.-smoothstep(.014,.15,h)));

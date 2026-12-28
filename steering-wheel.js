@@ -105,7 +105,7 @@ export function controls(wheel,m){
   const {add,block,dome,tube,finish}=assembly(wheel)
   const {lining,carbon,rim,rubber,metal,white}=m
   const shape=shellProfile()
-  const hub=new T.ExtrudeGeometry(shape,{depth:.029,bevelThickness:.0038,bevelSize:.0036,bevelSegments:3,curveSegments:3})
+  const hub=new T.ExtrudeGeometry(shape,{depth:.029,bevelThickness:.0038,bevelSize:.0036,bevelSegments:2,curveSegments:3})
   const plate=new T.ShapeGeometry(shape,3)
   for(const mesh of [hub,plate]){
     const uv=mesh.attributes.uv
@@ -118,11 +118,11 @@ export function controls(wheel,m){
   block(lining,[0,.013,.023],.131,.085,.008,.003)
   const caps={},paddles=[]
   const bronze=material(0xc28c4b,.29,.79,{envMapIntensity:.8})
-  function disc(mat,x,y,z,r,d,edges=24){
+  function disc(mat,x,y,z,r,d,edges=16){
     add(mat,new T.CylinderGeometry(r,r,d,edges).rotateX(Math.PI/2),x,y,z)
   }
   function ring(mat,x,y,z,r,w){
-    add(mat,new T.TorusGeometry(r,w,6,28),x,y,z)
+    add(mat,new T.TorusGeometry(r,w,4,16),x,y,z)
   }
   block(rubber,[-.0545,.065,.02],.0215,.0115,.008,.003)
   block(rubber,[.0175,.065,.02],.075,.0115,.008,.003)
@@ -133,7 +133,7 @@ export function controls(wheel,m){
   })
   for(const sign of [-1,1]){
     const path=points=>points.map(([x,y,z])=>[sign*x,y,z])
-    tube(lining,path([[.123,.047,0],[.149,.05,0],[.161,.028,0],[.157,.001,0],[.156,-.03,0],[.151,-.057,0],[.115,-.064,0]]),.018,22,16)
+    tube(lining,path([[.123,.047,0],[.149,.05,0],[.161,.028,0],[.157,.001,0],[.156,-.03,0],[.151,-.057,0],[.115,-.064,0]]),.018,18,12)
     const paddle=new T.Group(),blade=assembly(paddle)
     paddle.name=sign<0?'downPaddle':'upPaddle'
     paddle.position.set(sign*.071,.004,-.042);wheel.add(paddle);paddles.push(paddle)
@@ -185,25 +185,35 @@ export function controls(wheel,m){
   }
   const legends=surface(512,64,g=>{
     switches.forEach(([, ,label,color],i)=>{
+      g.fillStyle='#'+color.toString(16).padStart(6,'0')
+      g.fillRect(i*64,0,64,64)
       g.fillStyle=color===0xedece3||color===0xeaaa2c?'#11151c':'#f7f5eb'
-      g.font='bold 34px Arial';g.textAlign='center';g.textBaseline='middle'
-      g.fillText(label,32+i*64,34,56)
+      g.font='bold 29px Arial';g.textAlign='center';g.textBaseline='middle'
+      g.fillText(label,32+i*64,34,43)
     })
   })
-  const ink=new T.MeshBasicMaterial({map:legends,toneMapped:false,transparent:true,depthWrite:false})
-  switches.forEach(([x,y,label,color,action],i)=>{
-    const paint=material(color,.4,.09,{emissive:color,emissiveIntensity:.05})
+  // Map print directly onto the key caps. The four fixed keys share one
+  // opaque draw, and the moving keys still depress independently.
+  const fixed=material(0xffffff,.42,.09,{map:legends})
+  switches.forEach(([x,y,,color,action],i)=>{
     disc(rubber,x,y,.021,.0112,.005)
     disc(rim,x,y,.024,.0098,.005)
     ring(metal,x,y,.026,.0078,.00046)
-    const cap=new T.Mesh(new T.CylinderGeometry(.0066,.0072,.006,28).rotateX(Math.PI/2),paint)
-    cap.position.set(x,y,.028);cap.name=(action||label)+'Button'
-    const face=new T.PlaneGeometry(.012,.012)
-    const uv=face.attributes.uv
-    for(let j=0;j<uv.count;j++)uv.setX(j,(i+uv.getX(j))/switches.length)
-    const print=new T.Mesh(face,ink)
-    print.position.z=.0031;cap.add(print);wheel.add(cap)
-    if(action)caps[action]=cap
+    const key=new T.CylinderGeometry(.0066,.0072,.006,16).rotateX(Math.PI/2)
+    const {uv,normal,position}=key.attributes
+    for(let j=0;j<uv.count;j++){
+      const top=normal.getZ(j)>.99
+      // Keep nonzero texture gradients on the moulded rim as well. Its
+      // unprinted UV island stays inside this key's colour swatch.
+      const u=top?.5+position.getX(j)/.0145:.055+.1*uv.getX(j)
+      const v=top?.5+position.getY(j)/.0145:.055+.1*uv.getY(j)
+      uv.setXY(j,(i+u)/switches.length,v)
+    }
+    if(!action)return add(fixed,key,x,y,.028)
+    const paint=material(0xffffff,.4,.09,{map:legends,emissive:color,emissiveIntensity:.05})
+    const cap=new T.Mesh(key,paint)
+    cap.position.set(x,y,.028);cap.name=action+'Button'
+    wheel.add(cap);caps[action]=cap
   })
   finish()
   const lcd=makeOLED(wheel),lights=steeringLights(wheel)

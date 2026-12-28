@@ -113,7 +113,7 @@ export function driver(wheel,cabin,m,cloth=gloveMaterials(m.id)){
     // The gauntlet turns with the palm. The sleeve takes half of that twist
     // and the upper arm none of it.
     const piping=assembly(wheel)
-    piping.tube(thread,weltLine(sign),.00105,40,8);piping.finish()
+    piping.tube(thread,weltLine(sign),.00105,28,6);piping.finish()
     const cuff=new T.Group(),arm=new T.Group(),upper=new T.Group(),sleeve=assembly(arm),shoulder=assembly(upper)
     const a=assembly(cuff)
     // Follow each fold with the seam, including on the underside of the
@@ -134,19 +134,29 @@ export function driver(wheel,cabin,m,cloth=gloveMaterials(m.id)){
         const thickness=r*(1-.072*flex)+.0025*inside*Math.cos(52*v+2*t)
         return [width*Math.cos(t),thickness*Math.sin(t),sample.x]
       }
-      const count=sections.length*3
-      part.add(leather,grid(26,count,point))
+      const count=sections.length*2
+      part.add(leather,grid(18,count,point))
       const u=.25-sign*.039
       part.tube(thread,Array.from({length:count+1},(_,i)=>point(u,i/count)),.00112,count,6)
     }
     tailor(sleeve,[[.028,.036],[.035,.039],[.041,.043],[.053,.045],[.066,.049],[.082,.052],[.09,.049],[.099,.052],[.114,.051],[.14,.054],[.22,.055],[.3,.055],[FOREARM,.056]],.37,.0015)
     sleeve.dome(leather,[0,0,FOREARM],.056,.056,.056)
     tailor(shoulder,[[0,.056],[.04,.059],[.09,.058],[.2,.065],[UPPER,.076]],-.3,.0012)
-    a.add(leather,new T.SphereGeometry(1,28,18).scale(.027,.0365,.03))
+    a.add(leather,new T.SphereGeometry(1,16,10).scale(.027,.0365,.03))
     // The wrist cinch sits over both independently twisted sleeve sections.
-    a.skin(leather,[[0,0,0,.027,.0365],[0,0,.009,.031,.037],[0,0,.016,.0355,.0375],[0,0,.02,.0385,.0385],[0,0,.022,.041,.04],[0,0,.029,.042,.041],[0,0,.034,.041,.04],[0,0,.038,.039,.038]],32)
-    a.skin(suede,[[0,0,.019,.039,.038],[0,0,.021,.041,.04],[0,0,.023,.0415,.0405]],32)
-    a.skin(thread,[[0,0,.023,.0417,.0407],[0,0,.0244,.042,.041]],32)
+    a.skin(leather,[[0,0,0,.027,.0365],[0,0,.009,.031,.037],[0,0,.016,.0355,.0375],[0,0,.02,.0385,.0385],[0,0,.022,.041,.04],[0,0,.029,.042,.041],[0,0,.034,.041,.04],[0,0,.038,.039,.038]],20)
+    a.skin(suede,[[0,0,.019,.039,.038],[0,0,.021,.041,.04],[0,0,.023,.0415,.0405]],20)
+    a.skin(thread,[[0,0,.023,.0417,.0407],[0,0,.0244,.042,.041]],20)
+    // A contrast closure and woven chevrons turn with the wrist. They
+    // share the two existing fabric batches even at maximum lock.
+    a.skin(suede,[[0,0,.004,.030,.037],[0,0,.009,.0325,.038],[0,0,.017,.0375,.038]],20)
+    for(let band=0;band<3;band++){
+      a.add(thread,grid(6,1,(u,v)=>{
+        const t=(u-.5)*.45+(band-1)*.13
+        const z=.008+.006*u+.0017*v
+        return [Math.sin(t)*(.029+z*.55),Math.cos(t)*.0387,z]
+      }))
+    }
     a.finish();sleeve.finish();shoulder.finish();cabin.add(cuff,arm,upper)
     cuff.name=(sign<0?'left':'right')+'Cuff';arm.name=(sign<0?'left':'right')+'Forearm';upper.name=(sign<0?'left':'right')+'UpperArm'
     arms.push({sign,cuff,arm,upper,moveHand:makeHand(wheel,sign,cloth),solve:armReach(sign),

@@ -49,7 +49,9 @@ function lapClock(ms){
 export function makeOLED(wheel){
   // The texture is on the real shaft. Filter the glyphs together so small
   // numerals don't sparkle as the wheel rolls away from the driver's eye.
-  const screen=surface(576,360),g=screen.image.getContext('2d')
+  const screen=surface(384,240),g=screen.image.getContext('2d')
+  screen.anisotropy=1
+  g.scale(2/3,2/3)
   const pixels=new T.MeshBasicMaterial({map:screen,toneMapped:false,fog:false})
   pixels.onBeforeCompile=shader=>{
     // A slight mip bias keeps the thin digits legible on short phone screens.
@@ -80,7 +82,7 @@ export function makeOLED(wheel){
     const now=performance.now()
     if(car===previous&&gear===previousGear&&mode===previousMode&&car.tyre===previousTyre&&now<nextRefresh)return
     previous=car;previousGear=gear;previousMode=mode;previousTyre=car.tyre
-    nextRefresh=now+(car.release&&car.rpm===3800?125:32)
+    nextRefresh=now+(car.release&&car.rpm===3800?125:40)
     const ms=Math.round((clock?.elapsed??car.elapsed)*1000)
     const delta=clock?.delta==null?null:Math.round(clock.delta*1000)
     const speed=Math.round(Math.abs(car.speed)*3.6),rpm=Math.round(car.rpm)

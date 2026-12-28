@@ -55,7 +55,7 @@ test('Every skill reaches the player limits and uses the same energy on a straig
       const [r,...rest]=race.bots
       for(const b of rest)b.retired=true
       Object.assign(r,{reaction:0,s,v:94,x:0,distance:wrap(s-timingLine),gear:8,gas:1,pass:boost?5:0,lane:0})
-      race.advance(1.2)
+      race.advance(1.65)
       assert.equal(r.drs,s===1700);assert.equal(r.v,speedLimit(r.drs,boost))
       assert.equal(r.energy<capacity,boost);charge.push(r.energy)
     }

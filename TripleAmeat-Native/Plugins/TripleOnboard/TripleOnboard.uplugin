@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "TRIPLE A Onboard",
+  "Description": "Driver head motion, speed-dependent field of view and wing/ERS limits.",
+  "Category": "Cameras",
+  "CanContainContent": false,
+  "Modules": [
+    { "Name": "TripleOnboard", "Type": "Runtime", "LoadingPhase": "Default" }
+  ]
+}

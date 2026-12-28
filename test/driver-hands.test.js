@@ -4,6 +4,20 @@ import * as T from 'three'
 import {driver} from '../driver-hands.js'
 import {buttons} from '../steering-layout.js'
 
+import {readFile} from 'node:fs/promises'
+import {loadGlove,handShape} from '../hand-shape.js'
+
+const mesh=await readFile(new URL('../art/glove.bin',import.meta.url))
+await loadGlove(new URL('data:application/octet-stream;base64,'+mesh.toString('base64')))
+test('Baked glove keeps all finger weights with a bounded triangle count',()=>{
+  const {triangles,joints,weights,position}=handShape()
+  assert.ok(triangles.length/3<6000&&triangles.every(i=>i<position.length/3))
+  for(let i=0;i<weights.length;i+=4){
+    assert.ok(Math.abs(weights[i]+weights[i+1]+weights[i+2]+weights[i+3]-1)<1e-5)
+    assert.ok(Math.max(joints[i],joints[i+1],joints[i+2],joints[i+3])<5)
+  }
+})
+
 function rig(){
   const wheel=new T.Group(),cabin=new T.Group(),cloth={}
   for(const key of ['back','leather','suede','thread'])cloth[key]=new T.MeshStandardMaterial()

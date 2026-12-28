@@ -27,7 +27,10 @@ Shader "TripleAmeat/CircuitPaint" {
      float edge=pow(1.-saturate(-dot(dir,n)),4.);
      float3 sky=lerp(float3(.12,.10,.11),float3(.68,.82,1.),smoothstep(-.12,.4,r.y));
      float3 c=i.col*(.5+.6*saturate(dot(n,sun)));
-     c+=sky*(_Metal+.35*edge)*_Shine+pow(saturate(dot(r,sun)),88.)*_Shine;
+     float spec=saturate(dot(r,sun));
+     float rim=1.-smoothstep(.01,.075,abs(r.y-.045));
+     c+=(sky*(_Metal+.47*edge)+(.13+.27*edge)*rim+
+         pow(spec,120.)*1.48+pow(spec,21.)*.18)*_Shine;
      return half4(c*max(.19,_CircuitDay*.85),1);
    }
    ENDHLSL

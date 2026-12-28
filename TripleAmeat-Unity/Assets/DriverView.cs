@@ -40,7 +40,10 @@ public sealed class DriverView
             for(int i=0;i<textures.Length;i++){
                 var map=new Texture2D(2,2,TextureFormat.RGBA32,true);
                 map.LoadImage(reader.ReadBytes(reader.ReadInt32()),true);
-                map.anisoLevel=4;
+                // Small switch labels are read nearly head-on. Trilinear
+                // filtering avoids singular rim footprints on GL drivers.
+                map.anisoLevel=map.height<=72 ? 1 : 4;
+                map.filterMode=FilterMode.Trilinear;
                 textures[i]=map;owned.Add(map);
             }
             int parts=reader.ReadInt32();
@@ -86,7 +89,7 @@ public sealed class DriverView
         foreach(var panel in body)
             panel.enabled=!enabled||panel.name=="Hub0"||panel.name=="Hub1";
     }
-    public void Update(float steer,float speed,float elapsed,bool wet)
+    public void Update(float steer,float speed,float elapsed,bool wet,float energy,bool drs,bool boost)
     {
         float k=Mathf.Clamp(steer*8+8,0,16);
         int j=Mathf.Min(15,(int)k);
@@ -98,6 +101,7 @@ public sealed class DriverView
         float load=gear==0?0:Mathf.Clamp01((kmh-(gear==1?0:58+38*(gear-1)))/(gear==1?96:38));
         display.SetVector("_Data",new Vector4(Mathf.Round(kmh),gear,load,wet?1:0));
         display.SetFloat("_Lap",elapsed);
+        display.SetVector("_Power",new Vector4(energy,drs?1:0,boost?1:0,0));
     }
     public void Dispose(){
         if(cabin)Object.Destroy(cabin);
